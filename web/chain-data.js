@@ -42,6 +42,7 @@ const CHAIN_ROLES = {
 const CHAIN_RUBRICS = [
   { id: 'all', name: 'All' },
   { id: 'famous', name: 'Famous Chains' },
+  { id: 'stock', name: 'Stock Plugins' },
   { id: 'uad', name: 'UAD Chains' },
   { id: 'vocals', name: 'Vocals' },
   { id: 'drums', name: 'Drums' },

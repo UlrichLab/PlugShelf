@@ -10,6 +10,19 @@ import WebKit
 if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "--capture" {
     CaptureMode.run(Array(CommandLine.arguments.dropFirst(2)))
 }
+// `--uad-check`: prints which installed UAD plugins are licensed, demos or unclear. Read only.
+if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "--uad-check" {
+    do {
+        let items = try UADCheck.check()
+        for v in [UADCheck.Verdict.keep, .system, .unsure, .demo] {
+            let l = items.filter { $0.verdict == v }
+            print("\(v.rawValue): \(l.count) (\([UADCheck.Kind.daw, .dsp, .engine].map { k in "\(k.rawValue) \(l.filter { $0.kind == k }.count)" }.joined(separator: ", ")))")
+            for i in l.sorted(by: { $0.path < $1.path }) { print("  \(i.path)\t\(i.why)") }
+        }
+        print("PlugShelf may delete: \(UADCheck.removable(items).count) of \(items.filter { $0.verdict == .demo }.count) demo files")
+        exit(0)
+    } catch { print("stopped: \((error as? UADCheck.Problem)?.text ?? "\(error)")"); exit(1) }
+}
 // A helper process that reads one VST3 plugin's parameters and default state (see Params.swift).
 if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "--params" {
     ParamsMode.run(Array(CommandLine.arguments.dropFirst(2)))

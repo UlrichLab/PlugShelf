@@ -16,5 +16,6 @@ let package = Package(
             path: "Sources/PlugShelf",
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
+        .testTarget(name: "PlugShelfTests", dependencies: ["PlugShelf"], path: "Tests/PlugShelfTests"),
     ]
 )

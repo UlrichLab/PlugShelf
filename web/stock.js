@@ -67,7 +67,7 @@ function addStockFams() {
 
 async function loadStockList() {
   try { const r = await api.get('/api/stock'); S.stock = r.devices || []; } catch { /* app busy */ }
-  if (S.user) { rebuild(); if (S.view === 'lib') renderLib(); }
+  if (S.user) { rebuild(); if (S.view === 'lib') renderLib(); else if (S.view === 'chains') renderChains(); }
 }
 
 async function loadStock(f) {

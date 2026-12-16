@@ -24,6 +24,7 @@ enum RackWriter {
         var controllerState: String
         var params: [Mapping]
         var instrument = false     // the first device of an Instrument Rack
+        var stock: StockDevices.Unit? = nil   // one of Live's own devices instead of a plugin; `paramId` is then the knob's index
         var name = ""              // shown as the device's title in Live (e.g. "EchoBoy · 30 ips Tape Echo")
     }
 
@@ -64,6 +65,7 @@ enum RackWriter {
     }
 
     private static func deviceXML(_ d: Device, index: Int) -> String {
+        if let unit = d.stock { return unit.xml(index: index, macros: Dictionary(d.params.map { (Int($0.paramId), $0.macro) }, uniquingKeysWith: { a, _ in a })) }
         let params = d.params.enumerated().map { k, p in
             "<PluginParameterSettings Id=\"\(k)\"><Index Value=\"\(k)\" /><VisualIndex Value=\"\(k)\" /><ParameterId Value=\"\(p.paramId)\" />"
                 + "<Type Value=\"PluginFloatParameter\" /><MacroControlIndex Value=\"\(p.macro)\" />"
@@ -119,9 +121,12 @@ enum RackWriter {
             + "<SessionViewBranchWidth Value=\"55\" /><DocumentColorIndex Value=\"67\" /><AutoColored Value=\"true\" /><AutoColorScheme Value=\"0\" /><SourceContext />\(zones)</\(branchTag)>"
 
         let groupTag = instrument ? "InstrumentGroupDevice" : "AudioEffectGroupDevice"
+        // Live's own devices are written in the format of the Live they come from
+        let header = devices.compactMap { $0.stock?.header }.first
+            ?? "<Ableton MajorVersion=\"5\" MinorVersion=\"12.0_12402\" SchemaChangeCount=\"5\" Creator=\"Ableton Live 12.4.16\" Revision=\"e33287a1c79501580a1e0f9f907e320757d3be44\">"
         return """
         <?xml version="1.0" encoding="UTF-8"?>
-        <Ableton MajorVersion="5" MinorVersion="12.0_12402" SchemaChangeCount="5" Creator="Ableton Live 12.4.16" Revision="e33287a1c79501580a1e0f9f907e320757d3be44">
+        \(header)
         <GroupDevicePreset><OverwriteProtectionNumber Value="3076" /><Device><\(groupTag) Id="0">\(r)</\(groupTag)></Device>\
         <PresetRef /><BranchPresets>\(branch)</BranchPresets><ReturnBranchPresets /></GroupDevicePreset>
         </Ableton>

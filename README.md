@@ -74,13 +74,15 @@ configure Python themselves.
   no Intel-only plugins on Apple Silicon, no AAX in Live, and no plugins rejected by Live's scan.
 - **Plugin pictures** – opens supported plugin editors briefly in isolated helper processes and captures a
   picture (JPEG, up to 1000 px). A crashing plugin does not take down the main app.
-- **Chains** – includes 167 templates in 12 categories and 6 genres: vocals, drums, bass, mix bus, mastering,
-  UAD/Apollo chains, dub techno, and 100 Famous Chains based on well-known records, engineers, and mastering
+- **Chains** – includes more than 500 templates in 17 categories and 6 genres: vocals, drums, bass, mix bus, mastering,
+  instruments, sound design, UAD/Apollo chains, Live's stock devices, and 100 Famous Chains based on well-known records, engineers, and mastering
   rooms. Hardware names are matched to an installed emulation or a comparable stand-in.
 - **Ableton racks** – turns a chain into an Audio Effect Rack (`.adg`) with named macros and starting values,
   saves it in the User Library, and can load it onto the selected track.
 - **UA Console presets** – the channel-strip presets of a UA installation (Bass, Drums, Guitar, Keyboards,
   Vocals …) appear as chains under *UAD Chains*.
+- **Stock Plugins chains** – 25 chains made only of Live's own devices (mastering, mix bus, vocals, drums, bass,
+  instruments, sends). The devices come from the Live installed on your Mac; nothing from Live is included here.
 - **iPad / iPhone remote** – Setup → *iPad remote*: browse the library and chains on an iPad or iPhone in the
   same Wi-Fi and load them into Live. Off by default; pairing with a 6-digit code; paired devices see no file
   paths. "Add to Home Screen" opens it like an app.
@@ -94,6 +96,11 @@ configure Python themselves.
 - **Plugin health** – lists VST3, VST2, AU and AAX plugins, VST2 copies of installed VST3s, Intel-only files and
   plugins Live could not use. Optional clean-up moves VST2 duplicates, AAX, unusable or Intel-only plugins to the
   Trash – always after a confirmation that lists them.
+- **UAD demos** – every UAD update installs the whole DSP catalogue again. **Health → UAD demos** asks UA Connect
+  and the connected Apollo/UAD-2 which plugins you have no licence for, lists them and moves them to the Trash after
+  two confirmations. Licensed, free, running-demo and unclear plugins stay. Removing the demos from
+  the UAD Console app too (it has its own copy of every plugin) is a separate tick box; shared parts of the UAD software are never offered.
+  **Keep** next to a demo takes it out of the list for good. Requires UA Connect to be open and, for DSP plugins, the UAD hardware to be connected.
 - **Plugin versions** – Setup lists installed versions by maker with a link to each maker's updater app or
   website; *Scan* checks for newer versions where makers publish them (FabFilter, Soundtoys, Sugar Bytes, Xfer).
 - **App updates** – at start PlugShelf checks GitHub for a newer release and can install it and restart.

@@ -71,7 +71,7 @@ const CATS = {
 };
 const cat = c => CATS[c] || CATS.Other;
 const svg = (body, cls = '') => `<svg viewBox="0 0 24 24" class="${cls}">${body}</svg>`;
-const FMT_LABEL = { VST3: 'VST3', VST: 'VST2', AU: 'AU', CLAP: 'CLAP', AAX: 'AAX' };
+const FMT_LABEL = { VST3: 'VST3', VST: 'VST2', AU: 'AU', CLAP: 'CLAP', AAX: 'AAX', DSP: 'DSP', ENGINE: 'UADx' };
 const KIND_NAME = { inst: 'Instrument', fx: 'Effect', midi: 'MIDI effect' };
 const SORTS = [['name', 'Name'], ['vendor', 'Maker'], ['cat', 'Category'], ['used', 'Most loaded'], ['recent', 'Recently loaded'], ['new', 'Newly installed'], ['size', 'Size']];
 
@@ -569,7 +569,8 @@ function healthData() {
   const brokenAax = files.filter(p => p.status !== 'ok' && p.format === 'AAX');
   const liveFail = files.filter(p => p.liveFailed).map(p => ({ p, why: 'Live scanned the file but found no plugin in it' }));
   const notInLive = S.lib?.liveDB ? files.filter(p => (p.format === 'VST3' || p.format === 'VST') && p.inLive === false).map(p => ({ p, why: 'Live has not scanned this file yet' })) : [];
-  const biggest = files.slice().sort((a, b) => b.bytes - a.bytes).slice(0, 20).map(p => ({ p, why: '' }));
+  const bySize = files.slice().sort((a, b) => b.bytes - a.bytes).map(p => ({ p, why: '' }));
+  const unusable = [...new Map([...broken, ...liveFail].map(x => [x.p.path, x])).values()];
   const byName = (a, b) => fname(a.p).localeCompare(fname(b.p));
   const vst2 = files.filter(p => p.format === 'VST').map(p => ({ p, why: '' })).sort((a, b) => fname(a.p).localeCompare(fname(b.p)));
   const vst3 = files.filter(p => p.format === 'VST3').map(p => ({ p, why: '' })).sort(byName);
@@ -579,7 +580,7 @@ function healthData() {
   const sum = a => a.reduce((s, x) => s + x.p.bytes, 0);
   const reclaim = new Map();
   for (const x of [...dup, ...aax, ...broken]) reclaim.set(x.p.path, x.p.bytes);
-  return { files, total, vst3, vst2, vst2only, au, auRedundant, allAax, dup, aax, intel, broken, brokenAax, liveFail, notInLive, biggest, sum, fname, reclaim: [...reclaim.values()].reduce((s, b) => s + b, 0) };
+  return { files, total, vst3, vst2, vst2only, au, auRedundant, allAax, dup, aax, intel, broken, brokenAax, liveFail, unusable, notInLive, bySize, sum, fname, reclaim: [...reclaim.values()].reduce((s, b) => s + b, 0) };
 }
 
 function renderHealth() {
@@ -588,52 +589,58 @@ function renderHealth() {
   const H = healthData();
   const issues = H.intel.length + H.broken.length;
   $('#tHealth').textContent = issues || '';
-  const tile = (id, label, val, sub, cls = '') => `<button class="tile ${cls}" data-jump="${id}" title="${label}"><small>${label}</small><b>${val}</b><span>${sub}</span></button>`;
-  const vstNotInLive = H.notInLive.filter(x => x.p.format === 'VST').length;
-  const vstTotal = H.files.filter(p => p.format === 'VST').length;
-  const sec = (id, title, items, why, open = false, showWhy = false, always = false) => {
-    if (!items.length && always) return `<section class="hsec" id="h-${id}"><header data-toggle>${svg('<path d="m9 6 6 6-6 6"/>')}<h2>${title}</h2><span class="count">0</span></header><p class="why">${why} <b>None on this Mac.</b></p></section>`;
-    if (!items.length) return '';
-    return `<section class="hsec${open ? ' open' : ''}" id="h-${id}"><header data-toggle>${svg('<path d="m9 6 6 6-6 6"/>')}<h2>${title}</h2><span class="count">${items.length} · ${fmtBytes(H.sum(items))}</span></header>
-      <p class="why">${why}</p>
-      <table><thead><tr><th>Plugin</th><th>Format</th><th>Maker</th>${showWhy ? '<th>Reason</th>' : ''}<th style="text-align:right">Size</th><th>Path</th><th></th></tr></thead><tbody>
-      ${items.map(({ p, why: w }) => `<tr><td>${esc(H.fname(p))}</td><td><span class="fm">${FMT_LABEL[p.format]}</span></td><td>${esc(p.vendor)}</td>${showWhy ? `<td>${esc(w)}</td>` : ''}<td class="num">${fmtBytes(p.bytes)}</td><td class="p" title="${esc(p.path)}">${esc(p.path)}</td><td><button class="btn sm" data-reveal="${esc(p.path)}">Finder</button></td></tr>`).join('')}
-      </tbody></table></section>`;
+  // every tile opens its list in the one panel below; the red ones can be deleted from there
+  const lists = {
+    all: { title: 'All plugins', items: H.bySize, why: 'Biggest first. Much of the space is often in instruments with built-in samples.', format: true },
+    vst3: { title: 'VST3', items: H.vst3, why: 'The format Live prefers.' },
+    vst2: { title: 'VST2', items: H.vst2, why: 'The older format. Some plugins and old projects still use it.' },
+    au: { title: 'AU', items: H.au, why: 'Audio Units – used by Logic, GarageBand and Live.' },
+    aax: { title: 'AAX', items: H.allAax, why: 'AAX plugins only run in Pro Tools.' },
+    newlive: { title: 'Not in Live yet', items: H.notInLive, why: 'Live has not scanned these files. In Live: Settings › Plug-Ins › Rescan.', format: true },
+    intel: { title: 'Intel only', items: H.intel, why: 'No Apple Silicon code, so they need Rosetta. An update from the maker usually fixes this.', del: 'trashIntel', format: true },
+    dup: { title: 'VST2 duplicates', items: H.dup, why: 'The VST3 is installed too. You only need the VST2 for old projects that use it.', del: 'trashVst2' },
+    audup: { title: 'AU duplicates', items: H.auRedundant, why: 'The VST3 is installed too. Live does not need these; Logic and GarageBand do.', del: 'trashAu' },
+    aaxun: { title: 'AAX unused', items: H.aax, why: 'AAX plugins only run in Pro Tools, and Pro Tools is not installed on this Mac.', del: 'trashAax' },
+    unusable: { title: 'Unusable', items: H.unusable, why: 'Broken files and plugins Live could not use, e.g. because of a missing authorisation.', del: 'trashFailed', reason: true, format: true },
   };
-  el.innerHTML = `<div class="hhead"><div class="hrow"><h1>Health</h1>
-    <span class="hgap"></span>
-    <button class="btn sm danger" id="trashFailed" ${H.liveFail.length + H.broken.length ? '' : 'disabled'} title="Plugins Live could not use and broken bundles">Delete ${H.liveFail.length + H.broken.length} unusable</button>
-    <button class="btn sm danger" id="trashIntel" ${H.intel.length ? '' : 'disabled'} title="Plugins without Apple Silicon code">Delete ${H.intel.length} Intel-only</button>
-    <button class="btn sm danger" id="trashAax" ${H.aax.length ? '' : 'disabled'} title="AAX plugins only run in Pro Tools">Delete ${H.aax.length} AAX (Pro Tools only)</button>
-    <button class="btn sm danger" id="trashVst2" ${H.dup.length ? '' : 'disabled'} title="Moves the VST2 copies of plugins that are installed as VST3 too to the Trash">Delete ${H.dup.length} VST2 (VST3 exists already)</button>
-    <button class="btn sm danger" id="trashAu" ${H.auRedundant.length ? '' : 'disabled'} title="Moves the AU copies of plugins that are installed as VST3 too to the Trash">Delete ${H.auRedundant.length} AUs (VST3 exists already)</button></div>
-  <div class="tiles">
-    ${tile('biggest', 'All plugins', fmtBytes(H.total), `${H.files.length} files`)}
-    ${tile('vst3', 'VST3', H.vst3.length, fmtBytes(H.sum(H.vst3)))}
-    ${tile('vst2', 'VST2', H.vst2.length, fmtBytes(H.sum(H.vst2)))}
-    ${tile('au', 'AU', H.au.length, fmtBytes(H.sum(H.au)))}
-    ${tile('aax', 'AAX', H.allAax.length, fmtBytes(H.sum(H.allAax)), H.aax.length ? 'warn' : '')}
-    ${tile('intel', 'Intel only', H.intel.length, fmtBytes(H.sum(H.intel)), H.intel.length ? 'err' : 'good')}
-    ${tile('dup', 'VST2 that exists as VST3', H.dup.length, fmtBytes(H.sum(H.dup)), H.dup.length ? 'warn' : 'good')}
-    ${tile('livefail', 'Live failed', H.liveFail.length, `${fmtBytes(H.sum(H.liveFail))} (when Live scanned it)`, H.liveFail.length ? 'err' : 'good')}
-    ${tile('livefail', 'Not in Live', H.notInLive.length, `${fmtBytes(H.sum(H.notInLive))} (not scanned yet)`, H.notInLive.length ? 'warn' : 'good')}
+  let sel = S.healthSel || 'all';
+  if (sel === 'uad' ? !uadInstalled() : !lists[sel] || (lists[sel].del && !lists[sel].items.length)) sel = 'all';   // e.g. everything was deleted
+  const on = id => (sel === id ? ' on' : '');
+  const tile = (id, sub) => `<button class="tile${on(id)}" data-hsel="${id}"><small>${lists[id].title}</small><b>${lists[id].items.length}</b><span>${sub ?? fmtBytes(H.sum(lists[id].items))}</span></button>`;
+  const clean = id => { const l = lists[id], n = l.items.length; return `<button class="tile clean${on(id)}" data-hsel="${id}" ${n ? '' : 'disabled'}><small>${l.title}</small><b>${n}</b><span>${n ? fmtBytes(H.sum(l.items)) : 'Nothing to delete'}</span></button>`; };
+  el.innerHTML = `<div class="hhead"><div class="hrows">
+    <h5>Installed</h5>
+    <div class="tiles">${tile('all')}${tile('vst3')}${tile('vst2')}${tile('au')}${tile('aax')}${tile('newlive')}</div>
+    <h5>Clean up</h5>
+    <div class="tiles">${uadTile(on('uad'))}${clean('intel')}${clean('dup')}${clean('audup')}${clean('aaxun')}${clean('unusable')}</div>
   </div></div>
-  ${sec('vst3', 'VST3 (all)', H.vst3, 'Every VST3 plugin on this Mac – the format Live prefers.', false, false, true)}
-  ${sec('vst2', 'VST2 (all)', H.vst2, 'Every VST2 plugin on this Mac.', false, false, true)}
-  ${sec('au', 'AU (all)', H.au, 'Every Audio Unit plugin on this Mac.', false, false, true)}
-  ${sec('dup', 'VST2 that exists as VST3', H.dup, 'The VST3 version of these plugins is installed too. Live usually takes the VST3; you only need the VST2 file for old projects that use it.', true, false, true)}
-  ${sec('aax', 'AAX (all)', H.allAax, (S.lib?.proTools ? 'AAX plugins run in Pro Tools.' : 'AAX plugins only run in Pro Tools – and Pro Tools is not installed on this Mac.') + ' They live in /Library/Application Support/Avid/Audio/Plug-Ins.', false, false, true)}
-  ${sec('intel', 'Intel only (all)', H.intel, 'These plugins contain no Apple Silicon code and need Rosetta. An update from the maker usually fixes this.', false, false, true)}
-  ${sec('livefail', 'Couldn’t use', H.liveFail, 'The plugin scan found no usable plugin in these files – e.g. an expired licence, missing authorisation or Intel only.', false, false, true)}
-  ${sec('broken', 'Broken bundles', H.broken, 'The binary or the Info.plist is missing – often left over from an uninstall or an interrupted update.', true, true)}
-  ${sec('biggest', 'Biggest plugins', H.biggest, 'Much of the space is often in instruments with built-in samples.')}`;
+  ${sel === 'uad' ? uadPanel() : healthPanel(lists[sel], H)}`;
+}
+
+/** The panel's head: what the list is, and the way to delete it. */
+const healthHead = (title, count, why, actions = '') => `<header><div><h2>${title}<span>${count}</span></h2><p>${why}</p></div>${actions}</header>`;
+const deleteButton = (id, n) => `<button class="btn danger" id="${id}">${TRASH}Delete ${n}</button>`;
+
+function healthPanel(l, H) {
+  const n = l.items.length;
+  return `<section class="hpanel">${healthHead(l.title, `${n} · ${fmtBytes(H.sum(l.items))}`, l.why, l.del && n ? deleteButton(l.del, n) : '')}
+    ${n ? `<table><thead><tr><th>Plugin</th>${l.format ? '<th>Format</th>' : ''}<th>Maker</th>${l.reason ? '<th>Reason</th>' : ''}<th class="num">Size</th><th>Path</th><th></th></tr></thead><tbody>
+      ${l.items.map(({ p, why }) => `<tr><td>${esc(H.fname(p))}</td>${l.format ? `<td><span class="fm">${FMT_LABEL[p.format]}</span></td>` : ''}<td>${esc(p.vendor)}</td>${l.reason ? `<td>${esc(why)}</td>` : ''}<td class="num">${fmtBytes(p.bytes)}</td><td class="p" title="${esc(p.path)}">${esc(p.path)}</td><td><button class="btn sm" data-reveal="${esc(p.path)}">Finder</button></td></tr>`).join('')}
+    </tbody></table>` : '<p class="hint">None on this Mac.</p>'}</section>`;
+}
+
+/** Opens a tile's list. The UAD list needs the licence check first. */
+function healthSelect(id) {
+  S.healthSel = id;
+  $('#health').scrollTop = 0;
+  if (id === 'uad' && !UAD.data && !UAD.busy) return uadCheck();
+  renderHealth();
 }
 
 /** Moves plugins Live could not use (and broken bundles) to the Trash – after a warning that lists them. */
 async function trashFailed() {
   const H = healthData();
-  const seen = new Set(), items = [];
-  for (const x of [...H.liveFail, ...H.broken]) if (!seen.has(x.p.path)) { seen.add(x.p.path); items.push(x.p); }
+  const items = H.unusable.map(x => x.p);
   if (!items.length) return toast('Nothing unusable found.', 'ok');
   const size = fmtBytes(items.reduce((a, p) => a + p.bytes, 0));
   const names = [...new Set(items.map(p => H.fname(p)))];
@@ -701,6 +708,175 @@ async function trashAu() {
   await runTrash(items, 'AU copies');
 }
 
+/* ---------- UAD demos ---------- */
+// A UAD update installs every DSP plugin again, licensed or not. The app asks UA Connect and the connected
+// Apollo/UAD-2 hardware which ones are only demos (UADCheck.swift); nothing unclear is ever offered for deletion.
+
+const TRASH = svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>');
+const UAD = { data: null, busy: false };
+const uadInstalled = () => (S.lib?.plugins || []).some(p => p.vendor === 'Universal Audio');
+/** Demos the user wants to keep, by plugin name – so the choice covers the DAW file and the internal file and
+    still holds after a UAD update has installed them again. */
+const uadIsKept = x => x.verdict === 'demo' && (settings().uadKeep || []).includes(x.name);
+const uadVerdict = x => uadIsKept(x) ? 'kept' : x.verdict;
+function uadKeep(names, on) {
+  const l = (settings().uadKeep || []).filter(n => !names.includes(n));
+  settings().uadKeep = on ? [...l, ...names] : l;
+  saveUser();
+  renderHealth();
+}
+const uadList = verdict => (UAD.data?.items || []).filter(x => uadVerdict(x) === verdict).sort((a, b) => a.name.localeCompare(b.name));
+const uadDemos = kind => uadList('demo').filter(x => x.kind === kind);
+/** Demos deleted earlier that are installed again – the sign of a UAD update. */
+const uadBack = () => { const gone = new Set(settings().uadRemoved || []), keep = new Set(settings().uadKeep || []); return gone.size ? (S.lib?.plugins || []).filter(p => gone.has(p.path) && !keep.has(p.path.split('/').pop().replace(/\.[^.]+$/, ''))).length : 0; };
+
+/** The UAD tile: the first click looks for demos. */
+function uadTile(on) {
+  if (!uadInstalled()) return '';
+  const tile = (big, sub, off = false) => `<button class="tile${sub === 'Nothing to delete' ? '' : ' clean'}${on}" data-hsel="uad" ${off ? 'disabled' : ''}><small>UAD demos</small><b>${big}</b><span>${sub}</span></button>`;
+  if (UAD.busy) return tile('…', 'Checking licences', true);
+  if (UAD.data) {
+    const demos = uadDemos('daw'), inner = uadDemos('dsp').length;
+    return tile(demos.length, demos.length ? fmtBytes(demos.reduce((n, x) => n + (x.bytes || 0), 0)) : inner ? 'Still in the UAD Console' : 'Nothing to delete');
+  }
+  const back = uadBack();
+  return tile(back || '?', back ? 'They are back – check' : 'Click to check');
+}
+
+/** One entry per plugin: its DAW file, the internal DSP file and the native (UADx) version belong together. */
+function uadPlugins() {
+  const items = (UAD.data?.items || []).filter(x => x.product || x.title);
+  const dspName = new Map(items.filter(x => x.kind !== 'engine' && x.name.startsWith('UAD ') && x.product).map(x => [x.product, x.name]));
+  const by = new Map();
+  for (const x of items) {
+    const native = x.name.startsWith('uaudio_');
+    const key = native ? dspName.get(x.product) || x.title : x.name;
+    if (!by.has(key)) by.set(key, { key, name: key.replace(/^UAD /, ''), files: [], bytes: 0 });
+    const g = by.get(key);
+    g.files.push(x);
+    g.bytes += x.bytes || 0;
+  }
+  return [...by.values()].map(g => {
+    const daw = g.files.filter(x => x.kind === 'daw'), first = daw.find(x => x.name.startsWith('UAD ')) || daw[0] || g.files[0];
+    const has = v => g.files.some(x => x.kind !== 'engine' && uadVerdict(x) === v);
+    const dsp = g.files.filter(x => x.kind !== 'engine' && x.name.startsWith('UAD ')), nat = daw.find(x => x.name.startsWith('uaudio_'));
+    g.state = has('demo') ? (g.files.some(x => x.kind === 'daw' && uadVerdict(x) === 'demo') ? 'demo' : 'inner') : has('kept') ? 'kept' : has('keep') ? 'keep' : '';       // 'inner' = only the Console's file of a demo is left; '' = unclear or not a DAW plugin: not shown
+    g.demoNames = [...new Set(g.files.filter(x => x.verdict === 'demo').map(x => x.name))];
+    g.path = first.path;
+    g.group = uadKind(first.path) || first.category || 'Other';
+    g.tags = [dsp.length && (dsp.some(x => x.kind === 'daw') ? 'DSP' : 'Console only'), nat && 'UADx' + (nat.note ? ` · ${nat.note}` : '')].filter(Boolean);
+    return g;
+  }).filter(g => g.state).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function uadPanel() {
+  if (!UAD.data) return `<section class="hpanel">${healthHead('UAD demos', '', UAD.busy ? 'Asking UA Connect and your UAD hardware for your licences…' : 'The licences are not checked yet. UA Connect has to be open and the UAD hardware switched on.', UAD.busy ? '' : '<button class="btn" id="uadCheck">Check</button>')}</section>`;
+  const all = uadPlugins().filter(g => g.state !== 'inner'), demos = all.filter(g => g.state === 'demo'), yours = all.filter(g => g.state !== 'demo');
+  const inner = uadDemos('dsp');
+  const tab = UAD.tab === 'yours' ? 'yours' : 'demos', list = tab === 'yours' ? yours : demos;
+  const groups = new Map();
+  for (const g of list) { const k = g.state === 'kept' ? 'Demos you keep' : g.group; groups.set(k, [...(groups.get(k) || []), g]); }
+  const act = g => g.state === 'demo' ? `<button class="btn sm" data-uadkeep="${esc(g.demoNames.join('|'))}" title="Never offer this plugin for deletion, not even after a UAD update">Keep</button>`
+    : g.state === 'kept' ? `<button class="btn sm" data-uadunkeep="${esc(g.demoNames.join('|'))}" title="Treat this plugin as a demo again">Don’t keep</button>` : '';
+  const row = g => `<li><button class="uadname" data-reveal="${esc(g.path)}" title="Show in Finder">${esc(g.name)}</button>${tab === 'yours' ? g.tags.map(t => `<em>${esc(t)}</em>`).join('') : ''}${act(g)}</li>`;
+  const hint = tab === 'yours' ? 'Licensed, free or kept by you. These are never deleted.' : demos.length ? 'No licence for these. Click Keep for any you want to have anyway. A UAD update installs them again.' : 'No UAD demos in your DAW. A UAD update installs them again.';
+  const n = uadDemos('daw').length;
+  return `<section class="hpanel">${healthHead('UAD plugins', `${all.length}`, hint, `<button class="btn" id="uadCheck" title="Read the licences again">Check again</button>${tab === 'demos' && n ? deleteButton('uadDelete', n) : ''}`)}
+    <div class="uadbody">
+      <div class="seg"><button class="${tab === 'demos' ? 'on' : ''}" data-uadtab="demos">Demos ${demos.length}</button><button class="${tab === 'yours' ? 'on' : ''}" data-uadtab="yours">Yours ${yours.length}</button></div>
+      ${list.length ? [...groups].sort((a, b) => (b[0] === 'Demos you keep') - (a[0] === 'Demos you keep') || a[0].localeCompare(b[0])).map(([k, l]) => `<h5>${esc(k)} <span>${l.length}</span></h5><ul class="uadgrid">${l.map(row).join('')}</ul>`).join('') : inner.length ? `<div class="uadinner"><p><b>${inner.length} demos still show up in the UAD Console app.</b> Universal Audio installs a second copy of every plugin just for the Console. You do not need the copies of these demos: delete them to remove the demos there too and free ${fmtBytes(inner.reduce((n, x) => n + (x.bytes || 0), 0))}. Your own plugins stay.</p>${deleteButton('uadDelete', 'from Console')}</div>` : '<p class="hint">No UAD demos installed.</p>'}
+    </div></section>`;
+}
+
+/** Runs the licence check; with `show`, opens the list of demos afterwards. */
+async function uadCheck(show = true) {
+  if (UAD.busy) return false;
+  UAD.busy = true; UAD.data = null; renderHealth();
+  let r = null;
+  try {
+    await api.post('/api/uad/check', {});
+    do { await new Promise(res => setTimeout(res, 500)); r = await api.get('/api/uad'); } while (r.running);
+  } catch { r = { error: 'PlugShelf is not responding.' }; }
+  UAD.busy = false;
+  UAD.data = r.items ? r : null;
+  renderHealth();
+  if (!r.items) { toast(`UAD check stopped, nothing was changed. ${r.error || ''}`, 'err'); return false; }
+  if (show) {
+    UAD.tab = 'demos'; S.healthSel = 'uad'; renderHealth();
+    const n = uadDemos('daw').length, d = uadDemos('dsp').length;
+    toast(n ? `${n} UAD demos found. Look through the list, then delete.` : d ? `No UAD demos in your DAW. ${d} still show up in the UAD Console.` : 'No UAD demos installed.', 'ok');
+  }
+  return true;
+}
+
+/** UA sorts its DAW files into folders such as "Equalizers"; the folder says what kind of plugin it is. */
+function uadKind(path) {
+  const dir = path.split('/').slice(-2)[0];
+  return dir === 'UAD Unused' ? 'Older versions' : /^(VST3|VST|Components|Plug-Ins|Universal Audio|UAD-2 Powered Plug-Ins)$/.test(dir) ? '' : dir;
+}
+/** Demos by kind, and by name within each kind. */
+function uadGroups(items) {
+  const kind = x => uadKind(x.path) || x.category || '';
+  const by = new Map();
+  for (const x of items) by.set(kind(x), [...(by.get(kind(x)) || []), x.name.replace(/^UAD /, '')]);
+  return [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([title, names]) => ({ title, names: [...new Set(names)] }));
+}
+
+/** Waits until the apps that use these files are closed: Live for the DAW files, the Console for its own copies. */
+async function uadAppsClosed(daw, inner) {
+  const open = async () => { const o = await api.get('/api/uad/open').catch(() => ({})); return [daw && o.live && 'Ableton Live', inner && o.console && 'the UAD Console'].filter(Boolean); };
+  for (let again = false, names = await open(); names.length; again = true) {
+    const who = names.join(' and ');
+    if (!(await confirmDlg(again ? `${who[0].toUpperCase() + who.slice(1)} ${names.length > 1 ? 'are' : 'is'} still open` : `Quit ${who} first`,
+      `${names.length > 1 ? 'They use' : 'It uses'} the plugin files you want to delete. Save your work there, quit with ⌘Q, then continue here. Nothing has been deleted yet.`, 'Continue'))) return false;
+    for (let i = 0; i < 6 && (names = await open()).length; i++) await new Promise(r => setTimeout(r, 500));   // quitting takes a moment
+  }
+  return true;
+}
+
+async function uadDelete() {
+  // licences can change while the list is open: check again when it is older than 10 minutes
+  if (Date.now() - (UAD.data?.checkedAt || 0) > 600000 && !(await uadCheck(false))) return;
+  const daw = uadDemos('daw'), dsp = uadDemos('dsp');
+  let items = daw.length ? daw : dsp;
+  if (!items.length) return toast('There are no UAD demos to delete.', 'ok');
+  if (!(await uadAppsClosed(daw.length, !daw.length))) return;
+  // the internal files are a separate, deliberate choice: the Console uses that folder
+  const option = daw.length && dsp.length ? { label: `Also remove the demos from the UAD Console app (${dsp.length} more files, ${fmtBytes(dsp.reduce((n, x) => n + x.bytes, 0))}). Restart the Mac afterwards.`, on: false } : null;
+  const ok = await confirmDlg(daw.length ? `Delete ${daw.length} UAD demos?` : `Delete ${dsp.length} demos from the UAD Console?`,
+    { intro: 'Universal Audio lists these plugins as demos without a licence:', groups: uadGroups(items), notes: [
+      'They go to the Trash – you can put them back.',
+      'Your licensed UAD plugins, shared parts of the UAD software and other makers stay.',
+      'Bought something recently? Open UA Connect first, then check again.',
+      'Keep your DAW and the UAD Console closed until it is done.',
+      'macOS may ask for your admin password.',
+      ...(daw.length ? [] : ['Restart the Mac afterwards, so the UAD Console reads its plugins again.']),
+    ] },
+    'Move to Trash', option);
+  if (!ok) return;
+  if (option?.on) items = [...daw, ...dsp];
+  const inner = items.some(x => x.kind === 'dsp');
+  if (!(await uadAppsClosed(daw.length, inner))) return;
+  const sure = await confirmDlg('Really move them to the Trash?',
+    daw.length
+      ? `Last check: ${items.length} files of UAD demos will be moved to the Trash now${inner ? `, ${dsp.length} of them for the UAD Console` : ''}. Projects that use one of them will not find it any more.`
+      : `Last check: the UAD Console’s copies of ${items.length} demos will be moved to the Trash now. Console sessions that use one of them will not find it any more.`,
+    `Yes, move ${items.length}`);
+  if (!sure || !(await uadAppsClosed(daw.length, inner))) return;
+  await runTrash(items, 'UAD demo files');
+  const left = await api.get('/api/uad').catch(() => null);
+  if (left?.items) {
+    const still = new Set(left.items.map(x => x.path));
+    settings().uadRemoved = [...new Set([...(settings().uadRemoved || []), ...items.filter(x => x.kind === 'daw').map(x => x.path).filter(p => !still.has(p))])];
+    saveUser();
+    UAD.data = left;
+    const rest = items.filter(x => still.has(x.path)).length;
+    if (rest) toast(`${rest} of ${items.length} UAD demo files could not be moved and are still installed. Check again, then delete them.`, 'err');
+    else if (inner) toast('The demos are removed from the UAD Console. Restart the Mac, then check that your own plugins load there before you empty the Trash.', 'ok');
+  }
+  renderHealth();
+}
+
 async function runTrash(items, what) {
   let r;
   try { r = await api.post('/api/health/trash', { paths: items.map(p => p.path) }); } catch (e) { return toast('Could not start: ' + (e.message || e), 'err'); }
@@ -709,7 +885,7 @@ async function runTrash(items, what) {
     await new Promise(res => setTimeout(res, 1000));
     const j = await api.get('/api/health/trash').catch(() => null);
     if (!j || j.running) continue;
-    toast(j.moved ? `${j.moved} of ${j.total} ${what} are in the Trash. Rescanning…` : `Nothing was moved${j.error ? ': ' + j.error : ''}.`, j.moved ? 'ok' : 'err');
+    toast(j.moved ? `${j.moved} of ${items.length} ${what} are in the Trash. Rescanning…` : `Nothing was moved${j.error ? ': ' + j.error : ''}.`, j.moved === items.length ? 'ok' : 'err');
     break;
   }
 }
@@ -740,20 +916,20 @@ async function renderSetup() {
   const st = S.script || {};
   const lib = S.lib;
   const order = prefer();
-  el.innerHTML = `<h1>Setup</h1><p class="lead">Set up once, then a click puts any plugin on Live’s selected track.</p>
-  <div class="setgrid">
+  const builder = builderBox();
+  el.innerHTML = `<div class="setgrid${builder ? ' eight' : ''}">
     <div class="box">
       <h2>Ableton Live ${S.daw.ok ? '<span class="tag ok">connected</span>' : '<span class="tag">not connected</span>'}</h2>
-      <p>A small Live script connects PlugShelf to Live.</p>
+      <p>A small Live script lets PlugShelf put plugins on Live’s selected track.</p>
       <ol class="steps">
         <li>Install the script ${st.installed ? (st.current ? '<span class="tag ok">installed</span>' : '<span class="tag warn">outdated</span>') : '<span class="tag">missing</span>'}</li>
         <li><b>Restart Live</b> (first time only)</li>
         <li>In Live: <b>Settings → Link, Tempo & MIDI → Control Surface</b> → choose <b>PlugShelf</b> (input and output: None)</li>
         <li>Test the connection</li>
       </ol>
-      <div class="btns"><button class="btn pri" id="install">${st.installed ? 'Update script' : 'Install script'}</button><button class="btn" id="testLive">Test connection</button></div>
+      <div class="btns"><button class="btn${st.installed && st.current ? '' : ' pri'}" id="install">${!st.installed ? 'Install script' : st.current ? 'Reinstall script' : 'Update script'}</button><button class="btn" id="testLive">Test connection</button></div>
       <p class="hint" style="padding:10px 0 0">${st.target ? `Target: <span class="code">${esc(st.target)}</span>` : 'No User Library found – is Ableton Live installed?'}</p>
-      ${S.daw.msg ? `<p class="hint" style="padding:4px 0 0">Live says: ${esc(S.daw.msg)}</p>` : ''}
+      ${S.daw.msg && !S.daw.ok ? `<p class="hint" style="padding:4px 0 0">Live says: ${esc(S.daw.msg)}</p>` : ''}
     </div>
     <div class="box">
       <h2>Format order</h2>
@@ -761,11 +937,7 @@ async function renderSetup() {
       <div class="order">${order.map((x, i) => `<div class="o"><span class="num">${i + 1}</span><b>${FMT_LABEL[x]}</b><button class="btn sm" data-up="${i}" ${i ? '' : 'disabled'}>↑</button><button class="btn sm" data-down="${i}" ${i < order.length - 1 ? '' : 'disabled'}>↓</button></div>`).join('')}</div>
       <label class="check"><input type="checkbox" id="showAAX" ${settings().showAAX ? 'checked' : ''}> Show AAX plugins in the library (only Pro Tools loads them)</label>
     </div>
-    ${picsBox()}
-    ${updateBox()}
-    ${versionsBox()}
     ${remoteBox()}
-    ${builderBox()}
     <div class="box">
       <h2>Scan</h2>
       <p>${lib ? `Last scanned ${ago(lib.scannedAt)} – ${new Set(lib.plugins.map(p => p.path)).size} files.` : 'Not scanned yet.'}</p>
@@ -773,6 +945,7 @@ async function renderSetup() {
       <p class="hint" style="padding:10px 0 0">Folders scanned:</p>
       ${(lib?.roots || []).map(r => `<div class="hint" style="padding:1px 0"><span class="code">${esc(r)}</span></div>`).join('')}
     </div>
+    ${picsBox()}
     <div class="box">
       <h2>Keyboard</h2>
       <div class="keys">
@@ -784,8 +957,10 @@ async function renderSetup() {
         <kbd>Ctrl + mouse wheel</kbd><span>Tile size</span>
         <kbd>Right-click</kbd><span>Formats, collections, racks, Finder</span>
       </div>
-      <p class="hint" style="padding:12px 0 0">Your data: <span class="code">${esc(S.info?.data || '')}</span></p>
     </div>
+    ${updateBox()}
+    ${builder}
+    ${versionsBox()}
   </div>`;
 }
 
@@ -794,7 +969,7 @@ function builderBox() {
   const b = S.builder;
   if (!b) return '';
   const rows = (b.next || []).map((x, i) => `<li><b>${esc(x.library)}</b> – ${esc(x.instrument)}<br><span class="code" style="font-size:11px">${esc(x.path)}</span></li>`).join('');
-  return `<div class="box wide">
+  return `<div class="box">
     <h2>Kontakt preset builder <span class="tag">${b.remaining} libraries without a preset</span></h2>
     <p>Makes Kontakt presets in blocks of 15 tracks.</p>
     <ol class="steps">
@@ -852,7 +1027,7 @@ function versionsList() {
 function versionsBox() {
   const V = S.versions || {};
   const outdated = Object.values(V.results || {}).filter(r => r.newer).length;
-  return `<div class="box wide">
+  return `<div class="box all">
     <h2>Plugin versions ${V.checkedAt ? (outdated ? `<span class="tag warn">${outdated} to update</span>` : '<span class="tag ok">up to date</span>') : ''}</h2>
     <p>Scan checks for newer versions where makers publish them (${esc((V.covered || []).join(', '))}); every maker links to its updater app or website.</p>
     <div class="vbar"><button class="btn sm pri" id="verScan" ${V.running ? 'disabled' : ''} title="Check the makers’ websites for newer versions">${svg('<path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3"/><path d="M7 12h10"/>')}${V.running ? 'Scanning…' : 'Scan'}</button>
@@ -879,10 +1054,10 @@ async function versionScan() {
 function updateBox() {
   const u = S.update || {};
   return `<div class="box">
-    <h2>Updates ${u.available ? `<span class="tag warn">${esc(u.latest)} available</span>` : u.current ? '<span class="tag ok">up to date</span>' : ''}</h2>
-    <p>PlugShelf ${esc(u.current || '')} – checks GitHub for new versions at start.</p>
-    <label class="check"><input type="checkbox" id="updateCheck" ${settings().updateCheck === false ? '' : 'checked'}> Check for updates when PlugShelf starts</label>
+    <h2>PlugShelf ${esc(u.current || '')} ${u.available ? `<span class="tag warn">${esc(u.latest)} available</span>` : u.current ? '<span class="tag ok">up to date</span>' : ''}</h2>
+    <label class="check"><input type="checkbox" id="updateCheck" ${settings().updateCheck === false ? '' : 'checked'}> Look for a new version on GitHub when PlugShelf starts</label>
     <div class="btns" style="margin-top:10px"><button class="btn sm" id="updateNow">Check now</button>${u.available ? '<button class="btn sm pri" data-update-install>Install &amp; restart</button>' : ''}</div>
+    <p class="hint" style="padding:12px 0 0">Your data: <span class="code">${esc(S.info?.data || '')}</span></p>
   </div>`;
 }
 
@@ -1013,20 +1188,26 @@ setInterval(async () => {
   } catch { /* app busy */ }
 }, 4000);
 
+const TOAST_ICON = { ok: '<path d="m6 12.5 4 4 8-9"/>', err: '<path d="M12 6.5v7M12 17.4v.1"/>', '': '<path d="M12 11v6.5M12 6.6v.1"/>' };
 function toast(msg, kind = '', action) {
+  const box = $('#toasts'), text = String(msg);
+  [...box.children].find(x => x.dataset.msg === text)?.remove();   // the same message again: renew it instead of stacking
   const t = document.createElement('div');
   t.className = 'toast ' + kind;
-  t.innerHTML = `<span>${esc(msg)}</span>`;
-  if (action) {
-    const b = document.createElement('button');
-    b.className = 'link';
-    b.textContent = action.label;
-    b.onclick = () => { action.fn(); t.remove(); };
-    t.appendChild(b);
-  }
-  $('#toasts').appendChild(t);
-  setTimeout(() => t.remove(), Math.max(kind === 'err' ? 6500 : 3200, String(msg).length * 55));
-  while ($('#toasts').children.length > 3) $('#toasts').firstChild.remove();
+  t.dataset.msg = text;
+  t.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+  t.innerHTML = `<i>${svg(TOAST_ICON[kind] || TOAST_ICON[''])}</i><span>${esc(text)}</span>${action ? `<button class="btn sm" data-act>${esc(action.label)}</button>` : ''}<button class="x" data-x title="Close" aria-label="Close">${svg('<path d="m7 7 10 10M17 7 7 17"/>')}</button>`;
+  if (action) $('[data-act]', t).onclick = () => { action.fn(); t.remove(); };
+  $('[data-x]', t).onclick = () => t.remove();
+  // long enough to read; stays while the mouse is on it
+  const time = Math.max(kind === 'err' ? 10000 : 6500, 3000 + text.length * 75);
+  let timer;
+  const start = ms => { clearTimeout(timer); timer = setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 200); }, ms); };
+  t.onmouseenter = () => clearTimeout(timer);
+  t.onmouseleave = () => start(2500);
+  start(time);
+  box.appendChild(t);
+  while (box.children.length > 3) box.firstChild.remove();
 }
 
 function flash(key) {
@@ -1253,12 +1434,16 @@ function ask(title, hint, value = '') {
   });
 }
 
-function confirmDlg(title, text, yes = 'Delete') {
+/** `text`: a string, or { intro, groups: [{ title, names }], notes } for a scrolling list with bullet points.
+    `option`: { label, on } adds a tick box; its state is in option.on afterwards. */
+function confirmDlg(title, text, yes = 'Delete', option = null) {
   return new Promise(res => {
     const m = $('#modal');
-    m.innerHTML = `<div class="dlg"><h3>${esc(title)}</h3><p>${esc(text)}</p><div class="btns"><button class="btn" data-no>Cancel</button><button class="btn pri" data-yes>${esc(yes)}</button></div></div>`;
+    m.innerHTML = `<div class="dlg"><h3>${esc(title)}</h3>${typeof text === 'string' ? `<p>${esc(text)}</p>` : `<p>${esc(text.intro)}</p>
+      <div class="dlglist" tabindex="0">${text.groups.map(g => `${g.title ? `<h5>${esc(g.title)} <span>${g.names.length}</span></h5>` : ''}<ul>${g.names.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`).join('')}</div>
+      <ul class="dlgnotes">${text.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`}${option ? `<label class="check" style="margin:0 0 14px"><input type="checkbox" id="dlgOpt" ${option.on ? 'checked' : ''}> ${esc(option.label)}</label>` : ''}<div class="btns"><button class="btn" data-no>Cancel</button><button class="btn pri" data-yes>${esc(yes)}</button></div></div>`;
     m.hidden = false;
-    const done = v => { m.hidden = true; m.innerHTML = ''; res(v); };
+    const done = v => { if (option) option.on = !!$('#dlgOpt', m)?.checked; m.hidden = true; m.innerHTML = ''; res(v); };
     $('[data-yes]', m).onclick = () => done(true);
     $('[data-no]', m).onclick = () => done(false);
     $('[data-yes]', m).focus();
@@ -1646,14 +1831,17 @@ function bindDrawer() {
 function bindPages() {
   $('#health').addEventListener('click', e => {
     const r = e.target.closest('[data-reveal]'); if (r) return reveal(r.dataset.reveal);
-    const h = e.target.closest('[data-toggle]'); if (h) return h.parentElement.classList.toggle('open');
+    const t = e.target.closest('[data-hsel]'); if (t) return healthSelect(t.dataset.hsel);
     if (e.target.closest('#trashVst2')) return trashVst2();
     if (e.target.closest('#trashAax')) return trashAax();
     if (e.target.closest('#trashAu')) return trashAu();
+    if (e.target.closest('#uadCheck')) return uadCheck();
+    if (e.target.closest('#uadDelete')) return uadDelete();
+    const k = e.target.closest('[data-uadkeep]'); if (k) return uadKeep(k.dataset.uadkeep.split('|'), true);
+    const uk = e.target.closest('[data-uadunkeep]'); if (uk) return uadKeep(uk.dataset.uadunkeep.split('|'), false);
+    const ut = e.target.closest('[data-uadtab]'); if (ut) { UAD.tab = ut.dataset.uadtab; return renderHealth(); }
     if (e.target.closest('#trashFailed')) return trashFailed();
     if (e.target.closest('#trashIntel')) return trashIntel();
-    const j = e.target.closest('[data-jump]');
-    if (j) { const s = $('#h-' + j.dataset.jump); if (s) { s.classList.add('open'); s.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
   });
   $('#setup').addEventListener('change', e => { if (e.target.id === 'updateCheck') { settings().updateCheck = e.target.checked; saveUser(); } });
   $('#setup').addEventListener('input', e => { if (e.target.id === 'verQ') { S.verQ = e.target.value; $('#verList').innerHTML = versionsList(); } });

@@ -44,7 +44,7 @@ function noteUnusable(keys) {
 function roleIndex() {
   const sig = S.user.hidden.join(',') + '|' + settings().showAAX + '|' + (settings().rackBad || []).length;
   if (roleCache && roleCache.sig === sig) return roleCache.map;
-  // only plugins that can go into the Ableton rack (VST3) – Live's own devices cannot
+  // only plugins that can go into the Ableton rack as VST3; Live's own devices belong to the stock chains (stockFor)
   const bad = rackBad();
   const fx = S.fams.filter(f => f.loadable && showable(f) && !S.user.hidden.includes(f.key) && !bad.has(f.key) && f.kind !== 'inst' && f.items.some(p => p.format === 'VST3' && usable(p)));
   const map = {};
@@ -100,6 +100,13 @@ function isSubstitute(slot, f) {
 /** A random plugin for a slot, weighted towards plugins made for the job; avoids `exclude`.
     A slot that names hardware takes an emulation of it whenever there is one. */
 function pickForSlot(slot, exclude) {
+  // a stock chain: the Live device it was made for, or (rolled again) another one of its kind
+  if (slot.live) {
+    const meant = stockKey(slot.live), fit = stockFor(slot.role);
+    if (!slot.family && S.famBy.has(meant)) return meant;
+    const others = fit.filter(k => k !== slot.family);
+    return others.length ? others[Math.floor(Math.random() * others.length)] : slot.family || null;
+  }
   const dev = newestOnly(deviceMatches(slot).filter(k => !exclude.has(k)));
   if (dev.length) {
     // The plugin named exactly like the slot (e.g. "Weiss DS1-MK3") is the one meant; other emulations get a chance.
@@ -134,15 +141,29 @@ function pickForSlot(slot, exclude) {
   return pool[pool.length - 1];
 }
 
-const SET_NAMES = { Thresh: 'Threshold', Ratio: 'Ratio', Attack: 'Attack', Release: 'Release', Mix: 'Mix', Decay: 'Decay', PreDly: 'Pre-delay', Feedback: 'Feedback', Ceiling: 'Ceiling' };
+const SET_NAMES = { LowThresh: 'Low threshold', LowRatio: 'Low ratio', LowSplit: 'Low band up to', LowFreq: 'Low at', HighFreq: 'High at', PresFreq: 'Presence at', MudFreq: 'Low mids at', Mud: 'Low mids', BassMono: 'Mono below', BoomFreq: 'Boom at', HPF: 'High-pass', Thresh: 'Threshold', Ratio: 'Ratio', Attack: 'Attack', Release: 'Release', Mix: 'Mix', Decay: 'Decay', PreDly: 'Pre-delay', Feedback: 'Feedback', Ceiling: 'Ceiling' };
 function setLabel(k, [v, unit]) {
   const n = String(v);
-  if (k === 'Ratio') return `${n}:1`;
+  if (k === 'Ratio' || k === 'LowRatio') return `${k === 'LowRatio' ? 'Low ratio ' : ''}${n}:1`;
   return `${SET_NAMES[k] || k} ${n}${unit === '%' ? ' %' : unit ? ' ' + unit : ''}`;
 }
 
 function rubricName(id) { return (CHAIN_RUBRICS.find(r => r.id === id) || {}).name || id; }
-const rubricChip = r => `<button class="chip${C.rubric === r.id ? ' on' : ''}" data-rubric="${r.id}">${esc(r.name)}</button>`;
+const rubricChip = r => `<button class="cchip${C.rubric === r.id ? ' on' : ''}" data-rubric="${r.id}">${esc(r.name)}<i>${CHAIN_TEMPLATES.filter(t => chainInRubric(t, r.id)).length}</i></button>`;
+/** The categories by what they are for; one that is not listed here goes to the last group. */
+const RUBRIC_GROUPS = [
+  ['Collection', 300, ['all', 'famous', 'stock', 'uad']],
+  ['Single tracks', 430, ['vocals', 'drums', 'bass', 'perc', 'shakers', 'instr', 'lead']],
+  ['Mix & master', 300, ['mod', 'returns', 'mixbus', 'master']],
+  ['Instruments & sound', 300, []],
+];
+function rubricGroups() {
+  const free = CHAIN_RUBRICS.filter(r => !r.group), listed = RUBRIC_GROUPS.flatMap(g => g[2]);
+  const groups = RUBRIC_GROUPS.map(([name, w, ids]) => [name, w, ids.length ? ids.map(id => free.find(r => r.id === id)).filter(Boolean) : free.filter(r => !listed.includes(r.id))]);
+  groups.push(['Genre', 430, CHAIN_RUBRICS.filter(r => r.group === 'genre')]);
+  if (C.rubric === 'uad' || C.rubric.startsWith('ua-')) groups.push(['Your UAD Console presets', 1000, CHAIN_RUBRICS.filter(r => r.group === 'ua')]);
+  return groups.filter(g => g[2].length).map(([name, w, l]) => `<div class="cgroup" style="flex-basis:${w}px"><h5>${esc(name)}</h5><div>${l.map(rubricChip).join('')}</div></div>`).join('');
+}
 
 function remember() {
   if (C.chain) C.history.push(JSON.stringify(C.chain));
@@ -210,13 +231,15 @@ function rollChain() {
   if (pool.length > 1 && C.chain) pool = pool.filter(t => t.id !== C.chain.template);
   if (!pool.length) return toast('No template for this category.', 'err');
   const t = pool[Math.floor(Math.random() * pool.length)];
-  const possible = t.slots.filter(s => s.core || (idx[s.role] || []).length || deviceMatches({ device: s.device ? s.device.source : '' }).length);
+  if (t.rubric === 'stock' && !S.stock.length) return toast('Open Live once so PlugShelf knows which devices your edition has.', 'err');
+  const possible = t.slots.filter(s => s.live ? S.famBy.has(stockKey(s.live)) || stockFor(s.role).length : s.core || (idx[s.role] || []).length || deviceMatches({ device: s.device ? s.device.source : '' }).length);
   let chosen = possible.filter(s => Math.random() < (s.opt ?? 1));
   if (chosen.length < Math.min(2, possible.length)) chosen = possible;
   remember();
   const slots = chosen.map(s => ({ role: s.role, label: s.label, tip: s.tip || '', prefer: s.prefer ? s.prefer.source : '', only: s.only ? s.only.source : '',
     pcat: s.pcat ? s.pcat.source : '', pre: !!s.pre, favor: s.favor ? s.favor.source : '', core: s.core || '',
-    device: s.device ? s.device.source : '', set: s.set || null, macros: s.macros || null, family: null, locked: false }));
+    device: s.device ? s.device.source : '', set: s.set || null, macros: s.macros || null, family: null, locked: false,
+    ...(s.live ? { live: s.live, base: s.base || '', raw: s.raw || null } : {}) }));
   const used = new Set();
   for (const s of slots) { s.family = pickForSlot(s, used); if (s.family) used.add(s.family); }
   const missing = t.slots.filter(s => !possible.includes(s)).map(s => CHAIN_ROLES[s.role].name);
@@ -309,27 +332,25 @@ function renderChains(animate = false) {
   let swapped = false;
   ch.slots.forEach(s => {
     const f = s.family && S.famBy.get(s.family);
-    if (!s.family || (f && f.loadable && !S.user.hidden.includes(f.key))) return;
+    if (!s.family || (f && f.loadable && (s.live || !S.user.hidden.includes(f.key)))) return;
+    if (isStockKey(s.family) && !S.stock.length) return;      // Live's device list is still loading
     const k = pickForSlot(s, new Set(ch.slots.map(x => x.family).filter(Boolean)));
     s.family = k && S.famBy.get(k)?.loadable ? k : null;
     swapped = true;
   });
   if (swapped) persistChain();
   // macros per module are worked out again for the current plugins (planMacros, cached per layout)
-  ch.slots.forEach(s => { delete s._macros; });
+  ch.slots.forEach(s => { delete s._macros; delete s._numbers; delete s._names; delete s._values; delete s._knobs; });
   const slots = ch.slots.map((s, i) => {
     const f = s.family && S.famBy.get(s.family);
-    const count = (idx[s.role] || []).length;
-    return `${i ? '<div class="arrow">' + svg('<path d="M4 12h15M14 7l5 5-5 5"/>') + '</div>' : ''}
-    <div class="cslot${s.locked ? ' locked' : ''}" data-i="${i}" style="--h:${f ? cat(f.category).hue : 220}">
-      <div class="cs-top"><span class="num">${i + 1}</span><span class="role" title="${esc(CHAIN_ROLES[s.role]?.name || '')}">${esc(s.label)}</span>
+    const count = s.live ? stockFor(s.role).length : (idx[s.role] || []).length;
+    return `<div class="cslot${s.locked ? ' locked' : ''}" data-i="${i}" style="--h:${f ? cat(f.category).hue : 220};--m:${moduleHue(i)}">
+      <div class="cs-top"><span class="num">${i + 1}</span><span class="role" title="${esc(s.label)}">${esc(s.device ? CHAIN_ROLES[s.role]?.name || s.label : s.label)}</span>
         <button class="cs-lock" data-lock title="${s.locked ? 'Unlock' : 'Lock – stays put when you roll'}">${LOCK(s.locked)}</button></div>
       <button class="cs-main" data-pick title="Pick another plugin">${!f && s.core ? `<div class="cs-face none">Live Drum Rack – ${esc(s.core)}</div>` : slotFace(f)}
-        <div class="cs-name"><b>${esc(f ? f.name : s.core || '—')}</b><small>${esc(f ? f.vendor : s.core ? 'Live Drum Rack (Core Library)' : CHAIN_ROLES[s.role]?.name || '')}</small>
-          ${isSubstitute(s, f) ? `<em class="subst" title="You have no plugin of the original – this is a comparable one">Stand-in for ${esc(s.label)}</em>` : ''}</div></button>
+        <div class="cs-name"><b>${esc(f ? f.name : s.core || '—')}</b><small>${esc(f ? f.vendor : s.core ? 'Live Drum Rack (Core Library)' : CHAIN_ROLES[s.role]?.name || '')}</small></div></button>
       ${f && wantsPreset(s) ? `<button class="cs-preset" data-preset title="Pick a preset">${s.preset ? `<b>Preset</b> ${esc(s.preset.name)}<small>${esc(s.preset.type || s.preset.category || '')}</small>` : '<b>Preset</b> <small>none for this plugin – default sound</small>'}</button>` : ''}
-      <div class="cs-tip">${esc(s.tip)}</div>
-      ${s.set && Object.keys(s.set).length ? `<div class="cs-set" title="Starting values in the Ableton rack (via the macros)">${Object.entries(s.set).map(([k, v]) => `<span>${esc(setLabel(k, v))}</span>`).join('')}</div>` : ''}
+      ${slotInfo(s, ch)}
       <div class="cs-acts">
         <button data-roll title="Roll only this module (${count} to choose from)">${DICE}</button>
         <button data-left title="Move earlier" ${i ? '' : 'disabled'}>‹</button>
@@ -341,40 +362,29 @@ function renderChains(animate = false) {
   }).join('');
 
   el.innerHTML = `
-  <div class="chainhead">
-    <div class="rubricrows">
-      <div class="chips rubrics">${CHAIN_RUBRICS.filter(r => !r.group).map(rubricChip).join('')}</div>
-      ${C.rubric === 'uad' || C.rubric.startsWith('ua-') ? `<div class="chips rubrics genres"><span class="rlabel">UA Console</span>${CHAIN_RUBRICS.filter(r => r.group === 'ua').map(rubricChip).join('') || '<span class="rlabel">no presets found</span>'}</div>` : ''}
-      <div class="chips rubrics genres"><span class="rlabel">Genre</span>${CHAIN_RUBRICS.filter(r => r.group === 'genre').map(rubricChip).join('')}</div>
-    </div>
-    <div class="dice">
-      <button class="btn dicebtn" id="rollPlugins" title="Same modules, each gets another plugin of its kind">${DICE}<span>Roll plugins</span></button>
-      <button class="btn pri dicebtn" id="rollChain" title="A new layout from “${esc(rubricName(C.rubric))}”">${DICE}<span>New chain</span></button>
-    </div>
-  </div>
+  <div class="cgroups">${rubricGroups()}</div>
   <div class="chaininfo">
     <div class="ci-text">
       <small>${[ch.rubric, ...(ch.also || []).filter(x => x !== 'famous')].map(r => esc(rubricName(r))).join(' · ')} · ${ch.slots.length} modules</small>
       <h1>${esc(ch.name)}</h1>
-      <p>${esc(ch.desc || '')}</p>
-      ${ch.src ? `<p class="src">Source: ${esc(ch.src)}</p>` : ''}
+      ${originalChain(ch) || `<p>${esc(ch.desc || '')}</p>${ch.src ? `<p class="src">Source: ${esc(ch.src)}</p>` : ''}`}
       <p class="rackprog" id="rackProg" ${C.building ? '' : 'hidden'}>${esc(C.buildText || 'Building the rack…')}</p>
-      ${ch.missing?.length ? `<p class="hint" style="padding:0">Left out because no matching plugin is installed: ${esc(ch.missing.join(', '))}</p>` : ''}
+      ${ch.missing?.length ? `<p class="src">Left out because no matching plugin is installed: ${esc(ch.missing.join(', '))}</p>` : ''}
     </div>
     <div class="btns">
       <button class="btn" id="undoChain" ${C.history.length ? '' : 'disabled'} title="Previous chain">↶ Back</button>
+      <button class="btn dicebtn" id="rollChain" title="A new layout from “${esc(rubricName(C.rubric))}”">${DICE}New chain</button>
+      <button class="btn dicebtn" id="rollPlugins" title="Same modules, each gets another plugin of its kind">${DICE}Roll plugins</button>
+      <button class="btn" id="addSlot" title="Add a module at the end">+ Module</button>
+      <span class="bsep"></span>
       ${RACK_EXPORT ? `<button class="btn" id="saveChain" ${C.building ? 'disabled' : ''} title="Saves an Ableton Audio Effect Rack with mapped macros to your User Library">Save as Ableton rack</button>` : ''}
       <button class="btn pri" id="loadChain" ${ch.slots.some(s => s.family) && !C.building ? '' : 'disabled'} title="${RACK_EXPORT ? 'Builds the rack and loads it onto the selected track in Live' : 'Loads the plugins in this order onto the selected track in Live'}">${svg('<path d="M12 4v12M6 10l6 6 6-6M4 20h16"/>')}Load in Live</button>
     </div>
   </div>
-  <div class="flow${animate ? ' anim' : ''}">
-    <div class="io">IN</div><div class="arrow">${svg('<path d="M4 12h15M14 7l5 5-5 5"/>')}</div>
-    ${slots}
-    <div class="arrow">${svg('<path d="M4 12h15M14 7l5 5-5 5"/>')}</div><div class="io">OUT</div>
-    <button class="addslot" id="addSlot" title="Add a module">+ Module</button>
-  </div>
-  ${chainGuide(ch)}
-  <p class="hint chainhint">Click a plugin to pick another one. The lock keeps a module when you roll. “Load in Live” builds an Ableton rack (VST3 versions, key knobs on named macros at the starting values) and puts it on the selected track.</p>`;
+  <div class="flow${animate ? ' anim' : ''}">${slots}</div>
+  <div class="cfoot">${miniRack(ch)}${chainAlso(ch)}</div>
+  <p class="hint chainhint">Click a plugin to pick another one. The lock keeps a module when you roll. “Load in Live” builds an Ableton rack (VST3 plugins and Live’s own devices, key knobs on named macros at the starting values) and puts it on the selected track.</p>`;
+  flowColumns();
   chainPics();
   planMacros();
 }
@@ -383,6 +393,9 @@ function renderChains(animate = false) {
 
 /** What to adjust when using the chain for its purpose – by category, then per module. */
 const CHAIN_ADJUST = {
+  stock: ['These chains need nothing but Live. Devices that your edition of Live does not have are replaced or left out.',
+    'Parallel paths are done with the Dry/Wet of each device, so the whole chain stays one line.',
+    'Match the output to the bypassed level before judging: louder always sounds better at first.'],
   vocals: ['Set the input so the first compressor shows about 3–6 dB of gain reduction on the loudest words.',
     'Tune the de-esser to the singer: sibilance sits somewhere between 5 and 9 kHz.',
     'High-pass to taste (80–120 Hz) – lower for deep voices, higher for thin ones.',
@@ -455,42 +468,72 @@ const ROLE_HOW = {
   meter: ['No settings – watch loudness, peaks and balance.', 'Watch integrated LUFS and true peak.'],
 };
 
-function chainGuide(ch) {
-  const li = a => a.map(t => `<li>${t}</li>`).join('');
-  // the hardware the chain was built around: named devices, or the original a chosen plugin models
-  const hw = [];
-  ch.slots.forEach((s, i) => {
-    const f = s.family && S.famBy.get(s.family);
-    const o = f && typeof famOriginal === 'function' ? famOriginal(f) : null;
-    if (s.device) {
-      const sub = isSubstitute(s, f);
-      hw.push(`<b>${i + 1}. ${esc(s.label)}</b>${f ? ` – in your chain: ${esc(f.name)}${sub ? ' (a comparable plugin)' : ''}` : ''}`);
-    } else if (o) {
-      hw.push(`<b>${i + 1}. ${esc(o.title)}</b> – modelled by ${esc(f.name)}`);
-    }
-  });
-  // step by step: the plugin chosen for each module, and below it what to set
-  const steps = ch.slots.map((s, i) => {
-    const f = s.family && S.famBy.get(s.family);
-    const vals = s.set && Object.keys(s.set).length ? 'Starting values: ' + Object.entries(s.set).map(([k, v]) => setLabel(k, v)).join(', ') + '.' : '';
-    const tip = (s.tip || '').trim();
-    const extra = slotExtraTip(s, ch);
-    const how = [tip, extra, vals].filter(Boolean).map(t => `<span>${esc(t)}</span>`).join('') || `<span class="none">Set to taste.</span>`;
-    const pre = s.preset ? `<span>Preset: <b>${esc(s.preset.name)}</b>${s.preset.type ? ' (' + esc(s.preset.type) + ')' : ''}${s.preset.info ? ' – ' + esc(s.preset.info) : ''}</span>` : '';
-    // the macros the rack gives this plugin (worked out by the app), and what the text asks for but the plugin has no knob for
-    let mac = '';
-    if (f && Array.isArray(s._macros)) {
-      const missing = macroWishes(s, ch).filter(w => !s._macros.includes(w));
-      mac = `<div class="macs">${s._macros.length ? `<em>Macros</em>${s._macros.map(m => `<span>${esc(m)}</span>`).join('')}` : '<em>No macro</em>'}${missing.length ? `<small>no matching knob in this plugin: ${esc(missing.join(', '))}</small>` : ''}</div>`;
-    } else if (f) mac = '<div class="macs"><em>Macros</em><small>working out…</small></div>';
-    return `<li><b>${i + 1}. ${esc(f ? f.name : s.core ? s.core + ' (Live Drum Rack)' : s.label)}</b><div class="how">${pre}${how}</div>${mac}</li>`;
-  });
-  const general = CHAIN_ADJUST[ch.rubric] || (String(ch.rubric).startsWith('ua-') ? CHAIN_ADJUST.uad : []);
-  return `<div class="chainguide">
-    <div><h5>Adjust for your track</h5><ol class="steps">${steps.join('')}</ol>
-      ${general.length ? `<h5 class="gen">Also check</h5><ul>${li(general.map(esc))}</ul>` : ''}</div>
-    ${hw.length ? `<div><h5>Original hardware</h5><ul>${li(hw)}</ul></div>` : ''}
-  </div>`;
+/** One colour per module, so a macro can be traced back to its card. */
+const moduleHue = i => [28, 200, 142, 278, 345, 52, 178, 235, 310, 95][i % 10];
+
+/** The documented chain of a famous song: its signal path, who made it and where that is from. */
+function originalChain(ch) {
+  if (!(ch.rubric === 'famous' || (ch.also || []).includes('famous')) || !/→/.test(ch.desc || '')) return '';
+  // the path ends with its first sentence; a heading in front ("Lead vocal mix chain (…): Pultec EQ → …") goes to the notes
+  const first = ch.desc.indexOf('→'), stop = ch.desc.slice(first).search(/[.;](\s|$)/), at = stop < 0 ? ch.desc.length : first + stop;
+  let path = ch.desc.slice(0, at), by = '', head = '';
+  const rest = ch.desc.slice(at + 1).trim();
+  path = path.replace(/^([^→]*?):\s+/, (_, x) => { head = x; return ''; });
+  path = path.replace(/\s*\(([^()]*)\)\s*$/, (_, x) => { by = x; return ''; });
+  return `<div class="orig"><h5>Original chain</h5><div>${path.split('→').map(x => `<span>${esc(x.trim())}</span>`).join('<i>→</i>')}</div>
+    <p>${[by && `<b>${esc(by)}</b>`, head && esc(head), rest && esc(rest), ch.src && `Source: ${esc(ch.src)}`].filter(Boolean).join(' · ')}</p></div>`;
+}
+
+/** A macro knob as Live draws it; value 0-127, from 7 o'clock to 5 o'clock. */
+function macroKnob(value) {
+  const at = (deg, r) => `${(20 + r * Math.sin(deg * Math.PI / 180)).toFixed(1)} ${(20 + r * -Math.cos(deg * Math.PI / 180)).toFixed(1)}`;
+  const arc = (a, b) => `<path d="M${at(a, 15)}A15 15 0 ${b - a > 180 ? 1 : 0} 1 ${at(b, 15)}"`;
+  const deg = -145 + 290 * Math.max(0, Math.min(127, value)) / 127;
+  return `<svg viewBox="0 0 40 40">${arc(-145, 145)} class="bg"/>${deg > -144 ? arc(-145, deg) + ' class="val"/>' : ''}<path d="M20 20L${at(deg, 14)}" class="pin"/></svg>`;
+}
+/** The rack's macro view as in Live: two rows, 8 or 16 knobs, numbered from the top left, at their starting positions. */
+function miniRack(ch) {
+  const at = new Map();
+  ch.slots.forEach((s, i) => (s._numbers || []).forEach((n, k) => at.set(n, { i, label: s._names?.[k] || s._macros[k], value: s._values?.[k] ?? 0, plugin: S.famBy.get(s.family)?.name || s.label })));
+  const ready = ch.slots.some(s => s._numbers), total = at.size && Math.max(...at.keys()) > 8 ? 16 : 8;
+  const cell = n => {
+    const m = at.get(n);
+    return m ? `<button data-mod="${m.i}" style="--m:${moduleHue(m.i)}" title="Macro ${n}: ${esc(m.label)} – ${esc(m.plugin)}"><b><i>${n}</i>${esc(m.label)}</b>${macroKnob(m.value)}<small><em>${m.i + 1}</em>${esc(m.plugin)}</small></button>`
+      : `<div><b>Macro ${n}</b>${macroKnob(0)}</div>`;
+  };
+  return `<div class="mrack"><h5>Macros in the rack<span>${ready ? `${at.size} of ${total} used` : 'working out…'}</span></h5>
+    <div class="mgrid" style="--cols:${total / 2}">${Array.from({ length: total }, (_, k) => cell(k + 1)).join('')}</div></div>`;
+}
+
+/** Modules fill the width: in one row if they fit, else in rows of about the same length (8 modules: 4 + 4, not 6 + 2). */
+function flowColumns() {
+  const el = $('#chains .flow');
+  if (!el) return;
+  const n = el.querySelectorAll('.cslot').length, fit = Math.max(1, Math.floor((el.clientWidth + 26) / 296));
+  el.style.gridTemplateColumns = `repeat(${n > fit ? Math.ceil(n / Math.ceil(n / fit)) : Math.max(n, Math.min(3, fit))}, minmax(0, 1fr))`;
+}
+new ResizeObserver(flowColumns).observe($('#chains'));
+/** Everything about one module in its card: the original hardware, what to set, starting values and the rack's macros. */
+function slotInfo(s, ch) {
+  const f = s.family && S.famBy.get(s.family);
+  const o = f && typeof famOriginal === 'function' ? famOriginal(f) : null;
+  const row = (title, html, tip = '') => (html ? `<h6${tip ? ` title="${esc(tip)}"` : ''}>${title}</h6>${html}` : '');
+  // the hardware the chain was built around, or the original the chosen plugin models
+  const hw = s.device ? `<p><b>${esc(s.label)}</b>${f && isSubstitute(s, f) ? `<em>You have no emulation of it – ${esc(f.name)} is a comparable plugin</em>` : ''}</p>` : o ? `<p><b>${esc(o.title)}</b></p>` : '';
+  const pre = s.preset?.info ? `<p>${esc(s.preset.info)}</p>` : '';
+  const how = [(s.tip || '').trim(), slotExtraTip(s, ch)].filter(Boolean).map(t => `<p>${esc(t)}</p>`).join('');
+  const vals = Object.entries(s.set || {}).map(([k, v]) => `<span>${esc(setLabel(k, v))}</span>`).join('');
+  // the macros the rack gives this plugin (worked out by the app), and what the text asks for but the plugin has no knob for
+  let mac = '';
+  if (f && Array.isArray(s._macros)) {
+    mac = `<div class="cs-set mac">${s._macros.map((m, k) => `<span title="Macro ${s._numbers?.[k] || ''} in the rack"><i>${s._numbers?.[k] || ''}</i>${esc(s._names?.[k] || m)}</span>`).join('') || '<small>none</small>'}</div>${knobNotes(s, ch).map(t => `<p class="dim">${esc(t)}</p>`).join('')}`;
+  } else if (f) mac = '<p class="dim">working out…</p>';
+  return `<div class="cs-info">${row('Original hardware', hw)}${row('Adjust', pre + how || '<p>Set to taste.</p>')}${row('Starting values', vals && `<div class="cs-set">${vals}</div>`, 'Set in the Ableton rack (via the macros)')}${row('Macros', mac)}</div>`;
+}
+/** General advice for this kind of chain. */
+function chainAlso(ch) {
+  const general = CHAIN_ADJUST[ch.rubric] || (String(ch.rubric).startsWith('ua-') ? CHAIN_ADJUST.uad : []) || [];
+  return general.length ? `<div class="calso"><h5>Also check</h5><ul>${general.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '';
 }
 
 /* ---------- Ableton racks ---------- */
@@ -524,8 +567,20 @@ const SAYS = [
   [/retune/, 'Retune'], [/bit|sample.?rate|crush/, 'Crush'], [/sustain|tight/, 'Sustain'], [/\bhold\b/, 'Hold'], [/\brange\b|floor/, 'Range'],
   [/frequenc|\bkhz\b/, 'Freq'], [/output|make-?up|match the level|loudness|louder/, 'Output'], [/excit|harmonics|until it is (just )?audible/, 'Amount'],
 ];
+const knobName = k => SET_NAMES[k] || k;
+/** What the text talks about but the rack has no macro for, and why. */
+function knobNotes(s, ch) {
+  const has = s._knobs || [], both = has.includes('Time Const'), out = [];
+  const open = macroWishes(s, ch).filter(w => !s._macros.includes(w) && !(both && /^(Attack|Release)$/.test(w)));
+  const none = open.filter(w => !has.includes(w)), full = open.filter(w => has.includes(w));
+  if (both) out.push('Attack and release are one knob on this unit: Time Constant.');
+  if (none.length) out.push(`This plugin has no separate ${none.map(knobName).join(' / ')} knob – skip that part of the text.`);
+  if (full.length) out.push(`Not on a macro: ${full.map(knobName).join(", ")} – set it in the plugin itself.`);
+  return out;
+}
 /** The knobs a module's description asks for, in the order they come up (only those its kind of module has). */
 function macroWishes(s, ch) {
+  if (s.live) return s.macros || [];                 // a stock chain names its knobs itself
   const knobs = ROLE_KNOBS[s.role] || [];
   const text = [s.tip, slotExtraTip(s, ch), ...(s.set ? Object.keys(s.set).map(k => SET_NAMES[k] || k) : [])].join(' ').toLowerCase();
   const out = [];
@@ -533,16 +588,17 @@ function macroWishes(s, ch) {
   for (const m of s.macros || []) if (!out.includes(m)) out.push(m);
   return out;
 }
-/** The extra starting tip the guide adds when a module's own tip says little (see chainGuide). */
+/** The extra starting tip the guide adds when a module's own tip says little (see slotInfo). */
 function slotExtraTip(s, ch) {
   const r = ROLE_HOW[s.role];
   const tip = (s.tip || '').trim();
-  return r && tip.length < 40 ? (/^(master|mixbus)$/.test(ch?.rubric) && r[1]) || r[0] : '';
+  return r && !s.live && tip.length < 40 ? (/^(master|mixbus)$/.test(ch?.rubric) && r[1]) || r[0] : '';
 }
 /** The slots as the rack builder takes them: instrument first, then the effects. */
 function rackSlots(ch) {
   const ordered = [...ch.slots.filter(s => s.family && s.role === 'inst').slice(0, 1), ...ch.slots.filter(s => s.family && s.role !== 'inst')];
-  return { ordered, slots: ordered.map(s => ({ family: s.family, role: s.role, label: s.label, set: s.set || {}, macros: macroWishes(s, ch), ...(s.preset ? { preset: s.preset.path } : {}) })) };
+  return { ordered, slots: ordered.map(s => ({ family: s.family, role: s.role, label: s.label, set: s.set || {}, macros: macroWishes(s, ch), ...(s.preset ? { preset: s.preset.path } : {}),
+    ...(isStockKey(s.family) ? { title: s.label } : {}), ...(s.live && s.family === stockKey(s.live) ? { base: s.base || undefined, raw: s.raw || undefined } : {}) })) };
 }
 
 // which macros each module gets – asked from the app (no file is written), cached per chain layout
@@ -564,9 +620,10 @@ function planMacros() {
       macroPlans.set(sig, plan);
     }
     if (C.chain !== ch) return;
-    ordered.forEach((s, i) => { s._macros = plan.slotMacros?.[String(i)] || []; });
-    const g = $('.chainguide');
-    if (g) { const t = document.createElement('div'); t.innerHTML = chainGuide(ch); g.replaceWith(t.firstElementChild); }
+    ordered.forEach((s, i) => { s._macros = plan.slotMacros?.[String(i)] || []; s._numbers = plan.slotNumbers?.[String(i)] || []; s._names = s._numbers.map(n => plan.macros?.[n - 1] || ''); s._knobs = plan.slotKnobs?.[String(i)] || []; s._values = s._numbers.map(n => plan.macroValues?.[n - 1] ?? 0); });
+    ch.slots.forEach((s, i) => { const el = $(`.cslot[data-i="${i}"] .cs-info`); if (el) el.outerHTML = slotInfo(s, ch); });
+    const rack = $('#chains .mrack');
+    if (rack) rack.outerHTML = miniRack(ch);
   }, 250);
 }
 
@@ -630,6 +687,8 @@ function openPicker(i) {
   if (orig) for (const f of fits) if (famOriginal(f) === orig) same.add(f.key);
   if (cur && fits.includes(cur)) same.add(cur.key);
   // EQ slots: Pro-Q 4 and the Weiss EQs always at the top
+  // Live's own devices of this kind: first in a stock chain, last in the others
+  const liveF = stockFor(s.role).map(k => S.famBy.get(k));
   const topF = s.role === 'eq' || s.role === 'dyneq' ? S.fams.filter(f => isTopEq(f) && f.loadable && showable(f) && f.items.some(p => p.format === 'VST3' && usable(p))).sort(byName) : [];
   const top = new Set(topF.map(f => f.key));
   const sameF = [...same].filter(k => !top.has(k)).map(k => S.famBy.get(k)).filter(Boolean).sort(byName);
@@ -641,14 +700,15 @@ function openPicker(i) {
     const ql = q.toLowerCase();
     const hit = f => !ql || f.hay.includes(ql);
     if (all) {
-      const src = S.fams.filter(f => f.loadable && showable(f) && (s.role === 'inst' ? f.kind === 'inst' : f.kind !== 'inst') && f.items.some(p => p.format === 'VST3' && usable(p)));
+      const src = S.fams.filter(f => f.loadable && showable(f) && (s.role === 'inst' ? f.kind === 'inst' : f.kind !== 'inst') && (f.items.some(p => p.format === 'VST3' && usable(p)) || STOCK_RACK.has(f.key)));
       return src.filter(hit).slice(0, 300).map(row).join('') || '<div class="hint">Nothing found.</div>';
     }
     const t = topF.filter(hit), a = sameF.filter(hit), b = rest.filter(hit);
-    const head = t.length ? `<div class="pkh">Your top EQs · ${t.length}</div>${t.map(row).join('')}` : '';
-    if (!sameF.length) return head + (b.length && head ? `<div class="pkh">More: ${esc(roleName)} · ${b.length}</div>` : '') + b.map(row).join('') || '<div class="hint">Nothing found.</div>';
+    const lv = liveF.filter(hit), live = lv.length ? `<div class="pkh">Live’s own devices · ${lv.length}</div>${lv.map(row).join('')}` : '';
+    const head = (s.live ? live : '') + (t.length ? `<div class="pkh">Your top EQs · ${t.length}</div>${t.map(row).join('')}` : ''), tail = s.live ? '' : live;
+    if (!sameF.length) return head + (b.length && head ? `<div class="pkh">More: ${esc(roleName)} · ${b.length}</div>` : '') + b.map(row).join('') + tail || '<div class="hint">Nothing found.</div>';
     return head + (a.length ? `<div class="pkh">Same kind · ${a.length}</div>${a.map(row).join('')}` : '')
-      + (b.length ? `<div class="pkh">More: ${esc(roleName)} · ${b.length}</div>${b.map(row).join('')}` : '')
+      + (b.length ? `<div class="pkh">More: ${esc(roleName)} · ${b.length}</div>${b.map(row).join('')}` : '') + tail
       || '<div class="hint">Nothing found.</div>';
   };
   const lead = sameF.length ? `${sameF.length} of the same kind in your library, ${rest.length} more of type “${esc(roleName)}”.` : `${fits.length} matching plugins in your library.`;
@@ -758,6 +818,7 @@ function bindChains() {
       if (name) buildRack(name, false);
       return;
     }
+    if (t.dataset.mod) return flashSlot(+t.dataset.mod);
     const slot = t.closest('.cslot');
     if (!slot) return;
     const i = +slot.dataset.i, s = C.chain.slots[i];
@@ -774,6 +835,12 @@ function bindChains() {
       renderChains();
       flashSlot(j);
     }
+  });
+  // pointing at a macro marks its module, pointing at a module marks its macros
+  el.addEventListener('mouseover', e => {
+    const i = e.target.closest('[data-mod]')?.dataset.mod ?? e.target.closest('.cslot')?.dataset.i;
+    $$('.cslot', el).forEach(x => x.classList.toggle('hl', !!e.target.closest('[data-mod]') && x.dataset.i === i));
+    $$('[data-mod]', el).forEach(x => x.classList.toggle('hl', x.dataset.mod === i));
   });
   el.addEventListener('contextmenu', e => {
     const slot = e.target.closest('.cslot');

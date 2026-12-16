@@ -7,6 +7,7 @@ final class API {
     let scanner = Scanner()
     let thumbs = Thumbs()
     let racks = RackBuilder()
+    let uad = UADCheck()
     let remote = RemoteAccess()
     private let lock = NSLock()
     private var library: Library?
@@ -42,7 +43,7 @@ final class API {
 
     private func knownPath(_ path: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        return library?.plugins.contains { $0.path == path } ?? false
+        return (library?.plugins.contains { $0.path == path } ?? false) || uad.knows(path)
     }
 
     // MARK: routing
@@ -185,10 +186,12 @@ final class API {
             // AU components whose every plugin is installed as VST3 too
             let auPaths = Set(plugins.filter { $0.format == "AU" }.map { $0.path })
             let au = auPaths.filter { path in plugins.filter { $0.path == path }.allSatisfy { vst3.contains($0.family) } }
-            let allowed = Set(plugins.filter { $0.format == "VST" && vst3.contains($0.family) }.map { $0.path } + aax + unusable + au)
+            let allowed = Set(plugins.filter { $0.format == "VST" && vst3.contains($0.family) }.map { $0.path } + aax + unusable + au).union(uad.removable())     // … and UAD demos from a fresh licence check
             let want = (r.json()["paths"] as? [String] ?? []).filter { allowed.contains($0) }
             guard !want.isEmpty else { return .error(400, "Nothing to move") }
             guard trashJob.running == false else { return .error(409, "Already running") }
+            // the Console has its plugin files loaded while it runs
+            if want.contains(where: { $0.hasPrefix(UADCheck.dspFolder + "/") }) && Self.isOpen("com.uaudio.console") { return .error(409, "The UAD Console is open. Quit it first.") }
             trashJob = (true, want.count, 0, nil)
             DispatchQueue.global().async { [self] in
                 let list = want.map { "POSIX file \"" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }.joined(separator: ", ")
@@ -209,6 +212,13 @@ final class API {
             var o: [String: Any] = ["running": j.running, "total": j.total, "moved": j.moved]
             if let m = j.error { o["error"] = m }
             return .json(o)
+        case ("POST", "/api/uad/check"):
+            uad.start()
+            return .json(["ok": true])
+        case ("GET", "/api/uad/open"):
+            return .json(["console": Self.isOpen("com.uaudio.console"), "live": Self.isOpen("com.ableton.live")])
+        case ("GET", "/api/uad"):
+            return .json(uad.json())
         case ("POST", "/api/scan"):
             startScan()
             return .json(["ok": true])
@@ -273,7 +283,8 @@ final class API {
                     if let n = (v.first as? NSNumber)?.doubleValue { set[k] = (n, v.count > 1 ? (v[1] as? String ?? "") : "") }
                 }
                 return RackBuilder.Slot(family: f, role: role, label: s["label"] as? String ?? "", set: set,
-                                        macros: (s["macros"] as? [String]) ?? [], preset: s["preset"] as? String)
+                                        macros: (s["macros"] as? [String]) ?? [], preset: s["preset"] as? String,
+                                        base: s["base"] as? String, raw: ((s["raw"] as? [String: NSNumber]) ?? [:]).mapValues(\.doubleValue), title: s["title"] as? String ?? "")
             }
             guard !slots.isEmpty else { return .error(400, "Empty chain") }
             lock.lock(); let lib = library; lock.unlock()
@@ -426,6 +437,11 @@ final class API {
     let stockShots = StockShots()
     let updater = Updater()
     let versionCheck = VersionCheck()
+    /// Whether an app is running; the prefix covers every version, e.g. com.uaudio.console3.
+    private static func isOpen(_ prefix: String) -> Bool {
+        let look = { NSWorkspace.shared.runningApplications.contains { !$0.isTerminated && $0.bundleIdentifier?.hasPrefix(prefix) == true && $0.activationPolicy == .regular } }
+        return Thread.isMainThread ? look() : DispatchQueue.main.sync(execute: look)
+    }
     private var trashJob: (running: Bool, total: Int, moved: Int, error: String?) = (false, 0, 0, nil)
     private var kontaktCache: (at: Date, libs: [Kontakt.Library])?
     func kontaktLibraries(refresh: Bool = false) -> [Kontakt.Library] {

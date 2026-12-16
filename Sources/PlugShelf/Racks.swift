@@ -10,6 +10,10 @@ final class RackBuilder {
         var set: [String: (Double, String)] = [:]
         var macros: [String] = []
         var preset: String? = nil      // a maker preset file, loaded into the plugin first (see PresetState)
+        // only for Live's own devices (family "live:compressor"):
+        var base: String? = nil        // one of Live's presets to start from, e.g. "OTT"
+        var raw: [String: Double] = [:]   // further settings, by their element in the preset
+        var title = ""                 // the device's name in the rack
     }
     struct Progress { var running = false; var done = 0; var total = 0; var current = "" }
 
@@ -174,6 +178,8 @@ final class RackBuilder {
         var found: [[(label: String, param: [String: Any], target: Double?)]] = []
         var later: [[(label: String, param: [String: Any], target: Double?)]] = []
         var roles: [String] = []
+        var slotKnobs: [String: [String]] = [:]    // per slot: the knobs its plugin has, on a macro or not
+        var shorts: [String] = []                  // per device: what its macro names start with
         var allParams: [[[String: Any]]] = []      // per device: every parameter, for filling up the macros
         var slotOf: [Int] = []                     // per device: its slot in `slots`
         var unusable: [String] = []                // families whose plugin cannot be opened (crashes, licence)
@@ -183,6 +189,34 @@ final class RackBuilder {
             let display = items.first?.display ?? slot.family
             if !dry { lock.lock(); _progress.current = display; lock.unlock() }
             defer { if !dry { lock.lock(); _progress.done += 1; lock.unlock() } }
+
+            if slot.family.hasPrefix("live:") {
+                let key = String(slot.family.dropFirst(5))
+                guard let name = StockDevices.specs.keys.first(where: { $0.lowercased() == key }) else { skipped.append("\(key.capitalized) (cannot go into a rack)"); continue }
+                let wet = returns && (slot.role == "reverb" || slot.role == "delay")
+                guard let unit = StockDevices.Unit(name: name, set: slot.set, raw: slot.raw, base: slot.base, title: slot.title, wet: wet) else {
+                    skipped.append("\(name) (not in this Live)"); continue
+                }
+                // its knobs in the form the macro code below uses for plugin parameters; positions are 0...1
+                let prms: [[String: Any]] = unit.knobs.enumerated().map { i, k in
+                    ["id": NSNumber(value: i), "title": k.label, "flags": 1, "steps": 0, "pmin": 0.0, "pmax": 1.0, "cur": unit.position(i)]
+                }
+                let knobs = prms.map { (label: $0["title"] as? String ?? "", param: $0, target: Double?.none) }
+                slotKnobs[String(slotIndex)] = StockDevices.specs[name]!.knobs.map(\.label)
+                // what the chain asks for first, else the main knob; then what it sets, then the rest
+                var first = slot.macros.compactMap { m in knobs.first { $0.label == m } }
+                if first.isEmpty, let head = knobs.first { first = [head] }
+                if let main = RackBuilder.dynamicsKnob[slot.role], let k = knobs.first(where: { $0.label == main }) { first.removeAll { $0.label == main }; first.insert(k, at: 0) }
+                let rest = knobs.filter { k in !first.contains { $0.label == k.label } }
+                found.append(first)
+                later.append(rest.filter { unit.asked.contains($0.label) } + rest.filter { !unit.asked.contains($0.label) })
+                roles.append(slot.role)
+                shorts.append(unit.short)
+                allParams.append(prms)
+                slotOf.append(slotIndex)
+                devices.append(RackWriter.Device(cid: [], processorState: "", controllerState: "", params: [], stock: unit))
+                continue
+            }
 
             let native = { (p: Plugin) in p.archs.isEmpty || p.archs.contains("arm64") || Scanner.machine != "arm64" }
             guard let p = items.filter({ $0.format == "VST3" && $0.status == "ok" && $0.liveFailed != true }).sorted(by: { native($0) && !native($1) }).first else {
@@ -225,11 +259,14 @@ final class RackBuilder {
                 if label == "Thresh", let v = w, v.1 == "dB", !((prm["title"] as? String ?? "").lowercased().contains("thresh")),
                    slot.role == "limiter" || slot.role == "clipper" { w = (-v.0, v.1) }
                 let t = w.flatMap { RackBuilder.solve(prm, value: $0.0, unit: $0.1) }
-                knobs.append((label, prm, t))
+                // a Fairchild has one switch for attack and release together: call it what it is
+                let timeConst = label == "Release" && (prm["title"] as? String ?? "").range(of: #"time ?c(o)?nst"#, options: [.regularExpression, .caseInsensitive]) != nil
+                knobs.append((timeConst ? "Time Const" : label, prm, t))
             }
             // Knobs the template leaves to taste come first (in its order), else the main knob;
             // then the knobs that carry a starting value, then the rest.
-            var first = slot.macros.compactMap { m in knobs.first { $0.0 == m } }
+            slotKnobs[String(slotIndex)] = knobs.map { $0.0 }
+            var first = slot.macros.compactMap { m in knobs.first { $0.0 == m || (m == "Release" && $0.0 == "Time Const") } }
             if first.isEmpty, let head = knobs.first { first = [head] }
             // Compressors, limiters and clippers always get their working knob on a macro, ahead of everything else.
             if let main = RackBuilder.dynamicsKnob[slot.role], let k = knobs.first(where: { $0.0 == main }) {
@@ -240,6 +277,7 @@ final class RackBuilder {
             found.append(first)
             later.append(rest.filter { $0.2 != nil } + rest.filter { $0.2 == nil })
             roles.append(slot.role)
+            shorts.append(RackBuilder.roleShort[slot.role] ?? slot.role.capitalized)
             allParams.append(params)
             slotOf.append(slotIndex)
             devices.append(RackWriter.Device(
@@ -256,12 +294,11 @@ final class RackBuilder {
         }
 
         // Main knob of every module first, then second knobs, up to 16 macros.
-        let roleCount = Dictionary(grouping: roles, by: { $0 }).mapValues(\.count)
-        var roleSeen: [String: Int] = [:]
-        let prefixes: [String] = roles.map { r in
-            roleSeen[r, default: 0] += 1
-            let short = RackBuilder.roleShort[r] ?? r.capitalized
-            return roleCount[r]! > 1 ? "\(short)\(roleSeen[r]!)" : short
+        let shortCount = Dictionary(grouping: shorts, by: { $0 }).mapValues(\.count)
+        var shortSeen: [String: Int] = [:]
+        let prefixes: [String] = shorts.map { short in
+            shortSeen[short, default: 0] += 1
+            return shortCount[short]! > 1 ? "\(short)\(shortSeen[short]!)" : short
         }
         // Phase 1: every module's first-choice knobs, taking turns; phase 2: the remaining knobs, taking turns.
         var queue: [(d: Int, knob: (label: String, param: [String: Any], target: Double?))] = []
@@ -320,16 +357,24 @@ final class RackBuilder {
 
         // Every plugin gets at least 2 macros, and a rack at least 8: further useful knobs, taking turns across the modules.
         var used = devices.map { Set($0.params.map(\.paramId)) }
+        // the other channel of a knob that has a macro follows it (see twin) and needs none of its own
+        for d in devices.indices {
+            for prm in allParams[d] where used[d].contains(RackBuilder.pid(prm)) {
+                if let t = RackBuilder.twin(of: prm, in: allParams[d]) { used[d].insert(RackBuilder.pid(t)) }
+            }
+        }
         let picks = allParams.map { RackBuilder.extraKnobs($0) }
         func addExtra(_ d: Int) -> Bool {
             guard macros.count < 16, let prm = picks[d].first(where: { !used[d].contains(RackBuilder.pid($0)) }) else { return false }
             used[d].insert(RackBuilder.pid(prm))
+            var title = prm["title"] as? String ?? ""
+            if let t = RackBuilder.twin(of: prm, in: allParams[d]) { used[d].insert(RackBuilder.pid(t)); title = RackBuilder.side(title)?.base ?? title }
             let lo = (prm["pmin"] as? Double) ?? 0, hi = (prm["pmax"] as? Double) ?? 1
             let norm = prm["cur"] as? Double ?? 0
             let plain = RackBuilder.plain(prm, at: norm) ?? (lo + norm * (hi - lo))
             let pos = hi != lo ? max(0, min(1, (plain - lo) / (hi - lo))) : 0
             devices[d].params.append(RackWriter.Mapping(paramId: RackBuilder.pid(prm), macro: macros.count, min: lo, max: hi))
-            macros.append(RackWriter.Macro(name: "\(prefixes[d]) \(RackBuilder.shortTitle(prm["title"] as? String ?? ""))",
+            macros.append(RackWriter.Macro(name: "\(prefixes[d]) \(RackBuilder.shortTitle(title))",
                                            value: (pos * 127 * 1000).rounded() / 1000))
             return true
         }
@@ -341,15 +386,34 @@ final class RackBuilder {
             if !any { break }
         }
 
+        // Number the macros in the order of the modules, so the rack reads left to right like the chain.
+        var ordered: [RackWriter.Macro] = []
+        for d in devices.indices {
+            for i in devices[d].params.indices {
+                ordered.append(macros[devices[d].params[i].macro])
+                devices[d].params[i].macro = ordered.count - 1
+            }
+        }
+        macros = ordered
+
         // per slot: the knob labels on macros (for the chain's description)
-        var slotMacros: [String: [String]] = [:]
+        var slotMacros: [String: [String]] = [:], slotNumbers: [String: [Int]] = [:]     // numbers: 1-16, as in Live
         for (d, dev) in devices.enumerated() {
+            slotNumbers[String(slotOf[d])] = dev.params.map { $0.macro + 1 }
             slotMacros[String(slotOf[d])] = dev.params.map { m in
                 let n = macros[m.macro].name
                 return n.hasPrefix(prefixes[d] + " ") ? String(n.dropFirst(prefixes[d].count + 1)) : n
             }
         }
-        if dry { return ["ok": true, "macros": macros.map(\.name), "slotMacros": slotMacros, "skipped": skipped, "unusable": unusable] }
+        // Units with separate left and right knobs: one macro moves both sides.
+        for d in devices.indices where devices[d].stock == nil {
+            for m in devices[d].params {
+                guard let prm = allParams[d].first(where: { RackBuilder.pid($0) == m.paramId }), let t = RackBuilder.twin(of: prm, in: allParams[d]),
+                      !devices[d].params.contains(where: { $0.paramId == RackBuilder.pid(t) }) else { continue }
+                devices[d].params.append(RackWriter.Mapping(paramId: RackBuilder.pid(t), macro: m.macro, min: m.min, max: m.max))
+            }
+        }
+        if dry { return ["ok": true, "macros": macros.map(\.name), "macroValues": macros.map(\.value), "slotMacros": slotMacros, "slotNumbers": slotNumbers, "slotKnobs": slotKnobs, "skipped": skipped, "unusable": unusable] }
 
         guard let lib = Ableton.userLibrary() else { return ["ok": false, "msg": "No Ableton User Library found"] }
         let instrument = devices.first?.instrument == true
@@ -447,6 +511,36 @@ final class RackBuilder {
             }
         }
         return out
+    }
+
+    /// "Left Lat Threshold" → left, "Threshold"; nil when the title names no channel.
+    static func side(_ title: String) -> (left: Bool, base: String)? {
+        var left: Bool?
+        var rest: [String] = []
+        for w in title.split(separator: " ").map(String.init) {
+            switch w.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "()[]-_:")) {
+            case "l", "left": if left != nil { return nil }; left = true
+            case "r", "right": if left != nil { return nil }; left = false
+            case "lat", "vert", "lat/vert": continue       // the Fairchild's second name for the two channels
+            default: rest.append(w)
+            }
+        }
+        guard let left, !rest.isEmpty else { return nil }
+        return (left, rest.joined(separator: " "))
+    }
+
+    /// The same knob for the other channel, when both have the same range and stand at the same value.
+    /// Knobs set differently on purpose (the two times of a ping-pong delay) stay separate.
+    static func twin(of p: [String: Any], in params: [[String: Any]]) -> [String: Any]? {
+        guard let me = side(p["title"] as? String ?? ""), me.base.range(of: #"\bpan\b|balance"#, options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
+        let hits = params.filter { q in
+            guard pid(q) != pid(p), let s = side(q["title"] as? String ?? "") else { return false }
+            return s.left != me.left && s.base.lowercased() == me.base.lowercased()
+        }
+        func n(_ q: [String: Any], _ k: String) -> Double { (q[k] as? NSNumber)?.doubleValue ?? -1 }
+        guard hits.count == 1, let t = hits.first, n(t, "pmin") == n(p, "pmin"), n(t, "pmax") == n(p, "pmax"), n(t, "steps") == n(p, "steps"),
+              abs(n(t, "cur") - n(p, "cur")) < 0.001 else { return nil }
+        return t
     }
 
     /// A short macro label from a plugin's parameter title ("Amplifier Env Release" → "Amp Env Release").
