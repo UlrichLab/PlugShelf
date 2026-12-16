@@ -1,17 +1,26 @@
 # PlugShelf
 
-PlugShelf is a macOS plugin manager and chain builder for Ableton Live. It finds installed audio plugins and
-Live's own devices, shows them with pictures and short descriptions, loads them onto Live's selected track, and
-builds effect, mix-bus, mastering, and famous-recording chains.
+PlugShelf is a macOS plugin manager and chain builder for Ableton Live. It shows every installed plugin with its
+picture and a short explanation, loads it onto Live's selected track with a click, and builds complete effect,
+mastering and instrument chains as Ableton racks with named macros.
+
+**In short**
+
+- See all plugins at a glance, with pictures, categories, descriptions and typical settings.
+- Pick from more than 500 chains. PlugShelf fills them with the plugins *you* own and loads them into Live as a rack.
+- Find out what wastes space on the Mac: duplicates, plugins that no longer run, UAD demos without a licence.
+
+**[What is new in each version](CHANGELOG.md)** · **[Download](../../releases/latest)**
 
 <p>
   <a href="docs/screenshots/library.webp"><img src="docs/screenshots/library.webp" width="32%" alt="Plugin library with pictures"></a>
-  <a href="docs/screenshots/details.webp"><img src="docs/screenshots/details.webp" width="32%" alt="Plugin details with description"></a>
+  <a href="docs/screenshots/details.webp"><img src="docs/screenshots/details.webp" width="32%" alt="Plugin details with description and typical settings"></a>
   <a href="docs/screenshots/stock.webp"><img src="docs/screenshots/stock.webp" width="32%" alt="Ableton Live stock devices"></a>
 </p>
 <p>
   <a href="docs/screenshots/chains.webp"><img src="docs/screenshots/chains.webp" width="32%" alt="Chain builder with a famous chain"></a>
-  <a href="docs/screenshots/health.webp"><img src="docs/screenshots/health.webp" width="32%" alt="Plugin health with clean-up"></a>
+  <a href="docs/screenshots/macros.webp"><img src="docs/screenshots/macros.webp" width="32%" alt="The plugins of a chain and the macros of its rack"></a>
+  <a href="docs/screenshots/health.webp"><img src="docs/screenshots/health.webp" width="32%" alt="Health overview with clean-up"></a>
 </p>
 
 ## Download and install (for users)
@@ -60,52 +69,84 @@ configure Python themselves.
 
 ## Features
 
-- **Plugin library** – finds installed VST3, AU, VST2, CLAP, and AAX plugins and shows one tile per plugin.
-  Search by name, category, maker, format, favourites, collections, racks, or recently loaded plugins. A plugin
-  can sit in several categories, and you can add your own categories. Optional double-click mode: a click
-  enlarges the tile and shows its details, a double-click loads it.
-- **Stock plugins** – Live's own devices (audio effects, instruments, MIDI effects) under *Stock Plugins*, or
-  mixed into the library with *+ Stock Plugins*. *Snap* takes their pictures in an empty Live set.
-- **Plugin details** – a short description of what each plugin does, what stands out and typical starting
-  settings, plus your own note.
-- **User Library racks** – the racks in Live's standard rack folders appear in the sidebar with their devices
-  and macro mappings.
-- **Only what runs** – prefers formats that run natively on the current Mac and that Live accepts: VST3 first,
-  no Intel-only plugins on Apple Silicon, no AAX in Live, and no plugins rejected by Live's scan.
-- **Plugin pictures** – opens supported plugin editors briefly in isolated helper processes and captures a
-  picture (JPEG, up to 1000 px). A crashing plugin does not take down the main app.
-- **Chains** – includes more than 500 templates in 17 categories and 6 genres: vocals, drums, bass, mix bus, mastering,
-  instruments, sound design, UAD/Apollo chains, Live's stock devices, and 100 Famous Chains based on well-known records, engineers, and mastering
-  rooms. Hardware names are matched to an installed emulation or a comparable stand-in.
-- **Ableton racks** – turns a chain into an Audio Effect Rack (`.adg`) with named macros and starting values,
-  saves it in the User Library, and can load it onto the selected track.
-- **UA Console presets** – the channel-strip presets of a UA installation (Bass, Drums, Guitar, Keyboards,
-  Vocals …) appear as chains under *UAD Chains*.
-- **Stock Plugins chains** – 25 chains made only of Live's own devices (mastering, mix bus, vocals, drums, bass,
-  instruments, sends). The devices come from the Live installed on your Mac; nothing from Live is included here.
-- **iPad / iPhone remote** – Setup → *iPad remote*: browse the library and chains on an iPad or iPhone in the
-  same Wi-Fi and load them into Live. Off by default; pairing with a 6-digit code; paired devices see no file
-  paths. "Add to Home Screen" opens it like an app.
-- **Kontakt** – *Kontakt Libraries* lists the libraries from Kontakt's own database with NI's artwork, grouped by
-  sound category and filterable by vendor. *Kontakt Presets* shows Kontakt `.vstpreset` files and Instrument
-  Racks (`.adg`) saved in a folder named `Kontakt Presets`, filterable by All / Presets / Racks. One click puts
-  the instrument on a new MIDI track. Both views are in the iPad remote too.
-- **Kontakt preset builder** – Setup → *Kontakt preset builder*: adds blocks of MIDI tracks with Kontakt to Live,
-  one per library without a preset; once the instruments are loaded and the set is saved, *Harvest* writes a
-  preset per track to User Library › Kontakt Presets.
-- **Plugin health** – lists VST3, VST2, AU and AAX plugins, VST2 copies of installed VST3s, Intel-only files and
-  plugins Live could not use. Optional clean-up moves VST2 duplicates, AAX, unusable or Intel-only plugins to the
-  Trash – always after a confirmation that lists them.
-- **UAD demos** – every UAD update installs the whole DSP catalogue again. **Health → UAD demos** asks UA Connect
-  and the connected Apollo/UAD-2 which plugins you have no licence for, lists them and moves them to the Trash after
-  two confirmations. Licensed, free, running-demo and unclear plugins stay. Removing the demos from
-  the UAD Console app too (it has its own copy of every plugin) is a separate tick box; shared parts of the UAD software are never offered.
-  **Keep** next to a demo takes it out of the list for good. Requires UA Connect to be open and, for DSP plugins, the UAD hardware to be connected.
-- **Plugin versions** – Setup lists installed versions by maker with a link to each maker's updater app or
-  website; *Scan* checks for newer versions where makers publish them (FabFilter, Soundtoys, Sugar Bytes, Xfer).
-- **App updates** – at start PlugShelf checks GitHub for a newer release and can install it and restart.
+### Library
 
-PlugShelf stores its user data in `~/Library/Application Support/PlugShelf/`.
+- **All plugins in one place** – finds installed VST3, AU, VST2, CLAP and AAX plugins and shows one tile per plugin,
+  however many formats it has. Search by name, maker or category; filter by format, type or collection.
+- **Load into Live** – a click (or a double-click, if you prefer) puts the plugin on the selected track. PlugShelf
+  picks a format that runs on your Mac and that Live accepts: VST3 first, no Intel-only plugins on Apple Silicon,
+  nothing that Live's own scan rejected.
+- **Pictures** – opens each plugin briefly in the background and takes a picture of its window. A plugin that crashes
+  there does not take PlugShelf with it.
+- **About** – what a plugin does, what stands out and typical starting settings. Plugins modelled on classic hardware
+  (1176, LA-2A, Pultec, Fairchild …) also show the original's data and every other plugin you own of the same unit.
+- **Your own order** – favourites, collections, own categories, notes, hidden plugins, and racks of several plugins
+  that load with one click.
+- **Live's own devices** – under *Stock Plugins*, or mixed into the library. *Snap* takes their pictures in an empty set.
+- **Racks in your User Library** – listed with their devices and macro assignments.
+
+### Chains
+
+- **More than 500 templates** in 17 categories and 6 genres: vocals, drums, bass, percussion, sends, mix bus,
+  mastering, sound design, experimental and more. Each explains what every module is for and how to set it.
+- **Famous Chains** – 100 chains after well-known records, engineers and mastering rooms, with the original signal
+  path and the source. Hardware is matched to an emulation you own, or to a comparable stand-in.
+- **Instrument Chains** – a synth with a fitting preset, followed by the effects that sound is usually run through.
+- **Stock Plugins** – 25 chains made only of Live's own devices. They need no extra plugin; nothing from Live is
+  included in PlugShelf, the devices come from the Live on your Mac.
+- **UAD Chains** – including the channel-strip presets of your own UA Console, if it is installed.
+- **Try things out** – *New chain* rolls another template, *Roll plugins* swaps the plugins for others of the same
+  kind. Lock what should stay, pick a plugin by hand, add modules, or go back.
+- **Maker presets** – for a number of plugins (Arturia, Soundtoys, Eventide, Kontakt libraries, `.vstpreset` files)
+  a chain can start from one of the maker's presets.
+
+### Racks and macros
+
+- **Load in Live / Save as Ableton rack** – turns the chain into a real Ableton rack (`.adg`) in your User Library, with
+  starting values already set.
+- **Macros with a plan** – the knobs the description talks about come first, numbered left to right in the order of the
+  plugins. PlugShelf shows the same numbers and names as the rack in Live.
+- **Left and right together** – where a plugin has separate knobs for both sides, one macro moves both.
+
+Racks hold VST3 plugins and Live's own devices. A few plugins have hardly any knobs, so they get fewer macros.
+
+### Health
+
+- **Overview** – how many plugins of each format there are, how much space they use, and what Live has not scanned yet.
+- **Clean up** – VST2 and AU copies of plugins that are also installed as VST3, AAX without Pro Tools, Intel-only and
+  unusable plugins. Files only ever go to the Trash, after a confirmation that lists them.
+- **UAD demos** – UAD updates install the whole catalogue again. PlugShelf asks UA Connect and the connected UAD
+  hardware what you have a licence for, and offers only the rest. Licensed, free and unclear plugins stay, as do running
+  demos; **Keep** takes a plugin off the list for good. UA Connect must be open and, for DSP plugins, the UAD
+  hardware connected. The copies in the UAD Console app are a separate tick box.
+
+### Kontakt
+
+- **Libraries and presets** – your Kontakt libraries with their artwork, by sound category and vendor. Presets (`.vstpreset`)
+  and Instrument Racks from a folder named `Kontakt Presets` load onto a new MIDI track with one click.
+- **Preset builder** – helps to make a preset for every library that has none, in blocks of 15 tracks.
+
+### iPad and iPhone
+
+- **Remote** – browse the library, Kontakt and the basic, famous and UAD chains on an iPad or iPhone in the same Wi-Fi
+  and load them into Live. Off by default and paired with a 6-digit code; *Add to Home Screen* opens it like an app.
+  The newer chains (instrument, stock, sound design …) are only in the Mac app so far.
+
+### Updates
+
+- **PlugShelf itself** – checks GitHub when it starts. If there is a new version you see a notice with **What’s new** and
+  **Install & restart**; favourites, notes and pictures stay. The check can be switched off in Setup.
+- **Your plugins** – Setup lists the installed versions by maker, with a link to each maker's updater or website. *Scan*
+  looks for newer versions where makers publish them (FabFilter, Soundtoys, Sugar Bytes, Xfer).
+
+### Bitwig Studio
+
+An experimental script for Bitwig is in [`bitwig/`](bitwig/README.md). It is separate from the app and not yet tested in
+Bitwig itself.
+
+## Your data
+
+Favourites, notes and pictures stay on your Mac, in `~/Library/Application Support/PlugShelf/`.
 
 ## For developers
 
