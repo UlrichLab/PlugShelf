@@ -17,6 +17,7 @@ BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/PlugSh
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/PlugShelf"
+strip -S "$APP/Contents/MacOS/PlugShelf"      # debug info names the folders of the Mac it was built on
 cp -R web "$APP/Contents/Resources/web"
 mkdir -p "$APP/Contents/Resources/ableton"
 cp -R ableton/PlugShelf "$APP/Contents/Resources/ableton/PlugShelf"

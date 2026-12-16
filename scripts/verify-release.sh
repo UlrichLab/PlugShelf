@@ -44,6 +44,12 @@ INFO="$APP/Contents/Info.plist"
 
 codesign --verify --deep --strict "$APP"
 
+# A release must not say who built it: no home folder paths, no personal signing identity.
+if LC_ALL=C grep -rhaoE '/Users/[A-Za-z0-9._-]+' "$APP/Contents/MacOS" | grep -qvx '/Users/Shared'; then print -u2 "The app contains paths of the Mac it was built on"; exit 1; fi
+if [[ "$INPUT" == *.zip ]] && codesign -dvv "$APP" 2>&1 | grep -q '^Authority=Apple Development'; then
+  print -u2 "Signed with a personal identity – build the release with PLUGSHELF_SIGN_ID=-"; exit 1
+fi
+
 ARCHS="$(lipo -archs "$EXE")"
 [[ " $ARCHS " == *" arm64 "* ]] || { print -u2 "Missing arm64 slice"; exit 1; }
 [[ " $ARCHS " == *" x86_64 "* ]] || { print -u2 "Missing x86_64 slice"; exit 1; }
