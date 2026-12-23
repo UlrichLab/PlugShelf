@@ -261,9 +261,9 @@
     [neve(), u1176('Peak control.'),
       s('dist', 'SansAmp PSA-1 – parallel', D.sansamp, K.amp, { set: { Mix: [30, '%'] }, macros: ['Mix', 'Drive'], tip: 'On its own bus for mid-range grit – the Mix macro blends it in.' })]);
   famous(19, 'vocals', ['rnb'], 'SZA – SOS',
-    'Sony C800G → Neve 1073 → Tube-Tech CL 1B (Carter Lang / Rob Bisel). The same chain on the doubles.',
-    unchecked('Sound On Sound (Inside Track)'),
-    [neve(), cl1b('3–5 dB of gain reduction; use the same rack on the doubled takes.')]);
+    'Neumann U 47 → BAE 1073 → Tube-Tech CL 1B, used for almost the whole album (Rob Bisel).',
+    'Sound On Sound, Inside Track: SZA ‘Kill Bill’ (soundonsound.com); the values are PlugShelf’s',
+    [s('preamp', 'BAE 1073 preamp', D.neve, K.pre, { macros: ['Drive', 'Output'], tip: 'Preamp only, a little drive: the EQ stayed off on purpose, so the sound can be repeated in any studio.' }), cl1b('3–5 dB of gain reduction while recording, ratio 4:1.')]);
   famous(20, 'vocals', ['hiphop', 'pop'], 'Post Malone – Rockstar',
     'Melodyne for intonation, then Sony C800G → Neve 1073 → Tube-Tech CL 1B (Louis Bell).',
     unchecked('Billboard / Sound On Sound'),
@@ -495,9 +495,11 @@
     [s('crush', 'Fairlight CMI', null, K.lofi, { macros: ['Crush'], opt: .5, tip: '8-bit sampler grit.' }),
       s('delay', 'Lexicon Prime Time', D.primetime, K.digiDelay, { set: { Mix: [25, '%'] }, macros: ['Time', 'Mix'], tip: 'Short echo times for rhythmic doubling.' })]);
   famous(70, 'vocals', ['indie'], 'Bon Iver – 22, A Million',
-    'Eventide H8000 + Antares Harmony Engine, the "Messina" (Chris Messina / Justin Vernon).',
-    unchecked('Tape Op / Sound On Sound'),
-    [s('pitch', 'Harmonizer (H8000 / Harmony Engine)', D.harmony, /harmoni|voices|backer|vocalsynth|h3000|pitch/i, { macros: ['Mix', 'Pitch'], tip: 'A real-time harmonizer turns the voice into chords (most need MIDI notes).' })]);
+    'The “Messina”: a tuned voice, a second Auto-Tune fixed to one note, and an Eventide H8000 played from a keyboard. Dry, tuned, fixed and harmonised signals are blended (Chris Messina / Justin Vernon).',
+    'Sound On Sound, Inside Track: Bon Iver ‘22, A Million’ (soundonsound.com); the original blends four signals, here they run in one line; the values are PlugShelf’s',
+    [s('tune', 'Auto-Tune – key', D.autotune, K.tune, { macros: ['Retune', 'Humanize'], tip: 'Tunes the incoming voice to the key.' }),
+      s('tune', 'Auto-Tune – one note', D.autotune, K.tune, { macros: ['Retune', 'Humanize'], opt: 0.6, tip: 'Allow only the root note of the phrase: this steady tone feeds the harmonizer. Leave it out for a more natural result.' }),
+      s('pitch', 'Harmonizer (H8000)', D.harmony, /harmoni|voices|backer|vocalsynth|h3000|pitch/i, { set: { Mix: [50, '%'] }, macros: ['Mix', 'Pitch'], tip: 'Up to four notes played by MIDI, with a little randomness. Blend with the dry voice; most harmonizers need MIDI notes.' })]);
   famous(71, 'bass', ['electronic'], 'Justice – D.A.N.C.E. (Bass)',
     'Korg MS-20 → Marshall JCM800 guitar amp → Alesis 3630 (Gaspard Augé / Xavier de Rosnay).',
     unchecked('Sound On Sound'),
@@ -523,10 +525,10 @@
 
   /* ======================= Part 4: Mix Bus & Mastering ======================= */
   famous(76, 'mixbus', ['pop', 'indie'], 'Chris Lord-Alge – Mix Bus (Pop/Rock)',
-    'SSL G-Series bus compressor → Pultec EQP-1A → Sony Oxford EQ.',
-    unchecked('Puremix / Sound On Sound') + '; I found no source with CLA’s exact SSL settings',
-    [s('comp', 'SSL G bus compressor', D.sslbus, K.bus, { set: { Ratio: [4, ''], Attack: [30, 'ms'] }, macros: ['Attack', 'Thresh'], tip: 'Ratio 4:1, attack 10 or 30 ms, release auto, at most 4 dB.' }),
-      pultec('+2 dB at 60 Hz.'), s('eq', 'Sony Oxford EQ', D.oxford, K.precise, { tip: 'Precise finishing EQ.' })]);
+    'A mastering compressor that hardly works, and a pair of Pultec mastering EQs for the sound of their tubes and transformers.',
+    'Interview with Chris Lord-Alge (audiofanzine.com); the place of the EQs is not stated there; the values are PlugShelf’s',
+    [s('comp', 'Shadow Hills Mastering Compressor', D.shadow, K.bus, { set: { Ratio: [2, ''] }, macros: ['Thresh', 'Ratio', 'Attack', 'Output'], tip: 'Very little: 1–2 dB of gain reduction, ratio 2:1, slow attack. The alternative is an early Focusrite Red 3.' }),
+      s('eq', 'Pultec mastering EQ', D.pultec, K.vintageEq, { set: { Low: [1, ''], High: [1, ''] }, macros: ['Low', 'High', 'Output'], tip: 'Mostly for the colour: tiny boosts of low end and high end, match the output.' })]);
   famous(77, 'mixbus', ['pop'], 'Serban Ghenea – Mix Bus (Modern Pop)',
     'Pro Tools → Waves SSL bus compressor → FabFilter Pro-Q.',
     unchecked('Sound On Sound (Inside Track)'),
@@ -535,17 +537,21 @@
     'SSL 4000 G → Shadow Hills Mastering Compressor → Manley Massive Passive.',
     unchecked('Mix With The Masters'),
     [ssl('SSL 4000 G bus'), s('comp', 'Shadow Hills Mastering Compressor', D.shadow, K.bus, { macros: ['Thresh'], tip: 'Optical and discrete stages combined.' }), massive('Broad tone shaping.')]);
-  famous(79, 'mixbus', ['pop', 'electronic'], 'Tom Elmhirst – Mix Bus (Pop / Dance)',
-    'Neve 33609 → Pultec EQP-1A → Thermionic Culture Vulture (subtle, in parallel).',
-    unchecked('Sound On Sound (Inside Track)'),
-    [s('comp', 'Neve 33609', D.n33609, K.bus, { set: { Ratio: [2, ''] }, macros: ['Attack', 'Thresh'], tip: 'Ratio 2:1, slow attack.' }), pultec('Broad boosts.'),
-      culture('Subtle, in parallel.', { set: { Mix: [20, '%'] }, macros: ['Mix', 'Drive'] })]);
+  famous(79, 'mixbus', ['pop', 'electronic'], 'Tom Elmhirst – Mix Bus (Jamie xx – In Colour)',
+    'Chandler Curve Bender → Manley Variable Mu → Crane Song HEDD.',
+    'AudioTechnology (audiotechnology.com), article not checked; the values are PlugShelf’s',
+    [s('eq', 'Chandler Curve Bender', D.curve, K.passive, { set: { Low: [1, 'dB'], High: [1, 'dB'] }, macros: ['Low', 'High'], tip: 'Overall balance first: broad low end and high end, 1 dB.' }),
+      s('comp', 'Manley Variable Mu', D.vari, K.tubeComp, { set: { Ratio: [2, ''] }, macros: ['Thresh', 'Attack', 'Output'], tip: 'Then slow tube compression, 1–2 dB of gain reduction; match the output.' }),
+      s('tape', 'Crane Song HEDD', /hedd/i, K.tape, { macros: ['Drive', 'Mix'], tip: 'The converter at the end; here its tape and tube harmonics: low drive.' })]);
   famous(80, 'mixbus', ['pop', 'indie'], 'Michael Brauer – Mix Bus (Multi-Bus Routing)',
-    'Neve / API / Fairchild on four parallel stereo buses, split by instrument group. Here the compressors sit in series, each with its Mix knob as the parallel blend – for the real routing, build parallel chains in the rack.',
-    unchecked('Sound On Sound / Puremix'),
-    [s('comp', 'Neve (33609)', D.n33609, K.bus, { set: { Mix: [50, '%'] }, macros: ['Mix', 'Thresh'], tip: 'Bus A.' }),
-      s('comp', 'API 2500', D.api2500, K.bus, { set: { Mix: [50, '%'] }, macros: ['Mix', 'Thresh'], tip: 'Bus B.' }),
-      fairchild('Fairchild', 'Bus C.', { set: { Mix: [50, '%'] }, macros: ['Mix', 'Thresh'] })]);
+    'Four parallel stereo buses, split by instruments: Neve 33609 into Pultec for keys, Distressor into Avalon for bass and drums, one tube limiter for guitars and one for backing vocals (Coldplay – Violet Hill). Here in one line with half-open Mix knobs – for the real routing, build parallel chains in the rack.',
+    'Sound On Sound, Secrets Of The Mix Engineers: Michael Brauer (soundonsound.com); the values are PlugShelf’s',
+    [s('comp', 'Neve 33609 – bus A', D.n33609, K.bus, { set: { Mix: [50, '%'] }, macros: ['Mix', 'Thresh'], tip: 'Keys and backing vocals: 2–3 dB, blend with the mix.' }),
+      s('eq', 'Pultec EQ – bus A', D.pultec, K.vintageEq, { macros: ['Low', 'High'], tip: 'After the Neve: soft low end and high end.' }),
+      s('comp', 'Distressor – bus B', D.distressor, K.fast, { set: { Mix: [40, '%'] }, macros: ['Mix', 'Thresh'], tip: 'Bass and drums together: 3–5 dB, blend with the mix.' }),
+      s('eq', 'Avalon E55 – bus B', D.avalon, K.vintageEq, { macros: ['Low', 'Presence'], tip: 'After the Distressor: low end and presence of the rhythm section.' }),
+      s('comp', 'Pendulum ES-8 – bus C', D.vari, K.tubeComp, { set: { Mix: [40, '%'] }, macros: ['Mix', 'Thresh'], tip: 'Tube limiter for the guitars, 2–3 dB, blend with the mix.' }),
+      s('comp', 'Stereo tube limiter – bus D', D.la2a, K.opto, { set: { Mix: [30, '%'] }, macros: ['Mix', 'Thresh'], tip: 'Extra density for the backing vocals, blend low with the mix.' })]);
   famous(81, 'mixbus', ['hiphop', 'pop'], 'Derek "MixedByAli" Ali – Mix Bus (Hip-Hop / Pop)',
     'SSL bus compressor → Black Box HG-2 → Waves L2.',
     unchecked('Mix With The Masters'),

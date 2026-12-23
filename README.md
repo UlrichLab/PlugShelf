@@ -7,7 +7,7 @@ mastering and instrument chains as Ableton racks with named macros.
 **In short**
 
 - See all plugins at a glance, with pictures, categories, descriptions and typical settings.
-- Pick from more than 500 chains. PlugShelf fills them with the plugins *you* own and loads them into Live as a rack.
+- Pick from more than 700 chains. PlugShelf fills them with the plugins *you* own and loads them into Live as a rack.
 - Find out what wastes space on the Mac: duplicates, plugins that no longer run, UAD demos without a licence.
 
 **[What is new in each version](CHANGELOG.md)** · **[Download](../../releases/latest)**
@@ -87,12 +87,16 @@ configure Python themselves.
 
 ### Chains
 
-- **More than 500 templates** in 17 categories and 6 genres: vocals, drums, bass, percussion, sends, mix bus,
+- **More than 700 templates** in 17 categories and 6 genres: vocals, drums, bass, percussion, sends, mix bus,
   mastering, sound design, experimental and more. Each explains what every module is for and how to set it.
-- **Famous Chains** – 100 chains after well-known records, engineers and mastering rooms, with the original signal
-  path and the source. Hardware is matched to an emulation you own, or to a comparable stand-in.
+- **Two views** – *Chain* shows one chain with its plugins and macros; *List* shows all of them, sorted by what they are
+  made for (lead vocal, kick, mix bus …), with the plugins each one would load on your Mac.
+- **Find and collect** – filter the list by hardware, origin, genre, *fully covered by your plugins* or *with starting
+  values*, mark favourites and put chains into your own lists.
+- **Famous Chains** – more than 200 chains after well-known records, engineers and mastering rooms, with the original
+  signal path and the source. The list marks how well each one is documented. Hardware is matched to an emulation you own, or to a comparable stand-in.
 - **Instrument Chains** – a synth with a fitting preset, followed by the effects that sound is usually run through.
-- **Stock Plugins** – 25 chains made only of Live's own devices. They need no extra plugin; nothing from Live is
+- **Stock Plugins** – 59 chains made only of Live's own devices. They need no extra plugin; nothing from Live is
   included in PlugShelf, the devices come from the Live on your Mac.
 - **UAD Chains** – including the channel-strip presets of your own UA Console, if it is installed.
 - **Try things out** – *New chain* rolls another template, *Roll plugins* swaps the plugins for others of the same

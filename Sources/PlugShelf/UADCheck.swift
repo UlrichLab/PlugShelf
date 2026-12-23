@@ -47,6 +47,8 @@ final class UADCheck {
 
     // MARK: decisions (no file access – see Tests/PlugShelfTests)
 
+    static let noHardware = Problem("Please connect your Apollo audio interface or UAD-2 device and switch it on, then check again. PlugShelf reads your UAD licences from it.")
+
     /// "UAD Neve 1081 EQ : Demo not started" → name and status of every line in the authorisation section.
     static func authorisations(_ profile: String) throws -> [String: String] {
         var out: [String: String] = [:], inside = false
@@ -54,6 +56,7 @@ final class UADCheck {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.contains("UAD-2 Plug-in Authorizations") { inside = true; continue }
             guard inside else { continue }
+            if line.lowercased().hasPrefix("no devices found") { throw noHardware }     // UAD 12 writes this line instead of a list
             if line.hasPrefix("---") { if out.isEmpty { continue } else { break } }
             guard let c = line.range(of: ":", options: .backwards) else { continue }
             let name = line[..<c.lowerBound].trimmingCharacters(in: .whitespaces)
@@ -63,7 +66,7 @@ final class UADCheck {
         let licensed = out.values.filter(isAuthorised).count
         if out.isEmpty { throw Problem("The UAD software returned no list of authorisations.") }
         if out.values.allSatisfy({ $0.lowercased().contains("no uad-2 devices") }) {
-            throw Problem("No Apollo or UAD-2 device found. Connect it, switch it on and check again.")
+            throw noHardware
         }
         // a device that has not fetched its licences yet reports everything as a demo
         if licensed == 0 { throw Problem("The connected UAD device reports no licences at all. Register or sync it in UA Connect first.") }

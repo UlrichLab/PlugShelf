@@ -519,6 +519,7 @@ details.fails li span { color: var(--dim); }
 .hpanel h2 { margin: 0; font-size: 15px; }
 .hpanel h2 span { margin-left: 10px; font: 600 12px var(--mono); color: var(--dim); }
 .hpanel header p { margin: 3px 0 0; color: var(--tx2); font-size: 12.5px; line-height: 1.45; }
+.hpanel .uaderr { color: #ff8a8a; font-weight: 600; }
 .hpanel header .btn { flex: none; }
 .hpanel header .btn svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: 5px; }
 .hpanel > .hint { padding: 0 16px 14px; margin: 0; }
@@ -613,3 +614,72 @@ details.fails li span { color: var(--dim); }
 .mgrid > div { color: var(--dim); }
 .mgrid > div .pin { stroke: #0b0c0e; }
 @media (max-width: 1100px) { .cfoot { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Chains as a list ---------- */
+#v-chains:not([hidden]) { flex-direction: column; }
+#v-chains .page { min-height: 0; }
+.cvbar { flex: none; display: flex; gap: 4px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.cvbar button { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 340px; padding: 10px 14px 9px; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--tx2); }
+.cvbar svg { flex: none; width: 16px; height: 16px; }
+.cvbar b { font-size: 13px; font-weight: 650; }
+.cvbar small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--dim); }
+.cvbar button:hover { color: var(--tx); background: var(--panel2); }
+.cvbar button.on { color: var(--accent2); border-bottom-color: var(--accent); }
+#chains.aslist { display: grid; grid-template-columns: 206px minmax(0, 1fr) minmax(300px, 25vw); padding: 0; overflow: hidden; }
+.cltree { overflow-y: auto; padding: 14px 10px 30px; border-right: 1px solid var(--line); }
+.cltree > div { margin-bottom: 9px; }
+.cltree > div button { display: flex; width: 100%; justify-content: space-between; gap: 8px; background: none; border: 0; border-radius: 6px; padding: 4px 9px; font-size: 12.5px; font-weight: 600; color: var(--tx); text-align: left; }
+.cltree > div button.sub { padding-left: 20px; font-weight: 500; color: var(--tx2); }
+.cltree .cltop, .cltree .clown { position: relative; }
+.cltree > div button.cladd { position: absolute; right: 36px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; padding: 0; display: grid; place-items: center; font-size: 15px; line-height: 1; color: var(--dim); }
+.cltree > div button.cladd:hover { color: var(--accent2); background: var(--panel3); }
+.cltree .clown > button:first-child span { overflow: hidden; text-overflow: ellipsis; margin-right: 24px; }
+.cltree .clown > button:first-child::before { content: ''; flex: none; align-self: center; width: 5px; height: 5px; margin: 0 -1px 0 -11px; border-radius: 50%; background: var(--accent); }
+.cltree .clown > button:first-child span { flex: 1; }
+.cltree .clown .cladd { opacity: 0; } .cltree .clown:hover .cladd, .cltree .clown .cladd:focus-visible { opacity: 1; }
+#clTip { position: fixed; z-index: 90; max-width: 280px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel3); color: var(--tx); font-size: 12px; line-height: 1.4; box-shadow: 0 8px 24px rgba(0,0,0,.45); pointer-events: none; }
+.cltree i { font: 600 10.5px/1.7 var(--mono); color: var(--dim); }
+.cltree > div button:hover { background: var(--panel2); }
+.cltree > div button.on { background: var(--panel3); color: var(--accent2); }
+.cltree button.zero { opacity: .45; }
+.clmain { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.clbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 12px 14px 10px; }
+.clbar select { max-width: 190px; font-weight: 600; color: var(--tx2); }
+.clbar select.on { border-color: var(--accent); color: var(--accent2); }
+.clhead, .clrow { display: grid; grid-template-columns: 30px minmax(150px, 1fr) minmax(0, 1.9fr) 46px 84px; gap: 10px; align-items: center; padding: 0 14px 0 8px; }
+.clhead { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.clhead button { background: none; border: 0; padding: 0; text-align: left; font-size: 11px; font-weight: 600; color: var(--dim); white-space: nowrap; }
+.clhead button:hover { color: var(--tx2); } .clhead button.on { color: var(--accent2); }
+.clhead .c-src { text-align: center; font-family: var(--mono); }
+.clrows { flex: 1; overflow-y: auto; min-height: 0; padding-bottom: 30px; }
+.clrows h5 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 9px 14px 5px; background: var(--bg); font-size: 11px; color: var(--dim); font-weight: 600; }
+.clrow { height: 32px; font-size: 12.5px; border-bottom: 1px solid rgba(38,42,49,.55); cursor: default; scroll-margin: 32px 0 4px; content-visibility: auto; contain-intrinsic-size: auto 32px; }
+.clrow:hover { background: var(--panel); }
+.clrow.on { background: var(--panel3); }
+.clrow > b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clrow .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx2); font-size: 12px; }
+.clrow .path i { margin: 0 5px; color: var(--dim); font-style: normal; }
+.clrow .path .sub, .cldetail li.sub small { color: #ffcb6b; }
+.clrow .path .none { color: var(--dim); text-decoration: line-through; }
+.clrow .rdy { font: 600 11.5px var(--mono); color: var(--tx2); } .clrow .rdy.all { color: var(--ok); }
+.prf { font-size: 11px; font-weight: 600; color: var(--dim); white-space: nowrap; }
+.prf.doc { color: var(--ok); } .prf.open { color: #ffcb6b; } .prf.ua { color: var(--info); }
+.clrow .star { background: none; border: 0; padding: 5px; color: var(--dim); opacity: .35; display: grid; place-items: center; }
+.star svg { width: 14px; height: 14px; } .star.on { color: var(--accent) !important; opacity: 1 !important; } .star.on svg { fill: currentColor; }
+.clrow:hover .star, .clrow.on .star { opacity: 1; }
+.cldetail { overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel); padding: 16px 16px 30px; }
+.cldetail header small { color: var(--dim); font-size: 11px; font-weight: 600; }
+.cldetail h2 { margin: 3px 0 6px; font-size: 17px; line-height: 1.25; }
+.cldetail p { margin: 0 0 8px; color: var(--tx2); font-size: 12.5px; line-height: 1.45; user-select: text; -webkit-user-select: text; }
+.cldetail .src { font-size: 11.5px; color: var(--dim); }
+.cldetail .btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.cldetail ol { list-style: none; margin: 0; padding: 0; }
+.cldetail li { display: grid; grid-template-columns: 22px minmax(0, 1fr); padding: 10px 0; border-top: 1px solid var(--line); }
+.cldetail li > em { font: 600 11px/1.6 var(--mono); color: var(--dim); }
+.cldetail li b { font-size: 13px; } .cldetail li small { display: block; color: var(--dim); font-size: 11.5px; margin-top: 1px; }
+.cldetail li p { margin: 5px 0 0; font-size: 12px; } .cldetail li.none b { color: var(--dim); }
+.cldetail li .cs-set { margin-top: 6px; }
+.cldetail .btns .btn { padding: 7px 10px; }
+.cltree > div button { white-space: nowrap; }
+.clkeys { border-top: 1px solid var(--line); padding-top: 10px; }
+@media (max-width: 1080px) { .cldetail .btns { gap: 4px; } .cldetail .btns .btn { padding: 7px 8px; font-size: 12px; } .cltree { padding: 14px 6px 30px; } .cltree > div button { font-size: 12px; } #chains.aslist { grid-template-columns: 182px minmax(0, 1fr) 280px; } .clhead, .clrow { grid-template-columns: 26px minmax(110px, 1fr) minmax(0, 1.2fr) 40px; } .clhead .c-proof, .clrow > .prf { display: none; } }

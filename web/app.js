@@ -713,7 +713,7 @@ async function trashAu() {
 // Apollo/UAD-2 hardware which ones are only demos (UADCheck.swift); nothing unclear is ever offered for deletion.
 
 const TRASH = svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>');
-const UAD = { data: null, busy: false };
+const UAD = { data: null, busy: false, error: '' };
 const uadInstalled = () => (S.lib?.plugins || []).some(p => p.vendor === 'Universal Audio');
 /** Demos the user wants to keep, by plugin name – so the choice covers the DAW file and the internal file and
     still holds after a UAD update has installed them again. */
@@ -740,7 +740,7 @@ function uadTile(on) {
     return tile(demos.length, demos.length ? fmtBytes(demos.reduce((n, x) => n + (x.bytes || 0), 0)) : inner ? 'Still in the UAD Console' : 'Nothing to delete');
   }
   const back = uadBack();
-  return tile(back || '?', back ? 'They are back – check' : 'Click to check');
+  return tile(back || '?', UAD.error ? 'Check stopped' : back ? 'They are back – check' : 'Click to check');
 }
 
 /** One entry per plugin: its DAW file, the internal DSP file and the native (UADx) version belong together. */
@@ -770,7 +770,7 @@ function uadPlugins() {
 }
 
 function uadPanel() {
-  if (!UAD.data) return `<section class="hpanel">${healthHead('UAD demos', '', UAD.busy ? 'Asking UA Connect and your UAD hardware for your licences…' : 'The licences are not checked yet. UA Connect has to be open and the UAD hardware switched on.', UAD.busy ? '' : '<button class="btn" id="uadCheck">Check</button>')}</section>`;
+  if (!UAD.data) return `<section class="hpanel">${healthHead('UAD demos', '', UAD.busy ? 'Asking UA Connect and your UAD hardware for your licences…' : UAD.error ? `<b class="uaderr">${esc(UAD.error)}</b>` : 'The licences are not checked yet. Open UA Connect and connect your Apollo or UAD-2 hardware first.', UAD.busy ? '' : `<button class="btn" id="uadCheck">${UAD.error ? 'Check again' : 'Check'}</button>`)}</section>`;
   const all = uadPlugins().filter(g => g.state !== 'inner'), demos = all.filter(g => g.state === 'demo'), yours = all.filter(g => g.state !== 'demo');
   const inner = uadDemos('dsp');
   const tab = UAD.tab === 'yours' ? 'yours' : 'demos', list = tab === 'yours' ? yours : demos;
@@ -791,7 +791,7 @@ function uadPanel() {
 /** Runs the licence check; with `show`, opens the list of demos afterwards. */
 async function uadCheck(show = true) {
   if (UAD.busy) return false;
-  UAD.busy = true; UAD.data = null; renderHealth();
+  UAD.busy = true; UAD.data = null; UAD.error = ''; renderHealth();
   let r = null;
   try {
     await api.post('/api/uad/check', {});
@@ -799,8 +799,9 @@ async function uadCheck(show = true) {
   } catch { r = { error: 'PlugShelf is not responding.' }; }
   UAD.busy = false;
   UAD.data = r.items ? r : null;
+  UAD.error = r.items ? '' : r.error || 'The check stopped without an answer.';      // stays in the panel until the next check
   renderHealth();
-  if (!r.items) { toast(`UAD check stopped, nothing was changed. ${r.error || ''}`, 'err'); return false; }
+  if (!r.items) { toast(`UAD check stopped, nothing was changed. ${UAD.error}`, 'err'); return false; }
   if (show) {
     UAD.tab = 'demos'; S.healthSel = 'uad'; renderHealth();
     const n = uadDemos('daw').length, d = uadDemos('dsp').length;
@@ -1543,9 +1544,9 @@ function bind() {
   $('#q').addEventListener('input', e => {
     clearTimeout(qT);
     $('#qClear').hidden = !e.target.value;
-    qT = setTimeout(() => { S.f.q = e.target.value; S.sel = 0; if (S.view !== 'lib') show('lib'); else renderLib(); $('#main').scrollTop = 0; }, 70);
+    qT = setTimeout(() => { if (chainListOn()) return chainSearch(e.target.value); S.f.q = e.target.value; S.sel = 0; if (S.view !== 'lib') show('lib'); else renderLib(); $('#main').scrollTop = 0; }, 70);
   });
-  $('#qClear').onclick = () => { $('#q').value = ''; $('#qClear').hidden = true; S.f.q = ''; renderLib(); $('#q').focus(); };
+  $('#qClear').onclick = () => { $('#q').value = ''; $('#qClear').hidden = true; if (chainListOn()) { chainSearch(''); return $('#q').focus(); } S.f.q = ''; renderLib(); $('#q').focus(); };
   $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); };
   $('#daw').onclick = () => show('setup');
   $('#rescan').onclick = () => startScan();
@@ -1912,12 +1913,14 @@ function onKey(e) {
   if (e.key === 'F5' || (e.key === 'r' && e.metaKey && e.shiftKey)) { e.preventDefault(); startScan(); return; }
   if (e.key === 'Escape') {
     if (!$('#menu').hidden) return closeAll();
+    if (chainListOn()) { if (CL.q) { $('#q').value = ''; $('#qClear').hidden = true; chainSearch(''); } else if (inField) document.activeElement.blur(); else setChainView('chain'); return; }
     if (S.f.q) { $('#q').value = ''; $('#qClear').hidden = true; S.f.q = ''; renderLib(); return; }
     if (S.drawer) { S.drawer = null; renderDrawer(); renderSide(); return; }
     if (inField) document.activeElement.blur();
     return;
   }
   if (e.key === '/' && !inField) { e.preventDefault(); $('#q').focus(); $('#q').select(); return; }
+  if (chainListOn()) return chainListKey(e, inField, inSearch);
   if (S.view !== 'lib' || (inField && !inSearch)) return;
   const n = S.list.length;
   if (!n) return;

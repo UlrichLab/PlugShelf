@@ -100,7 +100,9 @@ final class UADCheckTests: XCTestCase {
         let a = try UADCheck.authorisations(head + "UAD Alpha: \t Authorized for all devices\nUAD Beta: \t Demo not started\n-----\nOther: Demo expired\n")
         XCTAssertEqual(a, ["UAD Alpha": "Authorized for all devices", "UAD Beta": "Demo not started"])
         XCTAssertThrowsError(try UADCheck.authorisations("nothing here"))
-        XCTAssertThrowsError(try UADCheck.authorisations(head + "UAD Alpha: No UAD-2 devices found\n"), "no hardware")
+        for none in ["UAD Alpha: No UAD-2 devices found\n", "\nNo devices found.\n"] {
+            XCTAssertThrowsError(try UADCheck.authorisations(head + none), "no hardware") { XCTAssertEqual($0 as? UADCheck.Problem, UADCheck.noHardware) }
+        }
         XCTAssertThrowsError(try UADCheck.authorisations(head + "UAD Alpha: Demo not started\n"), "a device without any licence")
     }
 }

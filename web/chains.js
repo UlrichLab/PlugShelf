@@ -141,7 +141,7 @@ function pickForSlot(slot, exclude) {
   return pool[pool.length - 1];
 }
 
-const SET_NAMES = { LowThresh: 'Low threshold', LowRatio: 'Low ratio', LowSplit: 'Low band up to', LowFreq: 'Low at', HighFreq: 'High at', PresFreq: 'Presence at', MudFreq: 'Low mids at', Mud: 'Low mids', BassMono: 'Mono below', BoomFreq: 'Boom at', HPF: 'High-pass', Thresh: 'Threshold', Ratio: 'Ratio', Attack: 'Attack', Release: 'Release', Mix: 'Mix', Decay: 'Decay', PreDly: 'Pre-delay', Feedback: 'Feedback', Ceiling: 'Ceiling' };
+const SET_NAMES = { BandLow: 'Band from', BandHigh: 'Band to', LowThresh: 'Low threshold', LowRatio: 'Low ratio', LowSplit: 'Low band up to', LowFreq: 'Low at', HighFreq: 'High at', PresFreq: 'Presence at', MudFreq: 'Low mids at', Mud: 'Low mids', BassMono: 'Mono below', BoomFreq: 'Boom at', HPF: 'High-pass', Thresh: 'Threshold', Ratio: 'Ratio', Attack: 'Attack', Release: 'Release', Mix: 'Mix', Decay: 'Decay', PreDly: 'Pre-delay', Feedback: 'Feedback', Ceiling: 'Ceiling' };
 function setLabel(k, [v, unit]) {
   const n = String(v);
   if (k === 'Ratio' || k === 'LowRatio') return `${k === 'LowRatio' ? 'Low ratio ' : ''}${n}:1`;
@@ -186,14 +186,14 @@ function presetsFor(key) {
 /** Does the slot take a maker preset? Instruments and slots of preset chains (`pre`) do. */
 const wantsPreset = s => s.role === 'inst' || !!s.pre || !!s.pcat;
 /** A random preset of the slot's kind (`pcat`: category / type / name), else any. */
-async function pickPreset(s) {
+async function pickPreset(s, choose = pool => pool[Math.floor(Math.random() * pool.length)]) {
   if (!s.family || !wantsPreset(s)) { s.preset = null; return; }
   const list = await presetsFor(s.family);
   if (!list.length) { s.preset = null; return; }
   const re = s.pcat ? new RegExp(s.pcat, 'i') : null;
   const fit = re ? list.filter(p => re.test(p.category + ' ' + p.type + ' ' + p.name)) : list;
   const pool = fit.length ? fit : (s.role === 'inst' ? [] : list);
-  const p = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+  const p = pool.length ? choose(pool) : null;
   s.preset = p ? { path: p.path, name: p.name, category: p.category, type: p.type, info: p.info } : null;
 }
 async function fillPresets(indices) {
@@ -224,6 +224,12 @@ function rollPlugins() {
   fillPresets(slots.map((s, i) => (!s.locked && wantsPreset(s) ? i : -1)).filter(i => i >= 0));
 }
 
+/** A chain's slot from its template, still without a plugin. */
+const slotFrom = s => ({ role: s.role, label: s.label, tip: s.tip || '', prefer: s.prefer ? s.prefer.source : '', only: s.only ? s.only.source : '',
+  pcat: s.pcat ? s.pcat.source : '', pre: !!s.pre, favor: s.favor ? s.favor.source : '', core: s.core || '',
+  device: s.device ? s.device.source : '', set: s.set || null, macros: s.macros || null, family: null, locked: false,
+  ...(s.live ? { live: s.live, base: s.base || '', raw: s.raw || null } : {}) });
+
 /** A new layout from the chosen category (or any), filled at random. */
 function rollChain() {
   const idx = roleIndex();
@@ -236,10 +242,7 @@ function rollChain() {
   let chosen = possible.filter(s => Math.random() < (s.opt ?? 1));
   if (chosen.length < Math.min(2, possible.length)) chosen = possible;
   remember();
-  const slots = chosen.map(s => ({ role: s.role, label: s.label, tip: s.tip || '', prefer: s.prefer ? s.prefer.source : '', only: s.only ? s.only.source : '',
-    pcat: s.pcat ? s.pcat.source : '', pre: !!s.pre, favor: s.favor ? s.favor.source : '', core: s.core || '',
-    device: s.device ? s.device.source : '', set: s.set || null, macros: s.macros || null, family: null, locked: false,
-    ...(s.live ? { live: s.live, base: s.base || '', raw: s.raw || null } : {}) }));
+  const slots = chosen.map(slotFrom);
   const used = new Set();
   for (const s of slots) { s.family = pickForSlot(s, used); if (s.family) used.add(s.family); }
   const missing = t.slots.filter(s => !possible.includes(s)).map(s => CHAIN_ROLES[s.role].name);
@@ -323,6 +326,8 @@ function renderChains(animate = false) {
   const el = $('#chains');
   if (!el) return;
   if (!S.lib) { el.innerHTML = '<div class="empty"><h3>No scan yet</h3></div>'; return; }
+  if (chainListOn()) return renderChainList();
+  el.classList.remove('aslist');
   if (!C.chain && settings().chain) { C.chain = settings().chain; C.rubric = settings().chainRubric || 'all'; }
   if (!C.chain) { rollChain(); return; }
   const ch = C.chain;
@@ -387,6 +392,7 @@ function renderChains(animate = false) {
   flowColumns();
   chainPics();
   planMacros();
+  chainViewBar();
 }
 
 /* ---------- guide below the chain ---------- */
@@ -604,23 +610,28 @@ function rackSlots(ch) {
 // which macros each module gets – asked from the app (no file is written), cached per chain layout
 const macroPlans = new Map();
 let planTimer = null;
+/** Works out the macros of a chain and notes them on its slots; `still` says whether the answer is still wanted. */
+async function planFor(ch, still = () => true) {
+  const { ordered, slots } = rackSlots(ch);
+  if (!slots.length) return false;
+  const sig = JSON.stringify([slots, ch.rubric === 'returns']);
+  let plan = macroPlans.get(sig);
+  if (!plan) {
+    try { plan = await api.post('/api/rack/plan', { slots, returns: ch.rubric === 'returns' }); } catch { return false; }
+    noteUnusable(plan?.unusable);
+    if (!plan?.ok) return false;
+    macroPlans.set(sig, plan);
+  }
+  if (!still()) return false;
+  ordered.forEach((s, i) => { s._macros = plan.slotMacros?.[String(i)] || []; s._numbers = plan.slotNumbers?.[String(i)] || []; s._names = s._numbers.map(n => plan.macros?.[n - 1] || ''); s._knobs = plan.slotKnobs?.[String(i)] || []; s._values = s._numbers.map(n => plan.macroValues?.[n - 1] ?? 0); });
+  return true;
+}
 function planMacros() {
   clearTimeout(planTimer);
   planTimer = setTimeout(async () => {
     const ch = C.chain;
     if (!ch || S.view !== 'chains') return;
-    const { ordered, slots } = rackSlots(ch);
-    if (!slots.length) return;
-    const sig = JSON.stringify([slots, ch.rubric === 'returns']);
-    let plan = macroPlans.get(sig);
-    if (!plan) {
-      try { plan = await api.post('/api/rack/plan', { slots, returns: ch.rubric === 'returns' }); } catch { return; }
-      noteUnusable(plan?.unusable);
-      if (!plan?.ok) return;
-      macroPlans.set(sig, plan);
-    }
-    if (C.chain !== ch) return;
-    ordered.forEach((s, i) => { s._macros = plan.slotMacros?.[String(i)] || []; s._numbers = plan.slotNumbers?.[String(i)] || []; s._names = s._numbers.map(n => plan.macros?.[n - 1] || ''); s._knobs = plan.slotKnobs?.[String(i)] || []; s._values = s._numbers.map(n => plan.macroValues?.[n - 1] ?? 0); });
+    if (!(await planFor(ch, () => C.chain === ch))) return;
     ch.slots.forEach((s, i) => { const el = $(`.cslot[data-i="${i}"] .cs-info`); if (el) el.outerHTML = slotInfo(s, ch); });
     const rack = $('#chains .mrack');
     if (rack) rack.outerHTML = miniRack(ch);
@@ -628,8 +639,7 @@ function planMacros() {
 }
 
 /** Builds an Audio Effect Rack (.adg) from the chain; with `load`, puts it on Live's selected track. */
-async function buildRack(name, load) {
-  const ch = C.chain;
+async function buildRack(name, load, ch = C.chain) {
   // the instrument goes first; an Instrument Rack lands on a MIDI track
   const { slots } = rackSlots(ch);
   const core = ch.slots.find(s => s.role === 'inst' && !s.family && s.core)?.core;

@@ -3,6 +3,26 @@
 Every version with its changes, newest first. The app shows a notice when a new version is out; **What’s new**
 there opens the same text on GitHub.
 
+## Next version – not released yet
+
+### More chains
+- **175 new chains, 712 in total.** 133 of them follow published interviews and articles about engineers and records, 34 are made only of Live's own devices, 8 start from Ozone 12 presets. Chains that were nearly the same as an existing one were left out.
+- **Documented chains name their source.** The newest 71 also say which values come from the interview, whether the order of the plugins is known, and which values are PlugShelf's own.
+- 19 older chains corrected after checking them against their sources.
+
+### List view
+- **Chains → List** shows every chain in one table: sorted by signal source, with the plugins it would load on your Mac and the details beside it.
+- Filter by hardware, origin, genre, *fully covered by your plugins* or *with starting values*; mark favourites and collect chains in your own lists.
+
+### Racks that sound right from the start
+- **FabFilter Pro-Q 3, Pro-Q 4 and Pro-MB:** the bands a chain needs are switched on with the right shape and frequency. Before, only knobs such as Output were on macros.
+- **EQs that start switched off** (for example UAD Neve 1084 and 88RS) are switched on.
+- **Reverbs and echoes without a mix knob** get their effect level on a macro. On a send, only the first reverb or echo is fully wet.
+- Starting values are now set correctly on native UADx plugins.
+
+### UAD demos
+- If the check finds no UAD hardware, PlugShelf says so and asks you to connect it. Nothing is changed.
+
 ## 0.6.0 – 2026-12-16
 
 ### Stock Plugins chains

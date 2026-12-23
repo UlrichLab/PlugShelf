@@ -7,7 +7,9 @@ import Foundation
 /// parameters (id, title, unit, default, current value and its text) plus its default state,
 /// which Ableton needs to rebuild the plugin inside a rack preset.
 enum ParamsMode {
-    static let interesting = #"mix|wet|blend|amount|ceiling|output|feedback|thresh|ratio|attack|release|decay|time|size|pre.?delay|width|drive|depth|input|gain"#
+    static let interesting = #"mix|wet|blend|amount|ceiling|output|feedback|thresh|ratio|attack|release|decay|time|size|pre.?delay|width|drive|depth|input|gain|"# + later
+    /// Added later: EQ knobs whose names do not say "gain". A cache written before (a lower "v") is read again when it has one.
+    static let later = #"boost|^effect$|^presence$|^hi presence$|^(low|high|hi|mid|bass|treble|sub|air)$|^(lo|hi) peak$|shelf$|^hpf|^hp ?(freq|filt)|high-?pass|low ?cut|^damp ?a$|^[lh]gain$|^dry$|^wet$|^level (dry|stereo)$|^(volume|sustain) a$"#
 
     static func run(_ args: [String]) -> Never {
         guard args.count >= 3 else { fail("Usage: --params <path> <name> <out.json>") }
@@ -75,6 +77,7 @@ enum ParamsMode {
         }
 
         let obj: [String: Any] = [
+            "v": 4,
             "class": String(cString: cname),
             "cid": cid.map { String(format: "%02X", $0) }.joined(),
             "params": params,
