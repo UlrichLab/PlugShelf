@@ -3,7 +3,7 @@
 Every version with its changes, newest first. The app shows a notice when a new version is out; **What’s new**
 there opens the same text on GitHub.
 
-## Next version – not released yet
+## 0.7.0 – 2026-12-23
 
 ### More chains
 - **175 new chains, 712 in total.** 133 of them follow published interviews and articles about engineers and records, 34 are made only of Live's own devices, 8 start from Ozone 12 presets. Chains that were nearly the same as an existing one were left out.
