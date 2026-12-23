@@ -36,7 +36,7 @@ Run the verification script against either an app bundle or a release archive:
 
 ```bash
 ./scripts/verify-release.sh build/PlugShelf.app
-./scripts/verify-release.sh PlugShelf-0.7.0-mac.zip
+./scripts/verify-release.sh PlugShelf-0.8.0-mac.zip
 ```
 
 The script verifies the bundle signature, both processor slices, the minimum macOS version, required resources,
@@ -84,6 +84,10 @@ file; a push alone does not notify anyone.
 | VST3 and VST2 mini host | `Sources/CPlugHost/` |
 | User interface | `web/` |
 | Chain roles, categories, and templates | `web/chain-*.js`, `web/chains.js` |
+| Genre of every chain | `web/chain-genres.js` |
+| Replacements for missing plugins, by kind | `web/chain-standins.js` |
+| Bands opened in EQs and multiband plugins | `RackBands.swift` |
+| What’s new window (text from `CHANGELOG.md`) | `web/news.js` |
 | Ableton Live control surface | `ableton/PlugShelf/` |
 | Build and verification tools | `scripts/` |
 

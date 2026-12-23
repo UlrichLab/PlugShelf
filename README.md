@@ -87,16 +87,22 @@ configure Python themselves.
 
 ### Chains
 
-- **More than 700 templates** in 17 categories and 6 genres: vocals, drums, bass, percussion, sends, mix bus,
+- **More than 700 templates** in 16 genres and 17 categories: vocals, drums, bass, percussion, sends, mix bus,
   mastering, sound design, experimental and more. Each explains what every module is for and how to set it.
+- **Genre first** – choose a genre, then what the chain is for. Chains that fit any style are under *All-round*.
 - **Two views** – *Chain* shows one chain with its plugins and macros; *List* shows all of them, sorted by what they are
   made for (lead vocal, kick, mix bus …), with the plugins each one would load on your Mac.
 - **Find and collect** – filter the list by hardware, origin, genre, *fully covered by your plugins* or *with starting
   values*, mark favourites and put chains into your own lists.
 - **Famous Chains** – more than 200 chains after well-known records, engineers and mastering rooms, with the original
-  signal path and the source. The list marks how well each one is documented. Hardware is matched to an emulation you own, or to a comparable stand-in.
+  signal path and the source. The list marks how well each one is documented. Hardware is matched to an emulation you own.
+- **Stand-ins by kind** – if a plugin is missing, the closest kind takes over: another FET compressor for an 1176, another
+  plate for a plate. The same happens when a plugin crashes or has no licence. Click a plugin in a chain to see first,
+  second and third choice, or to mark one that does not work on your Mac.
+- **Mid/side and multiband racks** – three racks for mix bus and mastering with mid/side EQ, four-band dynamics, width,
+  mono bass and a mono check. One uses only Live's own devices.
 - **Instrument Chains** – a synth with a fitting preset, followed by the effects that sound is usually run through.
-- **Stock Plugins** – 59 chains made only of Live's own devices. They need no extra plugin; nothing from Live is
+- **Stock Plugins** – 60 chains made only of Live's own devices. They need no extra plugin; nothing from Live is
   included in PlugShelf, the devices come from the Live on your Mac.
 - **UAD Chains** – including the channel-strip presets of your own UA Console, if it is installed.
 - **Try things out** – *New chain* rolls another template, *Roll plugins* swaps the plugins for others of the same
@@ -140,6 +146,7 @@ Racks hold VST3 plugins and Live's own devices. A few plugins have hardly any kn
 
 - **PlugShelf itself** – checks GitHub when it starts. If there is a new version you see a notice with **What’s new** and
   **Install & restart**; favourites, notes and pictures stay. The check can be switched off in Setup.
+- **What’s new** – after an update a window lists everything that has changed since the version you had before.
 - **Your plugins** – Setup lists the installed versions by maker, with a link to each maker's updater or website. *Scan*
   looks for newer versions where makers publish them (FabFilter, Soundtoys, Sugar Bytes, Xfer).
 

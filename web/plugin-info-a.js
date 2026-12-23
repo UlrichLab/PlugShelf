@@ -43,7 +43,10 @@ PI('Precision Channel Strip', 'Clean, flexible UAD channel strip: EQ, compressor
 PI('Precision Delay Mod|Precision Delay Mod L', 'UA’s clean dual delay with modulation for chorus and doubling effects.', ['Tempo sync', 'L version: longer delay times']);
 PI('Precision Enhancer Hz', 'Low-end enhancer that adds harmonics so bass and kick are heard on small speakers.', ['Works by frequency', 'Subtle to obvious']);
 PI('Precision Reflection Engine', 'UA’s algorithmic room reverb with detailed early reflections.', ['Room size, shape and materials', 'Clean and natural']);
-PI('Pultec EQP-1A|Pultec-Pro|EQP-1A|EQ-PA|EQ-PB|EQ-PG', 'Emulation of the Pultec passive tube EQ – broad, musical boosts with a famous low-end trick.',
+PI('EQ-PA|EQ-PB|EQ-PG', 'American console EQ with proportional Q – the more you turn, the narrower the band – and a preamp stage for punch.',
+  ['EQ-PA has three bands, EQ-PB adds a fourth in the mids, EQ-PG is the graphic one', 'Gain moves in steps, so settings are easy to repeat', 'The preamp stage can be driven for harmonics'],
+  ['Snare/guitars: small boosts in the upper mids', 'Preamp on, gain up a few dB, output down']);
+PI('Pultec EQP-1A|Pultec-Pro|EQP-1A', 'Emulation of the Pultec passive tube EQ – broad, musical boosts with a famous low-end trick.',
   ['Boost and cut the same low frequency at once for a tight, big low end (“Pultec trick”)', 'Smooth high shelf for air', 'Tube make-up gain adds colour'],
   ['Kick/bass: 60 Hz boost 3–4 with attenuation 2', 'Air: 10–12 kHz boost 2']);
 PI('Pure Plate|Pure Plate Reverb', 'Simple, clean plate reverb from UA – bright and dense.', ['Few controls', 'Good on vocals and snare']);

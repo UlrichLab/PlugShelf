@@ -62,7 +62,7 @@
     busComp: /ssl|bus|glue|33609|2254|2500|townhouse|shadow hills|weiss compressor|alpha|vari-?mu|dyna-?mu|fairchild/i,
     tubeComp: /fairchild|670|vari-?mu|dyna-?mu|tube|la-?2a/i,
     limiter: /pro-?l ?2|weiss mm-?1|ozone \d+ maximizer|oxford limiter|precision limiter/i,
-    mb: /precision multiband|pro-?mb|ozone \d+ dynamics|weiss ds5|md4|md3|multi/i,
+    mb: /precision multiband|pro-?mb|weiss ds5|md4|md3|multi/i,
     tape: /studer|a800|atr|ampex|tape machine|j-?37|vintage tape|kiss of shame/i,
     exciter: /inflator|exciter|enhancer|karacter|ozone \d+ exciter/i,
     width: /ozone \d+ imager|stereomaker|imager|spread|ms|mid.?side/i,
@@ -82,7 +82,8 @@
     maag: (tip = 'Air band at 10–20 kHz, 1–2 dB.') => m('eq', 'Maag EQ4 – Air', D.maag, /maag|air|pultec|bax/i, tip),
     neve: (tip = 'Neve colour: small shelf moves, mid presence at 3.2 kHz if needed.') => m('eq', 'Neve EQ', D.neve, K.eqColor, tip),
     ozoneEq: (tip = 'Broad tonal moves, mid/side if needed.') => m('eq', 'Ozone EQ', D.ozoneEq, K.eqClean, tip),
-    bxDigital: (tip = 'Mid/side EQ: tighten the side lows, open the side highs.') => m('eq', 'bx_digital (M/S)', D.bxDigital, K.eqClean, tip),
+    bxDigital: (tip = 'Mid/side EQ: cut the lows on the sides, open their highs by 1 dB.', cut = 120, air = 1) => m('eq', 'bx_digital (M/S)', /bx_digital v3(?! mix)/i, /pro-?q ?[2-9]/i, tip,
+      { set: { 'Side Low Cut': [cut, 'Hz'], 'Side Air': [air, 'dB'] }, macros: ['Side Low Cut', 'Side Air', 'Side Presence', 'Mid Low'], exact: true }),
     refinement: (tip = 'Tames harsh upper mids.') => m('dyneq', 'bx_refinement', D.refinement, /refinement|soothe|smooth/i, tip),
     soothe: (tip = 'Gentle: depth low, only the harshest resonances.') => m('dyneq', 'soothe2', D.soothe, /soothe|refinement|dynamic ?eq/i, tip),
     clarity: (tip = 'Spectral clarity – small amounts.') => m('eq', 'Ozone Clarity', D.ozoneClarity, /clarity|soothe/i, tip),
@@ -98,7 +99,7 @@
     elysia: (tip = 'Class-A bus compression, 1–2 dB, M/S if needed.') => m('comp', 'elysia alpha', D.elysia, K.busComp, tip),
     fatso: (tip = 'Warmth 1–2 for tape-like rounding of harsh highs.') => m('sat', 'FATSO', D.fatso, K.tape, tip),
     precMb: (tip = 'Only the bands that jump out, 1–2 dB each.') => m('multiband', 'Precision Multiband', D.precMb, K.mb, tip),
-    proMb: (tip = 'Dynamic control on lows and harsh highs, 1–2 dB.') => m('multiband', 'FabFilter Pro-MB', D.proMb, K.mb, tip),
+    proMb: (tip = 'Dynamic control in four ranges, 1–2 dB each.', more = {}) => m('multiband', 'FabFilter Pro-MB', D.proMb, K.mb, tip, more),
     ozoneDyn: (tip = 'Multiband compression, 1–2 dB per band.') => m('multiband', 'Ozone Dynamics', D.ozoneDyn, K.mb, tip),
     weissDs5: (tip = 'Multiband, gentle.') => m('multiband', 'Weiss DS5', D.weissDs5, K.mb, tip),
     weissDs1: (tip = 'De-essing and dynamic EQ on harsh moments.') => m('deess', 'Weiss DS1-MK3', D.weissDs1, K.deess, tip),
@@ -195,9 +196,9 @@
 
   // ---------- by genre ----------
   mc('Techno master', 'Tight sub, glued mids, clean limiting.', '', ['electronic', 'dubtechno'],
-    [E.proq(), E.ssl(), E.proMb('Lows only, 1–2 dB.'), E.proL()]);
+    [E.proq(), E.ssl(), E.proMb('Lows only, 1–2 dB.', { set: { Depth: [-2, 'dB'], BandLow: [30, 'Hz'], BandHigh: [120, 'Hz'] } }), E.proL()]);
   mc('Dub techno vinyl-style', 'Mono lows, soft highs, tape and gentle limit.', '', ['dubtechno', 'electronic'],
-    [E.bxDigital('Mono below 150 Hz, soften the side highs.'), E.studer(), E.fairchild(), E.precLim()]);
+    [E.bxDigital('Lows below 150 Hz only in the middle, the highs of the sides a little softer.', 150, -1.5), E.studer(), E.fairchild(), E.precLim()]);
   mc('House master', 'Pultec bottom, SSL glue, air and limiter.', '', ['electronic'],
     [E.pultec(), E.ssl(), E.maag(), E.proL()]);
   mc('Drum & bass master', 'Controlled sub, punch and loudness.', '', ['electronic'],
@@ -225,7 +226,7 @@
   mc('Dull mix fix', 'Opens up a dull mix.', '', ['pop'],
     [E.clarity(), E.maag(), E.exciter(), E.proL()]);
   mc('Muddy low end fix', 'Cleans and tightens the lows.', '', ['hiphop', 'electronic'],
-    [E.proq('Cut 200–350 Hz, high-pass 20–25 Hz.'), E.proMb('Lows only.'), E.imager(), E.precLim()]);
+    [E.proq('Cut 200–350 Hz, high-pass 20–25 Hz.'), E.proMb('Lows only.', { set: { Depth: [-3, 'dB'], BandLow: [30, 'Hz'], BandHigh: [150, 'Hz'] } }), E.imager(), E.precLim()]);
   mc('Narrow mix fix', 'More width without losing the centre.', '', ['pop', 'electronic'],
     [E.bxDigital(), E.imager(), E.precLim()]);
   mc('Over-compressed mix', 'Little compression, more air and a gentle limit.', '', ['pop'],

@@ -56,6 +56,24 @@ final class Updater {
                 "notes": rel["body"] as? String ?? "", "page": rel["html_url"] as? String ?? ""]
     }
 
+    /// The change list that belongs to the newest release, or nil when it cannot be had.
+    func changes() -> String? {
+        _ = check()
+        lock.lock(); let tag = latest?["tag_name"] as? String ?? ""; lock.unlock()
+        guard tag.range(of: #"^v?\d[\d.]*$"#, options: .regularExpression) != nil,
+              let url = URL(string: "https://raw.githubusercontent.com/\(Updater.repo)/\(tag)/CHANGELOG.md") else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: 8)
+        req.setValue("PlugShelf", forHTTPHeaderField: "User-Agent")
+        let sem = DispatchSemaphore(value: 0)
+        var text: String?
+        URLSession.shared.dataTask(with: req) { d, r, _ in
+            if (r as? HTTPURLResponse)?.statusCode == 200, let d, d.count < 1_000_000 { text = String(data: d, encoding: .utf8) }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + 10)
+        return text
+    }
+
     /// Downloads the release ZIP, checks it is a signed PlugShelf, replaces this app and restarts.
     func install() {
         guard state.phase == "idle" || state.phase == "error" else { return }

@@ -126,6 +126,10 @@ final class API {
         case ("POST", "/api/update/install"):
             updater.install()
             return .json(["ok": true])
+        case ("GET", "/api/changes"):
+            // the change list of this app, or with ?new=1 the one of the release that is offered as an update
+            let text = r.query["new"] == "1" ? updater.changes() : try? String(contentsOf: Paths.changes, encoding: .utf8)
+            return .json(["current": Updater.current, "text": text ?? "", "lastDay": user.lastDay() ?? ""])
         case ("GET", "/api/update/state"):
             let st = updater.state
             return .json(["phase": st.phase, "msg": st.msg])
@@ -198,10 +202,14 @@ final class API {
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
                 p.arguments = ["-e", "tell application \"Finder\" to delete {\(list)}"]
-                let err = Pipe(); p.standardError = err; p.standardOutput = Pipe()
+                let err = Pipe(); p.standardError = err; p.standardOutput = FileHandle.nullDevice
                 var msg: String? = nil
-                do { try p.run(); p.waitUntilExit() } catch { msg = error.localizedDescription }
-                if p.terminationStatus != 0 && msg == nil { msg = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                do {
+                    try p.run()
+                    let said = err.fileHandleForReading.readDataToEndOfFile()      // before waiting: a full pipe would never end
+                    p.waitUntilExit()
+                    if p.terminationStatus != 0 { msg = String(data: said, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                } catch { msg = error.localizedDescription }
                 let moved = want.filter { !FileManager.default.fileExists(atPath: $0) }.count
                 trashJob = (false, want.count, moved, msg)
                 if moved > 0 { startScan() }
@@ -236,7 +244,7 @@ final class API {
             guard let key = b["key"] as? String, !key.isEmpty, key.count < 200 else { return .error(400, "No plugin") }
             return .json(["ok": true, "favs": user.setFav(key, b["on"] as? Bool ?? true)])
         case ("POST", "/api/user"):
-            user.replace(with: r.json())
+            guard user.replace(with: r.json()) else { return .error(400, "Not saved") }
             return .json(["ok": true])
         case ("POST", "/api/load"):
             return load(r.json())
@@ -282,9 +290,14 @@ final class API {
                 for (k, v) in (s["set"] as? [String: [Any]]) ?? [:] {
                     if let n = (v.first as? NSNumber)?.doubleValue { set[k] = (n, v.count > 1 ? (v[1] as? String ?? "") : "") }
                 }
+                var range: [String: (Double, Double, String)] = [:]
+                for (k, v) in (s["range"] as? [String: [Any]]) ?? [:] {
+                    if v.count > 1, let a = (v[0] as? NSNumber)?.doubleValue, let c = (v[1] as? NSNumber)?.doubleValue { range[k] = (a, c, v.count > 2 ? (v[2] as? String ?? "") : "") }
+                }
                 return RackBuilder.Slot(family: f, role: role, label: s["label"] as? String ?? "", set: set,
                                         macros: (s["macros"] as? [String]) ?? [], preset: s["preset"] as? String,
-                                        base: s["base"] as? String, raw: ((s["raw"] as? [String: NSNumber]) ?? [:]).mapValues(\.doubleValue), title: s["title"] as? String ?? "")
+                                        base: s["base"] as? String, raw: ((s["raw"] as? [String: NSNumber]) ?? [:]).mapValues(\.doubleValue), title: s["title"] as? String ?? "",
+                                        range: range, exact: s["exact"] as? Bool ?? false)
             }
             guard !slots.isEmpty else { return .error(400, "Empty chain") }
             lock.lock(); let lib = library; lock.unlock()
@@ -293,6 +306,12 @@ final class API {
                                  slots: slots, returns: b["returns"] as? Bool ?? false, library: lib, load: b["load"] as? Bool ?? false,
                                  core: b["core"] as? String)
             return .json(ok ? ["ok": true] as [String: Any] : ["ok": false, "msg": "A rack is already being built"])
+        case ("POST", "/api/rack/retry"):
+            // the licence is back or the plugin was reinstalled: forget that it could not be opened
+            let fams = Set(r.json()["families"] as? [String] ?? [])
+            lock.lock(); let lib = library; lock.unlock()
+            for p in lib?.plugins ?? [] where p.format == "VST3" && fams.contains(p.family) { RackBuilder.forgetFailure(p) }
+            return .json(["ok": true])
         case ("GET", "/api/presets"):
             // maker presets PlugShelf can load into a rack, for one plugin family
             let fam = r.query["family"] ?? ""
@@ -442,7 +461,12 @@ final class API {
         let look = { NSWorkspace.shared.runningApplications.contains { !$0.isTerminated && $0.bundleIdentifier?.hasPrefix(prefix) == true && $0.activationPolicy == .regular } }
         return Thread.isMainThread ? look() : DispatchQueue.main.sync(execute: look)
     }
-    private var trashJob: (running: Bool, total: Int, moved: Int, error: String?) = (false, 0, 0, nil)
+    private let trashLock = NSLock()
+    private var _trashJob: (running: Bool, total: Int, moved: Int, error: String?) = (false, 0, 0, nil)
+    private var trashJob: (running: Bool, total: Int, moved: Int, error: String?) {
+        get { trashLock.lock(); defer { trashLock.unlock() }; return _trashJob }
+        set { trashLock.lock(); _trashJob = newValue; trashLock.unlock() }
+    }
     private var kontaktCache: (at: Date, libs: [Kontakt.Library])?
     func kontaktLibraries(refresh: Bool = false) -> [Kontakt.Library] {
         lock.lock(); let c = kontaktCache; lock.unlock()

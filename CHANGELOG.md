@@ -1,7 +1,41 @@
 # What is new in PlugShelf
 
-Every version with its changes, newest first. The app shows a notice when a new version is out; **What’s new**
-there opens the same text on GitHub.
+Every version with its changes, newest first. The app shows the same text: after an update, and before one under
+**What’s new**.
+
+## 0.8.0 – 2026-12-23
+
+### What’s new, in the app
+- **After an update a window lists what has changed** – everything since the version you had, also when you skipped a few.
+- **What’s new** in the update notice shows the list before you install. Setup opens it any time.
+
+### Chains by genre
+- **Genre first, then what the chain is for:** both choices work together, e.g. Techno and Drums. Equal tiles with the number of chains, as in Health.
+- **16 genres instead of 6,** among them Rock & Metal, Country & Folk, House & Disco, Drum & Bass, Ambient & Film, Synthwave and Reggae & Dub.
+- **Every chain was sorted again.** Chains that fit any style are under *All-round* instead of a genre they do not belong to.
+
+### Mid/side and multiband racks
+- **Three new racks for mix bus and mastering:** mid/side EQ, four-band dynamics, width, mono bass and a mono check, all on 16 macros. One of them needs only Live's own devices.
+- **Mid/side and band settings now do something.** On the Weiss EQs, Pro-Q, bx_digital V3, Pro-MB and Weiss DS5 the bands a chain names are switched on at the right frequency and on the right channel.
+
+### When a plugin is missing
+- **The closest kind takes over:** another FET compressor for an 1176, another passive EQ for a Pultec, another plate for a plate.
+- **Clean and mid/side EQs use the newest Pro-Q you have.** Live's EQ Eight steps in for mid/side when nothing else can do it.
+- **Plugins that do not open are replaced too,** for example after a crash or without a licence. PlugShelf checks every plugin before it writes the rack, and tells you what it swapped.
+- **Does not work here:** mark a plugin yourself, for example when its demo has run out. Chains then use the next choice. *Use again* brings it back.
+- **First, second and third choice:** click a plugin in a chain to see the best replacements in order.
+
+### Fixes
+- Favourites: an enlarged tile no longer leaves the Favourites view looking empty, and a click on the star no longer rebuilds all tiles.
+- Changes made quickly one after the other, or just before quitting, are saved. If saving fails, PlugShelf tries again and says so.
+- A plugin that failed once is no longer left out of chains for ever. It is tried again after three days.
+- *Show in Finder* no longer appears for Live's own devices, which have no file.
+- An unreadable settings file is replaced by the last daily backup instead of starting empty.
+- The window loads again by itself if macOS ends the page.
+- Setup opens with far less work for the Mac when you have many Kontakt presets.
+- The enlarged tile stays inside a narrower window. A click on a tile's button is no longer taken for a drag.
+- A search rule that macOS 13.0 to 13.2 cannot read, and that could stop the Chains view there, is gone.
+- Plugins that offer Live only MIDI controllers no longer get macros without effect.
 
 ## 0.7.0 – 2026-12-23
 

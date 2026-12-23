@@ -64,16 +64,21 @@ function fixedPick(s, used, seed) {
   };
   const free = keys => keys.filter(k => !used.has(k) && S.famBy.has(k));
   if (s.device) {
-    const hits = free(hitsOf(s)), model = hits.filter(k => rightModel(s, k)), dev = model.length ? model : hits;
+    const left = free(hitsOf(s)), hits = left.length ? left : hitsOf(s).filter(k => S.famBy.has(k)), model = hits.filter(k => rightModel(s, k)), dev = model.length ? model : hits;
     if (dev.length) {
       const norm = x => String(x).toLowerCase().replace(/[^a-z0-9]/g, ''), l = norm(s.label);
       const exact = dev.filter(k => { const n = norm(S.famBy.get(k).name); return n.length > 3 && (l.includes(n) || n.includes(l)); });
       return best(exact.length ? exact : dev);
     }
   }
+  const standIn = eqStandIn(s);
+  if (standIn) return standIn;
   const all = roleIndex()[s.role] || [];
   let pool = newestOnly(free(all));
   if (!pool.length) pool = all.filter(k => S.famBy.has(k));
+  const close = s.device || (s.prefer && !s.only && !pool.some(k => reOf(s.prefer).test(textOf(k)))) ? standIns(s, used) : [];
+  if (close.length) return best(close);
+  if (!pool.length) return stockStandIn(s.role);
   for (const re of [s.only, s.prefer]) {
     if (!re) continue;
     const own = pool.filter(k => reOf(re).test(textOf(k)));
@@ -101,7 +106,7 @@ const slotPlugin = s => S.famBy.get(s.family)?.name || (s.core ? `Drum Rack ${s.
 /** One entry per chain; built again when the library, the favourites or the list of chains changed. */
 function chainIndex() {
   const map = roleIndex();
-  const sig = [S.fams.length, S.stock.length, CHAIN_TEMPLATES.length, S.user.favs.join()].join('|');
+  const sig = [S.fams.length, S.stock.length, CHAIN_TEMPLATES.length, S.user.favs.join(), [...rackBad()].join()].join('|');
   if (CL.index && CL.map === map && CL.sig === sig) return CL.index;
   CL.map = map; CL.sig = sig;
   famTexts = new Map(); devHits = new Map();
@@ -127,7 +132,7 @@ const inSource = (r, s) => !s || (s === '*fav' ? chainFavs().includes(r.key) : s
 /** Everything but the source, so the numbers on the left say what a click there would show. */
 function chainFilter() {
   const words = CL.q.toLowerCase().split(/\s+/).filter(Boolean);
-  return chainIndex().filter(r => words.every(w => r.hay.includes(w)) && (!CL.genre || r.genres.some(g => g.id === CL.genre)) && inOrigin(r, CL.origin)
+  return chainIndex().filter(r => words.every(w => r.hay.includes(w)) && inGenre(r.t, CL.genre) && inOrigin(r, CL.origin)
     && (!CL.device || r.devices.includes(CL.device)) && (!CL.full || r.ok === r.state.length) && (!CL.set || r.set));
 }
 function chainRows(list) {
@@ -170,7 +175,7 @@ function renderChainList() {
   const any = CL.q || CL.genre || CL.origin || CL.device || CL.full || CL.set;
   $('#clBar').innerHTML = `<select id="clDevice" title="Shows only chains built around this piece of hardware, e.g. an 1176 or a Pultec." class="${CL.device ? 'on' : ''}">${opt('', 'Any hardware', CL.device)}${dev.map(([d, c]) => opt(d, `${d} (${c})`, CL.device)).join('')}</select>
     <select id="clOrigin" title="Where a chain comes from: known engineers and songs, UA Console presets, or PlugShelf’s own templates." class="${CL.origin ? 'on' : ''}">${ORIGINS.map(([v, l]) => opt(v, l, CL.origin)).join('')}</select>
-    <select id="clGenre" title="Shows only chains made for this style. Chains without a genre are left out." class="${CL.genre ? 'on' : ''}">${opt('', 'Any genre', CL.genre)}${CHAIN_RUBRICS.filter(r => r.group === 'genre').map(r => opt(r.id, r.name, CL.genre)).join('')}</select>
+    <select id="clGenre" title="Shows only chains made for this style. All-round: chains that fit any style." class="${CL.genre ? 'on' : ''}">${opt('', 'All genres', CL.genre)}${CHAIN_RUBRICS.filter(r => r.group === 'genre').map(r => opt(r.id, r.name, CL.genre)).join('')}${opt('any', 'All-round', CL.genre)}</select>
     <button class="cchip${CL.full ? ' on' : ''}" data-clflag="full" aria-pressed="${CL.full}" title="Shows only chains you can load in full: you have a fitting plugin for every module, no stand-ins.">Complete</button>
     <button class="cchip${CL.set ? ' on' : ''}" data-clflag="set" aria-pressed="${CL.set}" title="Shows only chains that come with starting values such as threshold, ratio or attack, so you do not start from zero.">With settings</button>
     ${any ? '<button class="link" data-clreset title="Clears the search and all filters. The selection on the left stays.">Reset</button>' : ''}`;
@@ -323,6 +328,7 @@ async function openChainRow(r) {
   C.chain.missing = r.ch.slots.filter((s, i) => r.state[i] === 'none').map(s => s.label);
   C.chain.slots = C.chain.slots.filter(s => s.family || s.core);
   C.rubric = CHAIN_RUBRICS.some(x => x.id === r.t.rubric) ? r.t.rubric : 'all';
+  if (!inGenre(r.t, C.genre)) C.genre = '';
   persistChain();
   setChainView('chain');
 }

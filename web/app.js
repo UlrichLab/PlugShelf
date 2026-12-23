@@ -261,13 +261,14 @@ function sorted(list) {
 }
 
 /* ---------- rendering: library ---------- */
+const FAV_MARK = '<svg class="favmark" viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
 function cardHTML(f, i, extra = '') {
   const c = cat(f.category), fav = S.user.favs.includes(f.key);
   const fm = f.formats.filter(x => x !== 'AAX' || settings().showAAX);
   const pic = picsOn() && S.pics.thumbs[f.key];
   if (i >= 0 && settings().dblLoad && S.bigKey === f.key) extra += ' big';
   const bigCss = i >= 0 && settings().dblLoad && S.bigKey === f.key ? bigStyle() : '';
-  const favSvg = fav ? '<svg class="favmark" viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>' : '';
+  const favSvg = fav ? FAV_MARK : '';
   const acts = `<div class="acts">
       <button data-act="fav" title="${fav ? 'Remove from favourites' : 'Add to favourites'}">${fav ? '★' : '☆'}</button>
       <button data-act="info" title="Details">${svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>')}</button>
@@ -289,7 +290,7 @@ function cardHTML(f, i, extra = '') {
     <div class="ff"><span class="fc">${svg(c.i)}${esc(c.label)}</span><span class="fmts">${fm.map(x => `<b>${FMT_LABEL[x]}</b>`).join('')}</span></div>
     ${svg(c.i, 'wm')}
     <i class="led ${f.kind}" title="${KIND_NAME[f.kind]}"></i>
-    ${fav ? '<svg class="favmark" viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>' : ''}
+    ${favSvg}
     <div class="acts">
       <button data-act="fav" title="${fav ? 'Remove from favourites' : 'Add to favourites'}">${fav ? '★' : '☆'}</button>
       <button data-act="info" title="Details">${svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>')}</button>
@@ -317,6 +318,11 @@ function renderLib() {
     list = [...list].sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category) || a.name.localeCompare(b.name));
   }
   S.list = list;
+  // the enlarged tile keeps a fixed place in the grid; in another list that place would be somewhere far down
+  const shape = JSON.stringify([S.f.coll, S.f.cat, S.f.maker, S.f.kind, S.f.q, S.f.sort, [...S.f.formats], grouped]);
+  if (S.bigKey && S.gridShape !== shape) { S.bigKey = null; S.bigPos = null; }
+  S.gridShape = shape;
+  const main = $('#main'), at = main.scrollTop;
   if (S.sel >= list.length) S.sel = Math.max(0, list.length - 1);
 
   const F = S.f;
@@ -358,6 +364,7 @@ function renderLib() {
     else if (F.coll === 'recent') showEmpty('<h3>Nothing loaded yet</h3><p>Clicking a tile loads the plugin onto the selected track in Live.</p>');
     else showEmpty('<h3>No plugins match these filters</h3>');
   } else $('#empty').hidden = true;
+  if (main.scrollTop !== at) main.scrollTop = at;
   renderBanner();
 }
 
@@ -983,7 +990,10 @@ function builderBox() {
     ${rows ? `<details open><summary>Next block (${(b.next || []).length})</summary><ol class="kblist">${rows}</ol></details>` : '<p class="hint">Every connected library has a preset.</p>'}
   </div>`;
 }
-async function refreshBuilder() { try { S.builder = await api.get('/api/kontakt/plan'); } catch { S.builder = null; } }
+/** Both read many files: when Setup is opened again within a minute, the last answer is good enough. */
+const askedAt = {};
+const justAsked = (what, force) => { const now = Date.now(); if (!force && now - (askedAt[what] || 0) < 60000) return true; askedAt[what] = now; return false; };
+async function refreshBuilder(force) { if (justAsked('builder', force)) return; try { S.builder = await api.get('/api/kontakt/plan'); } catch { S.builder = null; askedAt.builder = 0; } }
 
 /* ---------- iPad remote ---------- */
 /** Makers with the number of out-of-date plugins; opened, only those plugins: Plugin | Installed | Latest | Update. */
@@ -1057,7 +1067,7 @@ function updateBox() {
   return `<div class="box">
     <h2>PlugShelf ${esc(u.current || '')} ${u.available ? `<span class="tag warn">${esc(u.latest)} available</span>` : u.current ? '<span class="tag ok">up to date</span>' : ''}</h2>
     <label class="check"><input type="checkbox" id="updateCheck" ${settings().updateCheck === false ? '' : 'checked'}> Look for a new version on GitHub when PlugShelf starts</label>
-    <div class="btns" style="margin-top:10px"><button class="btn sm" id="updateNow">Check now</button>${u.available ? '<button class="btn sm pri" data-update-install>Install &amp; restart</button>' : ''}</div>
+    <div class="btns" style="margin-top:10px"><button class="btn sm" id="updateNow">Check now</button><button class="btn sm" id="newsNow">What’s new</button>${u.available ? '<button class="btn sm pri" data-update-install>Install &amp; restart</button>' : ''}</div>
     <p class="hint" style="padding:12px 0 0">Your data: <span class="code">${esc(S.info?.data || '')}</span></p>
   </div>`;
 }
@@ -1171,21 +1181,40 @@ async function watchCapture() {
 }
 
 /* ---------- actions ---------- */
-let saveT, userDirty = false;
+let saveT, saving = null, userDirty = false, userRev = 0, saveFails = 0;
 function saveUser() {
   clearTimeout(saveT);
   userDirty = true;
-  saveT = setTimeout(() => api.post('/api/user', S.user).finally(() => { userDirty = false; }), 250);
+  userRev++;
+  saveT = setTimeout(flushUser, 250);
+}
+/** Writes what is waiting, one save after the other so an older state never overtakes a newer one. The app also calls this before it quits. */
+function flushUser() {
+  clearTimeout(saveT);
+  if (saving) return saving.then(() => (userDirty && !saveFails ? flushUser() : undefined));
+  if (!userDirty) return Promise.resolve();
+  userDirty = false;
+  saving = api.post('/api/user', S.user).then(r => {
+    if (!r?.ok) throw new Error(r?.msg || 'not saved');
+    saveFails = 0;
+  }).catch(() => {
+    userDirty = true;
+    if (++saveFails === 2) toast('Your last changes are not saved yet – PlugShelf keeps trying.', 'err');
+    clearTimeout(saveT);
+    saveT = setTimeout(flushUser, Math.min(15000, 500 * 2 ** saveFails));
+  }).finally(() => { saving = null; });
+  return saving;
 }
 
 // Favourites set on the iPad remote: pick them up while nothing of our own is waiting to be saved.
 setInterval(async () => {
-  if (userDirty || !S.user || document.hidden) return;
+  if (userDirty || saving || !S.user || document.hidden) return;
   try {
-    const u = await api.get('/api/user');
-    if (userDirty || JSON.stringify(u.favs) === JSON.stringify(S.user.favs)) return;
+    const rev = userRev, u = await api.get('/api/user');
+    if (rev !== userRev || !Array.isArray(u.favs) || JSON.stringify(u.favs) === JSON.stringify(S.user.favs)) return;
+    const changed = [...u.favs.filter(k => !S.user.favs.includes(k)), ...S.user.favs.filter(k => !u.favs.includes(k))];
     S.user.favs = u.favs;
-    if (S.view === 'lib') renderLib();
+    showFavs(changed);
   } catch { /* app busy */ }
 }, 4000);
 
@@ -1258,7 +1287,23 @@ async function loadRack(r) {
 function toggleFav(key) {
   const a = S.user.favs, i = a.indexOf(key);
   if (i >= 0) a.splice(i, 1); else a.push(key);
-  saveUser(); renderLib(); renderDrawer();
+  saveUser(); showFavs([key]);
+}
+
+/** Shows changed favourites in place: rebuilding every tile would reload all pictures and drop a click that is under way. */
+function showFavs(keys) {
+  if (S.f.coll === 'favs' && S.view === 'lib') renderLib();
+  else {
+    for (const key of keys) for (const el of $$(`.card[data-k="${CSS.escape(key)}"]`)) {
+      const on = S.user.favs.includes(key), b = $('[data-act="fav"]', el), mark = $('.favmark', el);
+      if (b) { b.textContent = on ? '★' : '☆'; b.title = on ? 'Remove from favourites' : 'Add to favourites'; }
+      if (on && !mark) $('.led', el)?.insertAdjacentHTML('afterend', FAV_MARK);
+      if (!on && mark) mark.remove();
+    }
+    if (S.lib) renderSide();
+  }
+  const b = $('#drawer [data-favfam]');
+  if (b && S.drawer?.type === 'info') b.textContent = S.user.favs.includes(S.drawer.key) ? '★ Favourite' : '☆ Favourite';
 }
 
 function toggleHidden(key) {
@@ -1314,7 +1359,7 @@ function bigPlace(card) {
   const row = tops.indexOf(card.offsetTop) + 1;
   const g = $('#grid').getBoundingClientRect(), w = (g.width + 14) / cols;
   const col = Math.round((card.getBoundingClientRect().left - g.left) / w) + 1;
-  return { col: Math.max(1, Math.min(col, cols - span + 1)), row: Math.max(1, row), span };
+  return { col: Math.max(1, Math.min(col, cols - span + 1)), row: Math.max(1, row), span, cols };
 }
 function bigStyle() {
   const b = S.bigPos; if (!b) return '';
@@ -1340,6 +1385,17 @@ function focusCard(card, f) {
     card.style.gridRow = `${S.bigPos.row} / span ${S.bigPos.span}`;
     card.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
+}
+/** Puts the enlarged tile in its place again when the number of columns has changed (window, side panels, tile size). */
+function replaceBig() {
+  const card = S.bigKey && $('#grid .card.big');
+  if (!card || !card.offsetParent) return;
+  // measure without the tile: its fixed place would keep a column alive that no longer fits
+  card.classList.remove('big'); card.style.gridColumn = card.style.gridRow = '';
+  if (gridCols() !== S.bigPos?.cols) S.bigPos = bigPlace(card);
+  card.classList.add('big');
+  card.style.gridColumn = `${S.bigPos.col} / span ${S.bigPos.span}`;
+  card.style.gridRow = `${S.bigPos.row} / span ${S.bigPos.span}`;
 }
 function openInfo(key) { S.drawer = { type: 'info', key }; renderDrawer(); }
 
@@ -1413,8 +1469,9 @@ function cardMenu(f, x, y) {
     { label: 'Add to rack', sub: [...u.racks.map(r => ({ label: r.name, hint: `${r.items.length}`, fn: () => addToRack(r.id, f.key) })), ...(u.racks.length ? ['-'] : []), { label: 'New rack…', fn: () => newRack(f.key) }] },
     '-',
     { label: 'Details', fn: () => openInfo(f.key) },
-    { label: 'Show in Finder', fn: () => reveal((pickItem(f) || f.items[0]).path) },
+    ...(f.items.length ? [{ label: 'Show in Finder', fn: () => reveal((pickItem(f) || f.items[0]).path) }] : []),      // Live's own devices have no file
     ...(hostable(f) ? [{ label: S.pics.thumbs[f.key] ? 'Retake picture' : 'Take picture', fn: () => capture([f.key]) }] : []),
+    ...(f.items.some(p => p.format === 'VST3') ? [isOut(f.key) ? { label: 'Use in chains again', fn: async () => { await useAgain([f.key]); toast(`${f.name} is used in chains again.`, 'ok'); } } : { label: 'Does not work here – leave out of chains', fn: () => notWorking(f) }] : []),
     ...(S.pics.thumbs[f.key] ? [{ label: 'Remove picture', fn: () => deleteThumbs([f.key]) }] : []),
     { label: u.hidden.includes(f.key) ? 'Show again' : 'Hide', fn: () => toggleHidden(f.key) },
   ]);
@@ -1447,6 +1504,7 @@ function confirmDlg(title, text, yes = 'Delete', option = null) {
     const done = v => { if (option) option.on = !!$('#dlgOpt', m)?.checked; m.hidden = true; m.innerHTML = ''; res(v); };
     $('[data-yes]', m).onclick = () => done(true);
     $('[data-no]', m).onclick = () => done(false);
+    m.onclick = e => { if (e.target === m) done(false); };      // also replaces the handler an earlier window left behind
     $('[data-yes]', m).focus();
   });
 }
@@ -1462,7 +1520,8 @@ function show(v) {
   if (v === 'setup') { renderSetup(); Promise.all([refreshScript(), refreshRone(), refreshRemote(), refreshBuilder(), api.get('/api/makers').then(m => { S.makers = m; }).catch(() => {}), api.get('/api/versions').then(v => { S.versions = v; }).catch(() => {})]).then(() => S.view === 'setup' && renderSetup()); }
 }
 
-async function refreshRone() {
+async function refreshRone(force) {
+  if (justAsked('rone', force)) return;
   try { S.rone = (await api.get('/api/thumbs/rone')).available || 0; } catch { S.rone = 0; }
 }
 
@@ -1667,7 +1726,11 @@ function bind() {
       if (settings().dblLoad && root.id === 'grid') {
         if (e.detail > 1) return;                          // part of a double-click
         clearTimeout(S.clickT);
-        S.clickT = setTimeout(() => focusCard(card, f), 220);
+        S.clickT = setTimeout(() => {
+          // the grid may have been drawn anew in the meantime
+          const now = card.isConnected ? card : $(`#grid .card[data-k="${CSS.escape(f.key)}"]`);
+          if (now) focusCard(now, f);
+        }, 220);
         return;
       }
       loadFam(f);
@@ -1684,8 +1747,12 @@ function bind() {
       const f = S.famBy.get(card.dataset.k);
       if (f) cardMenu(f, e.clientX, e.clientY);
     });
+    // a click on a tile's button with a slightly moving mouse is a click, not a drag
+    let onButton = false;
+    root.addEventListener('mousedown', e => { onButton = !!e.target.closest('.acts'); });
     root.addEventListener('dragstart', e => {
       const card = e.target.closest('.card'); if (!card) return;
+      if (onButton) return e.preventDefault();
       e.dataTransfer.setData('text/x-family', card.dataset.k);
       e.dataTransfer.setData('text/plain', S.famBy.get(card.dataset.k)?.name || '');
       e.dataTransfer.effectAllowed = 'copy';
@@ -1701,7 +1768,7 @@ function bind() {
     if (e.target.closest('[data-update-install]')) return installUpdate();
     if (e.target.closest('[data-update-skip]')) { settings().skipVersion = S.update?.latest; saveUser(); renderBanner(); }
     // the app opens other sites in the default browser
-    if (e.target.closest('[data-update-notes]') && S.update?.page) location.href = S.update.page;
+    if (e.target.closest('[data-update-notes]')) return newsBefore();
   });
 
   bindDrawer();
@@ -1715,6 +1782,8 @@ function bind() {
   window.addEventListener('blur', closeAll);
   window.addEventListener('resize', closeAll);
 
+  new ResizeObserver(() => replaceBig()).observe($('#main'));
+
   document.addEventListener('keydown', onKey);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollDaw(); });
 }
@@ -1724,6 +1793,7 @@ function setZoom(z) {
   settings().zoom = z;
   document.documentElement.style.setProperty('--card', z + 'px');
   $('#zoom').value = z;
+  replaceBig();
   saveUser();
 }
 
@@ -1851,6 +1921,7 @@ function bindPages() {
     if (mo) { e.preventDefault(); e.stopPropagation(); const r = await api.post('/api/makers/open', { vendor: mo.dataset.makerOpen, how: mo.dataset.how }).catch(() => null); return toast(r?.msg || 'Could not open it', r?.ok ? 'ok' : 'err'); }
     if (e.target.closest('#verScan')) return versionScan();
     if (e.target.closest('#updateNow')) { await checkUpdate(true); return renderSetup(); }
+    if (e.target.closest('#newsNow')) return newsShow();
     if (e.target.closest('[data-update-install]')) return installUpdate();
     const t = e.target.closest('button'); if (!t) return;
     if (t.id === 'install') {
@@ -1871,7 +1942,7 @@ function bindPages() {
       const r = await api.post('/api/thumbs/rone');
       toast(`Imported ${r.imported} pictures`, 'ok');
       await watchCapture();
-      await refreshRone();
+      await refreshRone(true);
       renderSetup();
     }
     if (t.id === 'kbBlock' || t.id === 'kbHarvest' || t.id === 'kbClear') {
@@ -1880,7 +1951,7 @@ function bindPages() {
       S.builderMsg = ep === 'harvest'
         ? (r.ok ? `${(r.written || []).length} presets written${r.empty?.length ? `; still empty (no instrument loaded): ${r.empty.join(', ')}` : ''}.` : r.msg)
         : (r.msg || (r.ok ? 'Done' : 'Live did not answer – is it open with the PlugShelf control surface?'));
-      await refreshBuilder();
+      await refreshBuilder(true);
       if (ep === 'harvest') loadKontakt(true);
       renderSetup();
     }
@@ -1950,6 +2021,7 @@ function onKey(e) {
   $('#v-lib').classList.toggle('noside', !!settings().sideHidden); $('#sideToggle').classList.toggle('on', !settings().sideHidden);
   $('#dblLoad').checked = !!settings().dblLoad;
   watchCapture();
+  newsAfterUpdate();
   await refreshScript();
   checkUpdate();
   renderBanner();

@@ -237,6 +237,7 @@ function pickForSlot(slot, exclude) {
 }
 function newChain(quiet = false) {
   const idx = roleIndex();
+  if (!CHAIN_RUBRICS.some(r => r.id === R.rubric)) R.rubric = 'all';      // a genre that has another name now
   let pool = CHAIN_TEMPLATES.filter(t => chainInRubric(t, R.rubric));
   if (pool.length > 1 && R.chain) pool = pool.filter(t => t.id !== R.chain.template);
   if (!pool.length) return toast('No chain in this category.', 'err');
@@ -300,7 +301,7 @@ function renderChains() {
     </div>`;
   }).join('');
   return `<div class="chips">${CHAIN_RUBRICS.filter(r => !r.group).map(chip).join('')}</div>
-    <div class="chips"><span class="rlabel">Genre</span>${CHAIN_RUBRICS.filter(r => r.group === 'genre').map(chip).join('')}</div>
+    <div class="chips"><span class="rlabel">Genre</span>${CHAIN_RUBRICS.filter(r => r.group === 'genre' && CHAIN_TEMPLATES.some(t => chainInRubric(t, r.id))).map(chip).join('')}</div>
     ${showUA ? `<div class="chips"><span class="rlabel">UA Console</span>${CHAIN_RUBRICS.filter(r => r.group === 'ua').map(chip).join('')}</div>` : ''}
     <div class="chainhead"><small>${[ch.rubric, ...(ch.also || []).filter(x => x !== 'famous')].map(r => esc(name(r))).join(' · ')} · ${ch.slots.length} modules</small>
       <h2>${esc(ch.name)}</h2><p>${esc(ch.desc || '')}</p>${ch.src ? `<p class="src">Source: ${esc(ch.src)}</p>` : ''}

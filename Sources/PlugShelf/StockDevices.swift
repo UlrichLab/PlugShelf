@@ -59,6 +59,7 @@ enum StockDevices {
         var curve: Curve? = nil               // nil: can be set, but does not go on a macro
         var lo = 0.0, hi = 1.0                // the macro's range, as stored
         var switchOn: String? = nil           // only offered when the chain sets it; this switch goes on with it
+        var ask = false                       // only offered when the chain names it
     }
 
     struct Spec {
@@ -73,6 +74,18 @@ enum StockDevices {
     }
     private static func dB(_ v: Double) -> Double { Foundation.pow(10, v / 20) }
     private static func band(_ i: Int, _ p: String) -> String { "Bands.\(i)/ParameterA/\(p)" }
+    private static func sideBand(_ i: Int, _ p: String) -> String { "Bands.\(i)/ParameterB/\(p)" }
+
+    /// EQ Eight in mid/side mode: its A curve is the middle, its B curve the sides.
+    static let midSide = Spec(short: "EQ", base: "Master", knobs: [
+        k("Side Low Cut", sideBand(0, "Freq"), .same, .log, 20, 300), k("Side Presence", sideBand(3, "Gain"), .same, .lin, -3, 3), k("Side Air", sideBand(4, "Gain"), .same, .lin, -3, 3),
+        k("Mid Low", band(1, "Gain"), .same, .lin, -3, 3), k("Mid Mud", band(2, "Gain"), .same, .lin, -3, 3), k("Mid Presence", band(3, "Gain"), .same, .lin, -3, 3), k("Mid Air", band(4, "Gain"), .same, .lin, -3, 3)],
+        neutral: [("Mode", 2), ("GlobalGain", 0), ("Scale", 1)] + [band, sideBand].enumerated().flatMap { side, b -> [(String, Double)] in
+            // low cut (on the sides), low shelf, two bells, high shelf; the rest off
+            [(b(0, "IsOn"), side == 1 ? 1 : 0), (b(0, "Mode"), 1), (b(0, "Freq"), 20), (b(1, "IsOn"), 1), (b(1, "Mode"), 2), (b(1, "Freq"), 80), (b(1, "Gain"), 0),
+             (b(2, "IsOn"), 1), (b(2, "Mode"), 3), (b(2, "Freq"), 300), (b(2, "Gain"), 0), (b(2, "Q"), 1), (b(3, "IsOn"), 1), (b(3, "Mode"), 3), (b(3, "Freq"), 3000), (b(3, "Gain"), 0), (b(3, "Q"), 0.7),
+             (b(4, "IsOn"), 1), (b(4, "Mode"), 5), (b(4, "Freq"), 10000), (b(4, "Gain"), 0), (b(5, "IsOn"), 0), (b(6, "IsOn"), 0), (b(7, "IsOn"), 0)]
+        })
 
     static let specs: [String: Spec] = [
         "Compressor": Spec(short: "Comp", base: "Basic Peak Compressor", knobs: [
@@ -89,7 +102,9 @@ enum StockDevices {
         "Multiband Dynamics": Spec(short: "MB", base: "A Standard Multiband Comp", knobs: [
             k("Depth", "GlobalAmount", .percent, .lin), k("LowThresh", "AboveThresholdLow", .same, .lin, -60, 0, on: "ActiveLow"),
             k("Output", "OutputGain", .same, .lin, -12, 12), k("Low", "GainLow", .same, .lin, -12, 12), k("High", "GainHigh", .same, .lin, -12, 12),
-            k("Time", "GlobalTime", .percent, nil), k("LowRatio", "AboveRatioLow", .negativeRatio, nil), k("LowSplit", "SplitLowMid", .same, nil)]),
+            k("Time", "GlobalTime", .percent, nil), k("LowRatio", "AboveRatioLow", .negativeRatio, nil), k("LowSplit", "SplitLowMid", .same, nil),
+            k("MidThresh", "AboveThresholdMid", .same, .lin, -60, 0, on: "ActiveMid"), k("HighThresh", "AboveThresholdHigh", .same, .lin, -60, 0, on: "ActiveHigh"),
+            k("MidRatio", "AboveRatioMid", .negativeRatio, nil), k("HighRatio", "AboveRatioHigh", .negativeRatio, nil), k("HighSplit", "SplitMidHigh", .same, nil)]),
         "Limiter": Spec(short: "Limit", base: "Fast", knobs: [
             k("Gain", "Gain", .same, .lin, 0, 24), k("Ceiling", "Ceiling", .same, .lin, -12, 0), k("Release", "Release", .ms, nil)],
             neutral: [("Gain", 0), ("Ceiling", -1), ("AutoRelease", 1)]),
@@ -108,7 +123,8 @@ enum StockDevices {
             k("PresFreq", "MidFrequency", .same, .log, 120, 7500), k("Output", "Gain", .gain, .log, 0.25, 4)],
             neutral: [("HighpassOn", 1), ("LowShelfGain", 1), ("MidGain", 1), ("MidFrequency", 1500), ("HighShelfGain", 1), ("Gain", 1)]),
         "Utility": Spec(short: "Util", base: "Narrow Stereo", knobs: [
-            k("Gain", "Gain", .gain, .log, 0.1258925, 7.943282), k("Width", "StereoWidth", .percent, .pow(2, 0, 4), 0, 2), k("BassMono", "BassMonoFrequency", .same, nil, on: "BassMono")],
+            k("Gain", "Gain", .gain, .log, 0.1258925, 7.943282), k("Width", "StereoWidth", .percent, .pow(2, 0, 4), 0, 2), k("BassMono", "BassMonoFrequency", .same, .log, 50, 500, on: "BassMono"),
+            Knob(label: "Mono Check", path: "Mono", curve: .lin, ask: true)],
             neutral: [("PhaseInvertL", 0), ("PhaseInvertR", 0), ("ChannelMode", 1), ("StereoWidth", 1), ("MidSideBalance", 1), ("Mono", 0), ("BassMono", 0), ("Balance", 0), ("Gain", 1), ("Mute", 0), ("DcFilter", 0)]),
         "Saturator": Spec(short: "Sat", base: "A Bit Warmer", knobs: [
             k("Drive", "PreDrive", .same, .lin, 0, 24), k("Mix", "DryWet", .percent, .lin), k("Output", "PostDrive", .same, .lin, -24, 0)]),
@@ -211,8 +227,10 @@ enum StockDevices {
         private(set) var asked = Set<String>()       // labels the chain sets
         private let doc: XMLDocument
 
-        init?(name: String, set: [String: (Double, String)], raw: [String: Double], base: String?, title: String, wet: Bool) {
-            guard let spec = StockDevices.specs[name], let t = StockDevices.template(name, base: base),
+        init?(name: String, set: [String: (Double, String)], raw: [String: Double], base: String?, title: String, wet: Bool, macros: [String] = [], range: [String: (Double, Double, String)] = [:]) {
+            let named = macros + set.keys
+            let spec = name == "EQ Eight" && named.contains(where: RackBuilder.isMidSide) ? StockDevices.midSide : StockDevices.specs[name]
+            guard let spec, let t = StockDevices.template(name, base: base),
                   let doc = try? XMLDocument(xmlString: t.xml, options: []), let root = doc.rootElement() else { return nil }
             self.name = name; self.short = spec.short; self.header = t.header; self.doc = doc
             root.setAttributesWith(["Id": "0"])
@@ -222,13 +240,15 @@ enum StockDevices {
             if wet, spec.knobs.contains(where: { $0.label == "Mix" }) { want["Mix"] = (100, "%") }
             // a limiter threshold of -3 dB is 3 dB of gain into Live's Limiter
             if name == "Limiter", want["Gain"] == nil, let th = want["Thresh"] { want["Gain"] = (-th.0, "dB") }
-            for knob in spec.knobs {
+            for var knob in spec.knobs {
+                if knob.ask, !named.contains(knob.label) { continue }
+                if let r = range[knob.label] { knob.lo = knob.scale.store(r.0, r.2); knob.hi = knob.scale.store(r.1, r.2) }
                 if let w = want[knob.label] {
                     asked.insert(knob.label)
                     put(knob.path, knob.scale.store(w.0, w.1))
                     if let s = knob.switchOn { put(s, 1) }
                 } else if knob.switchOn != nil { continue }
-                if knob.curve != nil, element(knob.path)?.elements(forName: "MidiControllerRange").first != nil { knobs.append(knob) }
+                if knob.curve != nil, let e = element(knob.path), !(e.elements(forName: "MidiControllerRange") + e.elements(forName: "MidiCCOnOffThresholds")).isEmpty { knobs.append(knob) }
             }
             for (p, v) in raw { put(p, v) }
             root.elements(forName: "UserName").first?.setAttributesWith(["Value": title])
@@ -246,7 +266,8 @@ enum StockDevices {
         static func text(_ d: Double) -> String { d == d.rounded() && abs(d) < 1e9 ? String(Int(d)) : String(format: "%.10g", d) }
 
         @discardableResult private func put(_ path: String, _ v: Double) -> Bool {
-            guard let a = manual(path) else { return false }
+            // a few settings (EQ Eight's mode) are plain values without automation
+            guard let a = manual(path) ?? element(path)?.attribute(forName: "Value") else { return false }
             let bool = a.stringValue == "true" || a.stringValue == "false"
             a.stringValue = bool ? (v != 0 ? "true" : "false") : Unit.text(v)
             return true
@@ -269,7 +290,8 @@ enum StockDevices {
                 let k = knobs[i]
                 var e: XMLElement? = root
                 for p in k.path.split(separator: "/") { e = e?.elements(forName: String(p)).first }
-                guard let e, let man = e.elements(forName: "Manual").first, let range = e.elements(forName: "MidiControllerRange").first else { continue }
+                guard let e, let man = e.elements(forName: "Manual").first else { continue }
+                let range = e.elements(forName: "MidiControllerRange").first        // a switch has none: it turns on in the upper half
                 e.elements(forName: "KeyMidi").forEach { $0.detach() }
                 let key = XMLElement(name: "KeyMidi")
                 for (n, v) in [("PersistentKeyString", ""), ("IsNote", "false"), ("Channel", "16"), ("NoteOrController", String(macro)),
@@ -277,8 +299,8 @@ enum StockDevices {
                     let c = XMLElement(name: n); c.setAttributesWith(["Value": v]); key.addChild(c)
                 }
                 e.insertChild(key, at: man.index)
-                range.elements(forName: "Min").first?.setAttributesWith(["Value": Unit.text(k.lo)])
-                range.elements(forName: "Max").first?.setAttributesWith(["Value": k.hi > 1e30 ? "340282326356119256160033759537265639424" : Unit.text(k.hi)])
+                range?.elements(forName: "Min").first?.setAttributesWith(["Value": Unit.text(k.lo)])
+                range?.elements(forName: "Max").first?.setAttributesWith(["Value": k.hi > 1e30 ? "340282326356119256160033759537265639424" : Unit.text(k.hi)])
             }
             return "<AbletonDevicePreset Id=\"\(index)\"><OverwriteProtectionNumber Value=\"3076\" /><Device>\(root.xmlString(options: .nodeCompactEmptyElement))</Device><PresetRef /></AbletonDevicePreset>"
         }

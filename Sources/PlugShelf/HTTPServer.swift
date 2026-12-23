@@ -92,11 +92,12 @@ final class HTTPServer {
     private func acceptLoop() {
         while !stopped {
             let c = accept(fd, nil, nil)
-            if c < 0 { if stopped { break }; continue }
+            if c < 0 { if stopped { break }; usleep(20_000); continue }     // e.g. too many open files: wait instead of spinning
             var noSig: Int32 = 1
             setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &noSig, socklen_t(MemoryLayout<Int32>.size))
             var tv = timeval(tv_sec: 10, tv_usec: 0)
             setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+            setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
             queue.async { [weak self] in self?.serve(c) }
         }
     }
@@ -145,7 +146,7 @@ final class HTTPServer {
         }
         var body = Data(buf[he.upperBound...])
         let length = Int(headers["content-length"] ?? "0") ?? 0
-        if length > 50_000_000 { return nil }
+        if length < 0 || length > 50_000_000 { return nil }
         while body.count < length {
             let n = recv(c, &chunk, chunk.count, 0)
             if n <= 0 { return nil }

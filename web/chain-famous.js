@@ -31,7 +31,7 @@
     sslbus: /ssl g bus|g ?bus comp|g-?master|townhouse/i,
     api2500: /api ?2500|2500 bus/i,
     shadow: /shadow hills/i,
-    pultec: /pultec|eqp-?1a|\beq-?p[abg]\b/i,
+    pultec: /pultec|eqp-?1a/i,
     gml: /\bgml\b|8200/i,
     maag: /maag eq/i,
     massive: /massive passive/i,
@@ -621,7 +621,7 @@
     'Dangerous BAX EQ → Knoll M/S matrix → Fairchild 670 in Lat/Vert mode (The Lodge).',
     unchecked('Sound On Sound / Tape Op'),
     [s('eq', 'Dangerous BAX EQ', D.bax, K.masterEq, { macros: ['Low', 'High'], tip: 'Broad shelves.' }),
-      s('width', 'Knoll M/S matrix', D.knoll, K.width, { macros: ['Width'], tip: 'Mid/side balance.' }),
+      s('width', 'Knoll M/S matrix', D.knoll, /stereomaker|ozone \d+ imager/i, { macros: ['Width'], tip: 'Mid/side balance.' }),
       fairchild('Fairchild 670 – Lat/Vert', 'Mid and side compressed separately (Lat/Vert – a switch on the plugin).'), finalLimiter()]);
   famous(96, 'master', ['hiphop'], 'Herb Powers Jr. – Mastering (90s Hip-Hop)',
     'Sontec MEP-250EX → Manley Variable-Mu → Apogee AD-16X (converter). No exact settings documented; a punchy bass focus.',
@@ -703,7 +703,7 @@
       s('comp', 'Bus compressor', null, K.bus, { set: { Ratio: [2, ''] }, macros: ['Thresh'], tip: '1–2 dB of glue.' }),
       s('eq', 'Analogue EQ', null, K.vintageEq, { macros: ['Low', 'High'], tip: 'Character.' }),
       s('sat', 'Saturation', null, K.tubeSat, { macros: ['Drive'], tip: 'Subtle.' }),
-      s('width', 'M/S width', null, K.width, { macros: ['Width'], tip: 'Lows mono.' }),
+      s('width', 'M/S width', null, /shredspread|stereomaker/i, { macros: ['Width'], tip: 'Lows mono.' }),
       s('limiter', 'Limiter', null, K.limiter, { set: { Ceiling: [-1, 'dB'] }, macros: ['Thresh'], tip: '−1 dBTP.' })]);
   add('lazi-vinyl', 'master', ['electronic'], 'Vinyl Master (Lazi Akademie)',
     'High-pass → EQ → compressor → de-esser for sibilance → gentle limiting; keep the bass in the middle. RIAA is done by the cutting system, not in the chain.',

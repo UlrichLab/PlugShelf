@@ -14,6 +14,8 @@ final class RackBuilder {
         var base: String? = nil        // one of Live's presets to start from, e.g. "OTT"
         var raw: [String: Double] = [:]   // further settings, by their element in the preset
         var title = ""                 // the device's name in the rack
+        var range: [String: (Double, Double, String)] = [:]   // knobs whose macro only covers a stretch, e.g. Width 70…130 %
+        var exact = false              // only the knobs named in `macros` and `set`, no others
     }
     struct Progress { var running = false; var done = 0; var total = 0; var current = "" }
 
@@ -35,7 +37,7 @@ final class RackBuilder {
     private static let mix = ["^mix$", "^mix ?%", "^dry ?/ ?wet$", "^dry ?wet$", "^wet$", "^blend$", "^mix level$", "^parallel"]
     private static let low = ["^bass ?gain", "^boost 1 ch", "^low ?boost", "^lf ?boost", "^lo ?boost", "^low ?gain", "^lf ?gain", "^low ?shelf", "^bass$", "^lf$"]
     private static let high = ["^treble ?gain", "^boost 7 ch", "^high ?boost", "^hf ?boost", "^hi ?boost", "^high ?gain", "^hf ?gain", "^high ?shelf", "^air", "^treble$", "^hf$"]
-    private static let hpf = ["^hpf", "high ?pass", "^low ?cut", "^lo ?cut", "^hp ?freq", "^lcf"]
+    private static let hpf = ["^hpf", "high[- ]?pass", "^low ?cut", "^lo ?cut", "^hp ?freq", "^lcf"]
     private static let presence = ["^presence", "^hi ?mid ?gain", "^mid ?gain", "^hmf ?gain", "^hm ?gain", "^mid ?boost", "^mf ?gain"]
     private static let tone = ["^tone$", "^colou?r$", "^damp", "^high ?cut", "^hi ?cut", "^lpf"]
     private static let feedback = ["feedback", "^regen", "^repeats?$"]
@@ -54,7 +56,7 @@ final class RackBuilder {
         "dyneq": [("Depth", ["^depth", "^amount", "^mix$", "^delta"]), ("Mix", mix)],
         "sat": [("Drive", ["^drive", "^satur", "^input", "^amount", "^gain$", "warmth", "^heat", "^tube"]), ("Mix", mix), ("Tone", tone)],
         "dist": [("Drive", ["^drive", "^distort", "^input", "^amount", "^gain$", "^fuzz"]), ("Mix", mix), ("Tone", tone)],
-        "amp": [("Gain", ["^gain", "^drive", "^input"]), ("Tone", ["^tone", "^treble", "^presence"])],
+        "amp": [("Gain", ["^gain", "^dirty gain", "^drive", "^input"]), ("Tone", ["^tone", "^treble", "^dirty treble", "^presence"])],
         "tape": [("Drive", ["^input", "^drive", "^satur", "^record"]), ("Wow", ["^wow", "flutter"]), ("Noise", noise), ("Mix", mix)],
         "crush": [("Crush", ["^bits?$", "bit ?depth", "^crush", "downsample", "^rate", "^amount"]), ("Mix", mix), ("Noise", noise)],
         "exciter": [("Amount", ["^amount", "^drive", "^harmonic", "^mix$", "^intensity"]), ("Mix", mix)],
@@ -125,68 +127,6 @@ final class RackBuilder {
         }
     }
 
-    /// A knob on a band PlugShelf opens itself, and the settings that go with it (parameter → plain value).
-    struct BandKnob { var label: String; var param: [String: Any]; var target: Double; var fixed: [(id: UInt32, value: Double)] }
-
-    /// Band equalizers start empty: no band is on, so there is nothing to turn. For every tone knob a chain asks for,
-    /// a free band gets the right shape and frequency, and the macro its gain (or, for the filters, its frequency).
-    /// Works on plugins whose bands are named "Band 1 Used / Shape / Frequency / Gain" (FabFilter Pro-Q) and
-    /// "Band 1 State / Range" (Pro-MB, one band over the whole range unless `BandLow` / `BandHigh` say otherwise).
-    static func openBands(_ all: [[String: Any]], role: String, macros: [String], set: [String: (Double, String)]) -> [BandKnob] {
-        let named = Dictionary(all.map { ($0["title"] as? String ?? "", $0) }, uniquingKeysWith: { a, _ in a })
-        func num(_ p: [String: Any], _ k: String) -> Double { (p[k] as? NSNumber)?.doubleValue ?? 0 }
-        // frequencies are kept as octaves (log2 of the value in Hz)
-        func octaves(_ hz: Double, _ p: [String: Any]) -> Double { min(max(log2(hz), num(p, "pmin")), num(p, "pmax")) }
-        func isOctaves(_ p: [String: Any]) -> Bool { num(p, "pmin") > 3 && num(p, "pmax") < 16 }
-        func hz(_ key: String, _ standard: Double) -> Double { set[key].map { $0.1.lowercased() == "khz" ? $0.0 * 1000 : $0.0 } ?? standard }
-        /// The same knob, limited to a useful stretch, standing at `value`.
-        func knob(_ p: [String: Any], from lo: Double, to hi: Double, at value: Double) -> (param: [String: Any], target: Double) {
-            var q = p
-            let v = min(max(value, lo), hi)
-            q["pmin"] = lo; q["pmax"] = hi; q["samples"] = nil; q["cur"] = (v - lo) / (hi - lo)
-            return (q, (v - lo) / (hi - lo))
-        }
-
-        if named["Band 1 Shape"] != nil, named["Band 1 Used"] != nil {
-            guard role == "eq" || role == "preamp" || role == "dyneq" else { return [] }
-            let gains: [String: (shape: Double, key: String, hz: Double)] = ["Low": (1, "LowFreq", 100), "Presence": (0, "PresFreq", 3000), "High": (3, "HighFreq", 10000)]
-            let filters: [String: (shape: Double, hz: Double, lo: Double, hi: Double)] = ["HPF": (2, 30, 20, 1000), "Tone": (4, 18000, 1000, 20000)]
-            var asked: [String] = []
-            for l in macros + set.keys.sorted() where !asked.contains(l) && (role == "dyneq" ? l == "Depth" : gains[l] != nil || filters[l] != nil) { asked.append(l) }
-            if asked.isEmpty { asked = role == "eq" ? ["Low", "High"] : role == "dyneq" ? ["Depth"] : [] }
-            var free = (1...24).filter { n in (named["Band \(n) Used"]?["text"] as? String)?.lowercased() == "unused" }
-            var out: [BandKnob] = []
-            for label in asked {
-                guard let n = free.first, let used = named["Band \(n) Used"], let shape = named["Band \(n) Shape"], let freq = named["Band \(n) Frequency"], isOctaves(freq),
-                      let gain = named[label == "Depth" ? "Band \(n) Dynamic Range" : "Band \(n) Gain"] else { break }
-                free.removeFirst()
-                if let f = filters[label] {
-                    let k = knob(freq, from: octaves(f.lo, freq), to: octaves(f.hi, freq), at: octaves(hz(label, f.hz), freq))
-                    out.append(BandKnob(label: label, param: k.param, target: k.target, fixed: [(pid(used), 1), (pid(shape), f.shape)]))
-                } else if label == "Depth" {
-                    let k = knob(gain, from: -12, to: 0, at: -2)
-                    out.append(BandKnob(label: label, param: k.param, target: k.target, fixed: [(pid(used), 1), (pid(shape), 0), (pid(freq), octaves(hz("PresFreq", 3000), freq))]))
-                } else if let g = gains[label] {
-                    let k = knob(gain, from: -12, to: 12, at: set[label]?.0 ?? 0)
-                    out.append(BandKnob(label: label, param: k.param, target: k.target, fixed: [(pid(used), 1), (pid(shape), g.shape), (pid(freq), octaves(hz(g.key, g.hz), freq))]))
-                }
-            }
-            return out
-        }
-        if role == "multiband", let state = named["Band 1 State"], (state["text"] as? String)?.lowercased() == "unused", let range = named["Band 1 Range"],
-           let low = named["Band 1 Low Crossover"], let high = named["Band 1 High Crossover"], isOctaves(low), isOctaves(high) {
-            var fixed = [(id: pid(state), value: 1.0)]       // 0 Disabled, 1 Enabled, 2 Unused
-            if set["BandLow"] != nil { fixed.append((pid(low), octaves(hz("BandLow", 30), low))) }
-            if set["BandHigh"] != nil { fixed.append((pid(high), octaves(hz("BandHigh", 20000), high))) }
-            // other makers' "depth" goes far lower than a gentle range here
-            let k = knob(range, from: -12, to: 0, at: set["Depth"].flatMap { $0.1 == "dB" ? max(-6, $0.0) : nil } ?? -3)
-            var out = [BandKnob(label: "Depth", param: k.param, target: k.target, fixed: fixed)]
-            if let th = named["Band 1 Threshold"], let at = solve(th, value: set["Thresh"]?.0 ?? -24, unit: "dB") { out.append(BandKnob(label: "Thresh", param: th, target: at, fixed: [])) }
-            return out
-        }
-        return []
-    }
-
     /// Reverbs and echoes without a mix knob have a level for the effect and often one for the dry signal.
     static let wetLevels = [#"^wet( gain| level)?$"#, #"^level stereo$"#, #"^volume a$"#]
     static func isWetLevel(_ p: [String: Any]) -> Bool {
@@ -214,10 +154,15 @@ final class RackBuilder {
 
     /// The switches of sections that are off although one of their knobs has a macro, each with that macro.
     static func sleeping(_ params: [[String: Any]], mapped: [RackWriter.Mapping]) -> [(param: [String: Any], macro: Int)] {
+        // bx_digital V3 mix: the high-pass is off until it has a slope
+        let slopes = params.filter { $0["title"] as? String == "High-pass Slope" && $0["text"] as? String == "Off" }.compactMap { s -> (param: [String: Any], macro: Int)? in
+            guard let f = params.first(where: { $0["title"] as? String == "High-pass Frequency" }), let m = mapped.first(where: { $0.paramId == pid(f) }) else { return nil }
+            return (s, m.macro)
+        }
         func title(_ p: [String: Any]) -> String { p["title"] as? String ?? "" }
         func fits(_ t: String, _ pat: String) -> Bool { t.range(of: pat, options: [.regularExpression, .caseInsensitive]) != nil }
         let titles = Dictionary(params.map { (pid($0), title($0)) }, uniquingKeysWith: { a, _ in a })
-        return sections.flatMap { s -> [(param: [String: Any], macro: Int)] in
+        return slopes + sections.flatMap { s -> [(param: [String: Any], macro: Int)] in
             guard let knob = mapped.first(where: { fits(titles[$0.paramId] ?? "", s.knobs) }) else { return [] }
             return params.filter { p in
                 fits(title(p), s.sw) && (p["steps"] as? NSNumber)?.intValue == 1 && ((p["cur"] as? NSNumber)?.doubleValue ?? 1) == 0
@@ -244,7 +189,7 @@ final class RackBuilder {
         "High": [#"boost ?high"#, #"highshelf gain"#, #"hi eq gain"#, #"\bhf ?gain"#, #"hf boost"#, #"^treble$"#, #"^high$"#, #"^eq (band )?(high|hf)( 1)? gain"#, #"^hi$"#, #"^hgain$"#, #"^hi peak$"#, #"high boost amount"#, #"^gain 8 ?khz"#],
         "Presence": [#"presence gain"#, #"\bmf ?gain"#, #"^mid$"#, #"^middle$"#, #"^presence$"#, #"^eq (band )?(high mid|hmf)( 1)? gain"#, #"^hi presence$"#, #"high-mid boost amount"#, #"^2\.5 ?khz$"#, #"^gain 4 ?khz"#],
         "HPF": [#"highpass"#, #"hp ?filt"#, #"hp ?freq"#, #"low ?cut ?freq"#, #"^low ?cut$"#, #"^lowcut$"#, #"hi pass"#],
-        "Drive": [#"input gain"#, #"mic gain"#, #"line gain"#, #"^input level"#, #"input drive"#, #"character drive"#, #"band 1 drive"#, #"^input$"#, #"^saturation$"#, #"^tape drive$"#, #"^in gain$"#, #"^heat$"#],
+        "Drive": [#"input gain"#, #"mic gain"#, #"line gain"#, #"^input level"#, #"input drive"#, #"character drive"#, #"band 1 drive"#, #"^input$"#, #"^saturation$"#, #"^tape drive$"#, #"^in gain$"#, #"^heat$"#, #"^beauty$"#],
         "Amount": [#"main amount$"#, #"main band 1 amount$"#, #"global amount$"#, #"^effect$"#],
         "Gain": [#"^ch\d? ?vol$"#, #"^volume 1"#, #"^input$"#, #"^drive$"#],
         "Width": [#"width percent"#, #"global amount"#, #"stereo width"#, #"^width$"#],
@@ -334,8 +279,9 @@ final class RackBuilder {
         var roles: [String] = []
         var slotKnobs: [String: [String]] = [:]    // per slot: the knobs its plugin has, on a macro or not
         var shorts: [String] = []                  // per device: what its macro names start with
-        var opened: [(d: Int, knob: UInt32, fixed: [(id: UInt32, value: Double)])] = []     // see openBands
+        var opened: [(d: Int, knob: UInt32, fixed: [(id: UInt32, value: Double)], also: [(id: UInt32, min: Double, max: Double)])] = []     // see openBands
         var allParams: [[[String: Any]]] = []      // per device: every parameter, for filling up the macros
+        var exactOf: [Bool] = []                   // per device: only the knobs the chain names
         var slotOf: [Int] = []                     // per device: its slot in `slots`
         var unusable: [String] = []                // families whose plugin cannot be opened (crashes, licence)
 
@@ -349,7 +295,7 @@ final class RackBuilder {
                 let key = String(slot.family.dropFirst(5))
                 guard let name = StockDevices.specs.keys.first(where: { $0.lowercased() == key }) else { skipped.append("\(key.capitalized) (cannot go into a rack)"); continue }
                 let wet = returns && (slot.role == "reverb" || slot.role == "delay")
-                guard let unit = StockDevices.Unit(name: name, set: slot.set, raw: slot.raw, base: slot.base, title: slot.title, wet: wet) else {
+                guard let unit = StockDevices.Unit(name: name, set: slot.set, raw: slot.raw, base: slot.base, title: slot.title, wet: wet, macros: slot.macros, range: slot.range) else {
                     skipped.append("\(name) (not in this Live)"); continue
                 }
                 // its knobs in the form the macro code below uses for plugin parameters; positions are 0...1
@@ -357,18 +303,19 @@ final class RackBuilder {
                     ["id": NSNumber(value: i), "title": k.label, "flags": 1, "steps": 0, "pmin": 0.0, "pmax": 1.0, "cur": unit.position(i)]
                 }
                 let knobs = prms.map { (label: $0["title"] as? String ?? "", param: $0, target: Double?.none) }
-                slotKnobs[String(slotIndex)] = StockDevices.specs[name]!.knobs.map(\.label)
+                slotKnobs[String(slotIndex)] = Array(Set(StockDevices.specs[name]!.knobs.map(\.label) + unit.knobs.map(\.label))).sorted()
                 // what the chain asks for first, else the main knob; then what it sets, then the rest
                 var first = slot.macros.compactMap { m in knobs.first { $0.label == m } }
                 if first.isEmpty, let head = knobs.first { first = [head] }
-                if let main = RackBuilder.dynamicsKnob[slot.role], let k = knobs.first(where: { $0.label == main }) { first.removeAll { $0.label == main }; first.insert(k, at: 0) }
-                let rest = knobs.filter { k in !first.contains { $0.label == k.label } }
+                if !slot.exact, let main = RackBuilder.dynamicsKnob[slot.role], let k = knobs.first(where: { $0.label == main }) { first.removeAll { $0.label == main }; first.insert(k, at: 0) }
+                let rest = knobs.filter { k in !first.contains { $0.label == k.label } && (!slot.exact || slot.macros.contains(k.label) || slot.set[k.label] != nil) }
                 found.append(first)
                 later.append(rest.filter { unit.asked.contains($0.label) } + rest.filter { !unit.asked.contains($0.label) })
                 roles.append(slot.role)
                 shorts.append(unit.short)
                 allParams.append(prms)
                 slotOf.append(slotIndex)
+                exactOf.append(slot.exact)
                 devices.append(RackWriter.Device(cid: [], processorState: "", controllerState: "", params: [], stock: unit))
                 continue
             }
@@ -406,19 +353,25 @@ final class RackBuilder {
             // On a return the first effect is all wet; one behind it keeps the share the chain gives it.
             if returns, slot.role == "reverb" || slot.role == "delay", slot.set["Mix"] == nil || !roles.contains(where: { $0 == "reverb" || $0 == "delay" }) { want["Mix"] = (100, "%") }
             // The role's knobs, plus any knob the template asks for that the role does not list.
-            var specs = RackBuilder.macroSpecs[slot.role] ?? []
+            let bands = presetApplied ? [] : RackBuilder.openBands(all, role: slot.role, macros: slot.macros, set: slot.set)
+            // A stand-in that lacks most of the named knobs gets the usual ones of its kind instead.
+            let exact = slot.exact && 2 * slot.macros.filter { m in bands.contains { $0.label == m } || (RackBuilder.allSpecs[m].flatMap { RackBuilder.match(params, $0, []) }) != nil }.count >= slot.macros.count
+            var specs = (RackBuilder.macroSpecs[slot.role] ?? []).filter { !exact || slot.macros.contains($0.0) || slot.set[$0.0] != nil }
             for label in slot.macros + Array(slot.set.keys) where !specs.contains(where: { $0.0 == label }) {
                 if let pats = RackBuilder.allSpecs[label] { specs.append((label, pats)) }
             }
             if !presetApplied {
-                for b in RackBuilder.openBands(all, role: slot.role, macros: slot.macros, set: slot.set) {
+                for b in bands {
                     used.insert(RackBuilder.pid(b.param))
                     knobs.append((b.label, b.param, b.target))
-                    if !b.fixed.isEmpty { opened.append((devices.count, RackBuilder.pid(b.param), b.fixed)) }
+                    for a in b.also { used.insert(a.id) }
+                    if !b.fixed.isEmpty || !b.also.isEmpty { opened.append((devices.count, RackBuilder.pid(b.param), b.fixed, b.also)) }
                 }
             }
             let hasLevels = slot.role == "reverb" || slot.role == "delay"
-            for (label, patterns) in specs where !knobs.contains(where: { $0.0 == label }) {
+            // Where the bands are opened here, a band knob without one would only turn a filter that is off, or one channel.
+            let banded = !knobs.isEmpty && slot.role != "multiband"
+            for (label, patterns) in specs where !knobs.contains(where: { $0.0 == label }) && !(banded && RackBuilder.eqBands[label] != nil) {
                 guard let prm = RackBuilder.match(params, patterns + (RackBuilder.more[label] ?? []) + (hasLevels && label == "Mix" ? RackBuilder.wetLevels : []), used,
                                                   stepped: RackBuilder.steppedOK.contains(label)) else { continue }
                 used.insert(RackBuilder.pid(prm))
@@ -432,11 +385,18 @@ final class RackBuilder {
                 if hasLevels, label == "Mix", RackBuilder.isWetLevel(prm) {
                     // "8 %" is not the 8 of a knob from 0 to 10
                     if let v = w, v.1 == "%", !(prm["text"] as? String ?? "").contains("%") { t = RackBuilder.solveWet(prm, percent: v.0) }
-                    if let dry = RackBuilder.dryLevel(params, returns: (w?.0 ?? 0) >= 100) { opened.append((devices.count, RackBuilder.pid(prm), [dry])) }
+                    if let dry = RackBuilder.dryLevel(params, returns: (w?.0 ?? 0) >= 100) { opened.append((devices.count, RackBuilder.pid(prm), [dry], [])) }
                 }
                 // a Fairchild has one switch for attack and release together: call it what it is
                 let timeConst = label == "Release" && (prm["title"] as? String ?? "").range(of: #"time ?c(o)?nst"#, options: [.regularExpression, .caseInsensitive]) != nil
                 knobs.append((timeConst ? "Time Const" : label, prm, t))
+                let more = RackBuilder.followers(of: prm, in: params)
+                if !more.isEmpty { opened.append((devices.count, RackBuilder.pid(prm), [], more.map { (RackBuilder.pid($0), ($0["pmin"] as? Double) ?? 0, ($0["pmax"] as? Double) ?? 1) })) }
+            }
+            for i in knobs.indices {
+                guard let r = slot.range[knobs[i].0] else { continue }
+                let k = RackBuilder.limit(knobs[i].1, target: knobs[i].2, range: r)
+                knobs[i].1 = k.param; knobs[i].2 = k.target
             }
             // Knobs the template leaves to taste come first (in its order), else the main knob;
             // then the knobs that carry a starting value, then the rest.
@@ -444,7 +404,7 @@ final class RackBuilder {
             var first = slot.macros.compactMap { m in knobs.first { $0.0 == m || (m == "Release" && $0.0 == "Time Const") } }
             if first.isEmpty, let head = knobs.first { first = [head] }
             // Compressors, limiters and clippers always get their working knob on a macro, ahead of everything else.
-            if let main = RackBuilder.dynamicsKnob[slot.role], let k = knobs.first(where: { $0.0 == main }) {
+            if !exact, let main = RackBuilder.dynamicsKnob[slot.role], let k = knobs.first(where: { $0.0 == main }) {
                 first.removeAll { $0.0 == main }
                 first.insert(k, at: 0)
             }
@@ -455,6 +415,7 @@ final class RackBuilder {
             shorts.append(RackBuilder.roleShort[slot.role] ?? slot.role.capitalized)
             allParams.append(params)
             slotOf.append(slotIndex)
+            exactOf.append(exact)
             devices.append(RackWriter.Device(
                 cid: RackBuilder.bytes(info["cid"] as? String ?? ""),
                 processorState: info["proc"] as? String ?? "",
@@ -492,12 +453,15 @@ final class RackBuilder {
         }
         // Then every module's second knob (so each plugin has two before any gets a third), then the rest.
         var second: [[(label: String, param: [String: Any], target: Double?)]] = later.map { _ in [] }
+        var wishes = second
         for d in later.indices {
+            // what a chain wants beyond two knobs of one plugin comes after the second knob of the others
+            wishes[d] = Array(found[d].dropFirst(max(0, 2 - dyn[d].count))); found[d].removeLast(wishes[d].count)
             let have = dyn[d].count + found[d].count
             if have < 2, !later[d].isEmpty { second[d] = Array(later[d].prefix(2 - have)); later[d].removeFirst(second[d].count) }
         }
         var laterQueue: [(d: Int, knob: (label: String, param: [String: Any], target: Double?))] = []
-        for (k, phase) in [dyn, found, second, later].enumerated() {
+        for (k, phase) in [dyn, found, second, wishes, later].enumerated() {
             var round = 0
             while true {
                 var any = false
@@ -512,7 +476,7 @@ final class RackBuilder {
             var have = [Int](repeating: 0, count: devices.count)
             for q in queue { have[q.d] += 1 }
             for d in devices.indices {
-                let need = devices[d].instrument ? 6 : 2     // a synth gets at least 6
+                let need = exactOf[d] ? 0 : devices[d].instrument ? 6 : 2     // a synth gets at least 6
                 if have[d] < need { reserve += min(need - have[d], RackBuilder.extraKnobs(allParams[d]).count) }
             }
         }
@@ -554,7 +518,7 @@ final class RackBuilder {
             return true
         }
         // a synth gets more (it is what you play): at least 6, an effect at least 2
-        for d in devices.indices { while devices[d].params.count < (devices[d].instrument ? 6 : 2), addExtra(d) {} }
+        for d in devices.indices where !exactOf[d] { while devices[d].params.count < (devices[d].instrument ? 6 : 2), addExtra(d) {} }
         while macros.count < RackBuilder.minMacros {
             var any = false
             for d in devices.indices where macros.count < RackBuilder.minMacros { if addExtra(d) { any = true } }
@@ -591,7 +555,9 @@ final class RackBuilder {
         // The bands opened for a macro: switched on, with their shape and frequency (the same value at both ends).
         for o in opened {
             guard let macro = devices[o.d].params.first(where: { $0.paramId == o.knob })?.macro else { continue }
-            for f in o.fixed { devices[o.d].params.append(RackWriter.Mapping(paramId: f.id, macro: macro, min: f.value, max: f.value)) }
+            for a in o.also { devices[o.d].params.append(RackWriter.Mapping(paramId: a.id, macro: macro, min: a.min, max: a.max)) }
+            // bands may share a setting (the mid/side switch): it goes in once
+            for f in o.fixed where !devices[o.d].params.contains(where: { $0.paramId == f.id }) { devices[o.d].params.append(RackWriter.Mapping(paramId: f.id, macro: macro, min: f.value, max: f.value)) }
         }
         // Some units start with their EQ or filters switched out: a macro on High would do nothing.
         for d in devices.indices where devices[d].stock == nil {
@@ -668,7 +634,7 @@ final class RackBuilder {
     /// Further knobs worth a macro when a rack has fewer than 8: the musically useful ones first, then any
     /// other automatable, continuous knob – never bypass, mode or meter switches, MIDI learn and the like.
     static func extraKnobs(_ params: [[String: Any]]) -> [[String: Any]] {
-        let skip = try! NSRegularExpression(pattern: #"bypass|^on$|on/off|power|enable|active|midi|learn|program|preset|meter|oversampl|^parameter ?#|^param ?\d|mode$|^mode|select|link|solo|mute|polarity|invert|channel|zoom|page|^ui|display|undo|redo|^sync|panic|reset|random|lock|^hq|quality|latency|^tuning|voices|^poly|^unison voices|velocity|aftertouch|pitch ?bend|mod ?wheel|^bank"#, options: .caseInsensitive)
+        let skip = try! NSRegularExpression(pattern: #"\bcc ?#?\d|after ?touch|pitch ?bend|bypass|^on$|on/off|power|enable|active|midi|learn|program|preset|meter|oversampl|^parameter ?#|^param ?\d|mode$|^mode|select|link|solo|mute|polarity|invert|channel|zoom|page|^ui|display|undo|redo|^sync|panic|reset|random|lock|^hq|quality|latency|^tuning|voices|^poly|^unison voices|velocity|aftertouch|pitch ?bend|mod ?wheel|^bank"#, options: .caseInsensitive)
         let good = [#"^gain ?scale"#, #"^mix"#, #"dry ?/ ?wet|^wet"#, #"^amount"#, #"^drive|^satur"#, #"cutoff"#, #"^reso"#, #"^input"#, #"thresh"#, #"^attack"#, #"^release"#,
                     #"^decay"#, #"^time|delay time"#, #"^feedback"#, #"^size"#, #"pre.?delay"#, #"^width"#, #"^depth"#, #"^rate|^speed"#, #"^tone|^colou?r|^character"#,
                     #"^low|^bass"#, #"^high|^treble|^air"#, #"^mid"#, #"^freq"#, #"^macro|^timbre|^brightness"#, #"^output|^gain$|^level$|^volume"#]
@@ -695,7 +661,7 @@ final class RackBuilder {
             out = params.filter { p in
                 let f = (p["flags"] as? Int) ?? 1, t = title(p), steps = (p["steps"] as? Int) ?? 0
                 return f & 1 != 0 && f & (2 | 16 | 32768 | 65536) == 0 && steps >= 2 && !t.isEmpty
-                    && t.range(of: #"bypass|power|meter|midi|program|preset|oversampl|dither"#, options: [.regularExpression, .caseInsensitive]) == nil
+                    && t.range(of: #"\bcc ?#?\d|after ?touch|pitch ?bend|bypass|power|meter|midi|program|preset|oversampl|dither"#, options: [.regularExpression, .caseInsensitive]) == nil
             }
         }
         return out
@@ -862,7 +828,20 @@ final class RackBuilder {
     /// Parameters and default state of a VST3 plugin, from cache or a helper process (two tries:
     /// the very first launch of a freshly installed app can be slowed down by macOS' checks).
     func readParams(_ p: Plugin, preset: String? = nil) -> [String: Any]? {
-        readParamsOnce(p, preset: preset) ?? readParamsOnce(p, preset: preset)
+        let start = Date()
+        if let o = readParamsOnce(p, preset: preset) { return o }
+        // once more after a crash; a plugin that hung (a licence window nobody can answer) would only hang again
+        return Date().timeIntervalSince(start) > 20 ? nil : readParamsOnce(p, preset: preset)
+    }
+
+    /// How long a plugin that could not be opened is left alone. Not for ever: a licence can come back without the file changing.
+    static let failedFor: TimeInterval = 3 * 86400
+    static func failedRecently(_ mark: URL, now: Date = Date()) -> Bool {
+        guard let t = try? FileManager.default.attributesOfItem(atPath: mark.path)[.modificationDate] as? Date else { return false }
+        return now.timeIntervalSince(t) < failedFor
+    }
+    static func forgetFailure(_ p: Plugin) {
+        try? FileManager.default.removeItem(at: cacheDir.appendingPathComponent(Classify.stableId(p.path, p.liveName, String(Int(p.mtime))) + ".failed"))
     }
 
     private func readParamsOnce(_ p: Plugin, preset: String? = nil) -> [String: Any]? {
@@ -880,9 +859,9 @@ final class RackBuilder {
             if !old { return o }
             before = o
         }
-        // a plugin that crashed or refused to open is not tried again until it changes (the key holds its file date)
+        // a plugin that crashed or refused to open is left alone for a while, or until it changes (the key holds its file date)
         let failed = RackBuilder.cacheDir.appendingPathComponent(key + ".failed")
-        if FileManager.default.fileExists(atPath: failed.path) { return before }
+        if RackBuilder.failedRecently(failed) { return before }
 
         let exe = Bundle.main.executablePath ?? CommandLine.arguments[0]
         let proc = Process()
@@ -895,7 +874,8 @@ final class RackBuilder {
         do { try proc.run() } catch { return before }
         if done.wait(timeout: .now() + 30) == .timedOut {
             proc.terminate()
-            _ = done.wait(timeout: .now() + 2)
+            // a plugin that hangs ignores the polite request
+            if done.wait(timeout: .now() + 2) == .timedOut { kill(proc.processIdentifier, SIGKILL) }
             return before
         }
         guard let d = try? Data(contentsOf: cache), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {

@@ -37,6 +37,12 @@ do {
     DispatchQueue.global(qos: .background).async { Thumbs.migrate(); Thumbs.warmSmall() }
 } catch {
     FileHandle.standardError.write(Data("PlugShelf: \(error.localizedDescription)\n".utf8))
+    if !CommandLine.arguments.contains("--headless") {
+        let a = NSAlert()
+        a.messageText = "PlugShelf cannot start"
+        a.informativeText = "\(error.localizedDescription). Please restart the Mac and try again."
+        a.runModal()
+    }
     exit(1)
 }
 print("PlugShelf is running on http://127.0.0.1:\(server.port)/")
@@ -77,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false      // the delegate keeps it; without this a closed window is freed twice
         window.title = "PlugShelf"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -89,8 +96,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window.makeKeyAndOrderFront(nil)
 
         api.onTop = { [weak self] on in self?.window.level = on ? .floating : .normal }
-        web.load(URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)/")!))
+        loadPage()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func loadPage() { web.load(URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)/")!)) }
+
+    // The page runs in a process of its own. When macOS ends it (memory, a crash in WebKit) the window would stay empty: load it again,
+    // but not endlessly when it keeps failing.
+    private var reloads: [Date] = []
+    private func recover() {
+        reloads = reloads.filter { $0.timeIntervalSinceNow > -60 } + [Date()]
+        guard reloads.count <= 4 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.loadPage() }
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { recover() }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let e = error as NSError
+        // a link that was handed to the browser ends up here too; that is not a failure
+        if e.domain == NSURLErrorDomain && e.code != NSURLErrorCancelled { recover() }
+    }
+
+    // A change made in the last moment (a favourite, then Cmd-Q) is written before the app ends.
+    private var quitting = false
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !quitting, let web else { return .terminateNow }
+        quitting = true
+        var answered = false
+        let finish = { if !answered { answered = true; sender.reply(toApplicationShouldTerminate: true) } }
+        web.callAsyncJavaScript("if (typeof flushUser === 'function') await flushUser();", arguments: [:], in: nil, in: .page) { _ in finish() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: finish)
+        return .terminateLater
     }
 
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -118,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     // Links to other sites open in the default browser, not in the app window.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if let u = action.request.url, u.host != "127.0.0.1" {
+        if let u = action.request.url, u.host != "127.0.0.1", u.scheme != "about" {
             NSWorkspace.shared.open(u)
             decisionHandler(.cancel)
             return
