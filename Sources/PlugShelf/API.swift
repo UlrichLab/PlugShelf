@@ -1,8 +1,10 @@
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 
 /// Everything the page can ask for. Static files from web/, JSON under /api/.
 final class API {
+    let listen = Listen()
     let user = UserStore()
     let scanner = Scanner()
     let thumbs = Thumbs()
@@ -13,7 +15,23 @@ final class API {
     private var library: Library?
     private var libraryData = Data("null".utf8)
     var inApp = false
+    /// Runs a line of JavaScript in the app's page.
+    var tell: ((String) -> Void)?
+    /// Chain files opened in the Finder or the file dialog, until the page fetches them.
+    private var incoming: [[String: String]] = []
+    static let chainFile = "plugshelf"
+    func open(chainFiles urls: [URL]) {
+        let l = urls.filter { $0.pathExtension.lowercased() == API.chainFile || $0.pathExtension.lowercased() == "json" }.prefix(20).compactMap { u -> [String: String]? in
+            guard let size = (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size < 4_000_000, let d = try? Data(contentsOf: u) else { return nil }
+            return ["name": u.lastPathComponent, "data": String(decoding: d, as: UTF8.self)]
+        }
+        lock.lock(); incoming += l; lock.unlock()
+        if !l.isEmpty { tell?("if (typeof takeIncoming === 'function' && S.user) takeIncoming()") }
+    }
     var onTop: ((Bool) -> Void)?
+    /// The shortcut for the search strip: (on, key, modifiers) → nil, or why it cannot be used. `showStrip` opens the strip.
+    var setStrip: ((Bool, String, [String]) -> String?)?
+    var showStrip: (() -> Void)?
 
     init() {
         if let d = try? Data(contentsOf: Paths.library), let lib = try? JSONDecoder().decode(Library.self, from: d) {
@@ -261,6 +279,72 @@ final class API {
             return .json(Ableton.scriptStatus())
         case ("POST", "/api/ableton/install"):
             return .json(Ableton.installScript())
+        case ("GET", "/api/listen/sources"):
+            return .json(listen.sources())
+        case ("GET", "/api/listen"):
+            return .json(listen.status(from: Int(r.query["from"] ?? "") ?? 0, run: Int(r.query["run"] ?? "") ?? -1))
+        case ("GET", "/api/listen/now"):
+            return .json(listen.moments(after: Int(r.query["after"] ?? "") ?? 0, run: Int(r.query["run"] ?? "") ?? -1))
+        case ("POST", "/api/listen/start"):
+            let b = r.json()
+            switch b["kind"] as? String {
+            case "live": listen.startLive()
+            case "mac": listen.startMac()
+            case "web": listen.startWeb(b["name"] as? String ?? "")
+            case "input": listen.startInput(uid: b["uid"] as? String ?? "", pair: b["pair"] as? Int ?? 0)
+            case "file":
+                // in the app the user picks the file; a path is only taken by the test copy
+                let aloud = b["aloud"] as? Bool ?? false
+                guard inApp else { listen.startFile(URL(fileURLWithPath: b["path"] as? String ?? ""), aloud: aloud, volume: 0); break }
+                DispatchQueue.main.async { [self] in
+                    let p = NSOpenPanel()
+                    p.allowedContentTypes = [.audio]; p.message = "Choose a mix or a single track"
+                    if p.runModal() == .OK, let u = p.url { listen.startFile(u, aloud: aloud) }
+                }
+            default: return .error(400, "Unknown source")
+            }
+            return .json(["ok": true])
+        case ("POST", "/api/listen/hold"):
+            listen.hold(r.json()["on"] as? Bool ?? false, from: r.json()["start"] as? Bool ?? false)
+            return .json(["ok": true])
+        case ("POST", "/api/listen/stop"):
+            listen.stop()
+            return .json(["ok": true])
+        case ("GET", "/api/chains/incoming"):
+            lock.lock(); let files = incoming; incoming = []; lock.unlock()
+            return .json(["files": files])
+        case ("POST", "/api/chains/open"):
+            guard inApp else { return .json(["ok": false]) }
+            DispatchQueue.main.async { [self] in
+                let p = NSOpenPanel()
+                p.allowedContentTypes = [UTType(filenameExtension: API.chainFile), .json].compactMap { $0 }
+                p.allowsMultipleSelection = true
+                p.message = "Choose PlugShelf chain files"
+                if p.runModal() == .OK { open(chainFiles: p.urls) }
+            }
+            return .json(["ok": true])
+        case ("POST", "/api/chains/export"):
+            guard inApp else { return .json(["ok": false]) }
+            let b = r.json()
+            guard let data = b["data"] as? String, data.utf8.count < 4_000_000 else { return .error(400, "Nothing to save") }
+            let name = RackBuilder.fileName(b["name"] as? String ?? "Chain")
+            DispatchQueue.main.async { [self] in
+                let p = NSSavePanel()
+                p.nameFieldStringValue = name + "." + API.chainFile
+                p.allowedContentTypes = [UTType(filenameExtension: API.chainFile)].compactMap { $0 }
+                p.message = "Friends open this file with PlugShelf. It names your plugins, it does not contain them."
+                guard p.runModal() == .OK, let u = p.url else { return }
+                let ok = (try? Data(data.utf8).write(to: u, options: .atomic)) != nil
+                tell?(ok ? "toast('The chain file is saved.', 'ok')" : "toast('The file could not be saved there.', 'err')")
+            }
+            return .json(["ok": true])
+        case ("GET", "/api/autogain"):
+            let st = AutoGain.status()
+            return .json(["installed": st.installed, "current": st.current, "ready": st.ready])
+        case ("POST", "/api/autogain/install"):
+            return .json(AutoGain.install())
+        case ("POST", "/api/autogain/remove"):
+            return .json(AutoGain.remove())
         case ("GET", "/api/thumbs"):
             var out = thumbs.index()
             out["capture"] = captureProgress()
@@ -297,14 +381,18 @@ final class API {
                 return RackBuilder.Slot(family: f, role: role, label: s["label"] as? String ?? "", set: set,
                                         macros: (s["macros"] as? [String]) ?? [], preset: s["preset"] as? String,
                                         base: s["base"] as? String, raw: ((s["raw"] as? [String: NSNumber]) ?? [:]).mapValues(\.doubleValue), title: s["title"] as? String ?? "",
-                                        range: range, exact: s["exact"] as? Bool ?? false)
+                                        range: range, path: s["path"] as? String ?? "", vals: ((s["vals"] as? [String: NSNumber]) ?? [:]).mapValues(\.doubleValue), exact: s["exact"] as? Bool ?? false)
             }
             guard !slots.isEmpty else { return .error(400, "Empty chain") }
+            let paths = ((b["paths"] as? [[String: Any]]) ?? []).prefix(8).compactMap { p -> RackWriter.Path? in
+                guard let id = p["id"] as? String, !id.isEmpty, id != ">" else { return nil }
+                return RackWriter.Path(id: id, name: p["name"] as? String ?? id, gain: min(6, max(-70, (p["gain"] as? NSNumber)?.doubleValue ?? 0)))
+            }
             lock.lock(); let lib = library; lock.unlock()
-            if r.path == "/api/rack/plan" { return .json(racks.plan(slots: slots, returns: b["returns"] as? Bool ?? false, library: lib)) }
+            if r.path == "/api/rack/plan" { return .json(racks.plan(slots: slots, returns: b["returns"] as? Bool ?? false, library: lib, autoGain: b["autoGain"] as? Bool, paths: paths)) }
             let ok = racks.start(name: b["name"] as? String ?? "PlugShelf Rack", annotation: b["annotation"] as? String ?? "",
                                  slots: slots, returns: b["returns"] as? Bool ?? false, library: lib, load: b["load"] as? Bool ?? false,
-                                 core: b["core"] as? String)
+                                 core: b["core"] as? String, autoGain: b["autoGain"] as? Bool, paths: paths)
             return .json(ok ? ["ok": true] as [String: Any] : ["ok": false, "msg": "A rack is already being built"])
         case ("POST", "/api/rack/retry"):
             // the licence is back or the plugin was reinstalled: forget that it could not be opened
@@ -329,6 +417,15 @@ final class API {
         case ("POST", "/api/live"):
             // Developer helper: pass a command straight to the Live script (used for testing).
             return .json(Ableton.send(r.json(), timeout: 4))
+        case ("POST", "/api/strip"):
+            guard let setStrip else { return .json(["ok": false, "msg": "Only in the app"]) }
+            let b = r.json()
+            if b["show"] as? Bool == true { DispatchQueue.main.async { self.showStrip?() }; return .json(["ok": true]) }
+            let code = String((b["code"] as? String ?? "").prefix(20)), mods = (b["mods"] as? [String] ?? []).filter { m in HotKey.mods.contains { $0.name == m } }
+            var why: String?
+            var label = ""
+            DispatchQueue.main.sync { why = setStrip(b["on"] as? Bool ?? false, code, mods); label = HotKey.label(code: code, mods: mods) }
+            return .json(["ok": why == nil, "msg": why ?? "", "label": label])
         case ("POST", "/api/window"):
             let on = r.json()["onTop"] as? Bool ?? false
             DispatchQueue.main.async { self.onTop?(on) }
@@ -428,7 +525,7 @@ final class API {
 
     private static let types: [String: String] = [
         "html": "text/html; charset=utf-8", "css": "text/css; charset=utf-8", "js": "text/javascript; charset=utf-8",
-        "svg": "image/svg+xml", "png": "image/png", "json": "application/json", "woff2": "font/woff2", "ico": "image/x-icon",
+        "svg": "image/svg+xml", "png": "image/png", "json": "application/json", "woff2": "font/woff2", "m4a": "audio/mp4", "ico": "image/x-icon",
     ]
 
     // MARK: Kontakt

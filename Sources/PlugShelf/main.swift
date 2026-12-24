@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 import WebKit
 
 // PlugShelf: a plugin library for the Mac that loads plugins straight onto Ableton Live's selected track.
@@ -55,6 +56,8 @@ if CommandLine.arguments.contains("--headless") {
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     var window: NSWindow!
     var web: WKWebView!
+    let strip = Strip()
+    private lazy var hotKey = HotKey { [weak self] in self?.strip.toggle() }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         api.inApp = true
@@ -74,6 +77,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             }, true);
             """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.userContentController.add(self, name: "win")
+        // a video in the Analysis tab starts with the Start button of the page around it
+        config.mediaTypesRequiringUserActionForPlayback = []
+        // the search strip asks the page while Live covers the window
+        if #available(macOS 14.0, *) { config.preferences.inactiveSchedulingPolicy = .none }
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -95,9 +102,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         if !window.setFrameUsingName("PlugShelfMain") { window.center() }
         window.makeKeyAndOrderFront(nil)
 
+        api.tell = { [weak self] js in DispatchQueue.main.async { self?.web.evaluateJavaScript(js) } }
         api.onTop = { [weak self] on in self?.window.level = on ? .floating : .normal }
+        api.setStrip = { [weak self] on, code, mods in
+            guard let self else { return "PlugShelf is closing" }
+            if !on { self.hotKey.clear(); return nil }
+            guard HotKey.allowed(code: code, mods: mods) else { return "Use a letter, number or F-key together with ⌃, ⌥ or ⌘." }
+            return self.hotKey.set(code: code, mods: mods) ? nil : "Another app already uses this shortcut."
+        }
+        api.showStrip = { [weak self] in self?.strip.toggle() }
+        strip.ask = { [weak self] name, text, done in
+            guard let web = self?.web else { return done(nil) }
+            web.callAsyncJavaScript("return typeof \(name) === 'function' ? JSON.stringify(await \(name)(text)) : null", arguments: ["text": text], in: nil, in: .page) { r in
+                guard case .success(let v) = r, let s = v as? String else { return done(nil) }
+                done(try? JSONSerialization.jsonObject(with: Data(s.utf8)))
+            }
+        }
+        strip.build = { rack, step, done in
+            DispatchQueue.global(qos: .userInitiated).async {
+                func call(_ method: String, _ body: [String: Any]) -> [String: Any] {
+                    let q = HTTPRequest(method: method, path: "/api/rack/build", query: [:], headers: [:], body: (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
+                    return (try? JSONSerialization.jsonObject(with: api.handle(q).body)) as? [String: Any] ?? [:]
+                }
+                let r = call("POST", rack)
+                guard r["ok"] as? Bool == true else { return DispatchQueue.main.async { done(false, r["msg"] as? String ?? r["error"] as? String ?? "Cannot build the rack") } }
+                while true {
+                    Thread.sleep(forTimeInterval: 0.3)
+                    let p = call("GET", [:])
+                    if p["running"] as? Bool == true { let t = "Building the rack – \(p["current"] as? String ?? "")"; DispatchQueue.main.async { step(t) }; continue }
+                    let o = p["result"] as? [String: Any] ?? [:], ok = o["ok"] as? Bool == true && o["loaded"] as? Bool == true
+                    let msg = ok ? "“\(o["name"] as? String ?? "Rack")” is on the selected track" : o["ok"] as? Bool == true ? "Rack saved, but Live did not load it: \(o["msg"] as? String ?? "no answer")" : o["msg"] as? String ?? ""
+                    return DispatchQueue.main.async { done(ok, msg) }
+                }
+            }
+        }
         loadPage()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// A chain file from the Finder. Before the page is ready it waits in the app; the page asks for it when it starts.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        api.open(chainFiles: urls)
+        window?.makeKeyAndOrderFront(nil)
     }
 
     private func loadPage() { web.load(URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)/")!)) }
@@ -149,17 +195,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
     private var dragMonitor: Any?
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // closing the window ends the app; the search strip going away does not
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !window.isMiniaturized && !strip.isOpen }
 
-    // Links to other sites open in the default browser, not in the app window.
+    // Links to other sites open in the default browser, not in the app window. Only YouTube's player may load, as a frame of the page.
+    private static func isPlayer(_ host: String?) -> Bool { ["youtube-nocookie.com", "youtube.com"].contains { host == $0 || host?.hasSuffix("." + $0) == true } }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let to = action.targetFrame, !to.isMainFrame {
+            let inside = AppDelegate.isPlayer(action.request.url?.host) || AppDelegate.isPlayer(action.sourceFrame.securityOrigin.host) || action.request.url?.scheme == "about"
+            decisionHandler(inside ? .allow : .cancel)
+            return
+        }
         if let u = action.request.url, u.host != "127.0.0.1", u.scheme != "about" {
             NSWorkspace.shared.open(u)
             decisionHandler(.cancel)
             return
         }
         decisionHandler(.allow)
+    }
+
+    // <input type=file> on the page: an own audio file for the Analysis tab
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.audio]
+        p.allowsMultipleSelection = false
+        p.message = "Choose an audio file"
+        completionHandler(p.runModal() == .OK ? p.urls : nil)
     }
 
     // window.confirm / window.alert / window.prompt from the page
@@ -227,6 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let winItem = NSMenuItem()
         let win = NSMenu(title: "Window")
         win.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        win.addItem(withTitle: "Search Strip", action: #selector(openStrip), keyEquivalent: "")
         win.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         winItem.submenu = win
         main.addItem(winItem)
@@ -235,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     @objc func reloadPage() { web.reload() }
+    @objc func openStrip() { strip.open() }
 }
 
 let app = NSApplication.shared

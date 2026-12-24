@@ -25,7 +25,23 @@ enum RackWriter {
         var params: [Mapping]
         var instrument = false     // the first device of an Instrument Rack
         var stock: StockDevices.Unit? = nil   // one of Live's own devices instead of a plugin; `paramId` is then the knob's index
+        var path = ""              // "" before the parallel paths, ">" behind them, else the id of the path it is in
         var name = ""              // shown as the device's title in Live (e.g. "EchoBoy · 30 ips Tape Echo")
+    }
+
+    /// One of several chains side by side: every path gets the same signal, their outputs are added up.
+    struct Path {
+        var id: String
+        var name: String
+        var gain: Double           // dB
+        var macro: Int? = nil      // its level on a macro
+        static let lowest = 0.0003162277571, highest = 1.99526238      // -70 … +6 dB, a chain's fader
+        var level: Double { min(Path.highest, max(Path.lowest, pow(10, gain / 20))) }
+        /// Where a macro has to stand for this level.
+        var position: Double {
+            let c = StockDevices.Curve.fader
+            return min(127, max(0, (c.norm(level) - c.norm(Path.lowest)) / (c.norm(Path.highest) - c.norm(Path.lowest)) * 127))
+        }
     }
 
     struct Macro {
@@ -83,7 +99,43 @@ enum RackWriter {
             + "<Name Value=\"\(esc(d.name))\" /><PresetRef /></Vst3Preset>"
     }
 
-    static func xml(name: String, annotation: String, devices: [Device], macros: [Macro], instrument: Bool = false, chainName: String = "") -> String {
+    private static func keyMidi(_ macro: Int) -> String {
+        "<KeyMidi><PersistentKeyString Value=\"\" /><IsNote Value=\"false\" /><Channel Value=\"16\" /><NoteOrController Value=\"\(macro)\" /><LowerRangeNote Value=\"-1\" /><UpperRangeNote Value=\"-1\" /><ControllerMapMode Value=\"0\" /></KeyMidi>"
+    }
+
+    /// `paths`: with two or more, the devices that name one stand side by side. What comes before or behind them stays in line;
+    /// the paths then are a rack inside the rack, whose macros follow the outer ones, as Live does it itself.
+    static func xml(name: String, annotation: String, devices: [Device], macros: [Macro], instrument: Bool = false, chainName: String = "", paths: [Path] = []) -> String {
+        let one = Path(id: "", name: chainName, gain: 0)
+        let body: String
+        let before = devices.filter { $0.path.isEmpty }, behind = devices.filter { $0.path == ">" }
+        if paths.count < 2 {
+            body = group(annotation: annotation, macros: macros, branches: [(one, devices.enumerated().map { deviceXML($0.element, index: $0.offset) })], instrument: instrument)
+        } else {
+            let branches = paths.map { p in (p, devices.filter { $0.path == p.id }.enumerated().map { deviceXML($0.element, index: $0.offset) }) }
+            if before.isEmpty && behind.isEmpty {
+                body = group(annotation: annotation, macros: macros, branches: branches, instrument: false)
+            } else {
+                let inside = Set(devices.filter { d in paths.contains { $0.id == d.path } }.flatMap { d in d.params.map(\.macro) } + paths.compactMap(\.macro))
+                let inner = group(annotation: "", macros: macros, branches: branches, instrument: false, index: before.count, follows: inside)
+                body = group(annotation: annotation, macros: macros, branches: [(one, before.enumerated().map { deviceXML($0.element, index: $0.offset) } + [inner]
+                    + behind.enumerated().map { deviceXML($0.element, index: before.count + 1 + $0.offset) })], instrument: instrument)
+            }
+        }
+        // Live's own devices are written in the format of the Live they come from
+        let header = devices.compactMap { $0.stock?.header }.first
+            ?? "<Ableton MajorVersion=\"5\" MinorVersion=\"12.0_12402\" SchemaChangeCount=\"5\" Creator=\"Ableton Live 12.4.16\" Revision=\"e33287a1c79501580a1e0f9f907e320757d3be44\">"
+        return """
+        <?xml version="1.0" encoding="UTF-8"?>
+        \(header)
+        \(body)
+        </Ableton>
+
+        """
+    }
+
+    /// One rack. `index`: its place in the chain of an outer rack; `follows`: the macros that move with the outer rack's.
+    private static func group(annotation: String, macros: [Macro], branches: [(path: Path, devices: [String])], instrument: Bool, index: Int? = nil, follows: Set<Int> = []) -> String {
         let m = (0..<16).map { i in i < macros.count ? macros[i] : Macro(name: "Macro \(i + 1)", value: 0) }
         let target = "<AutomationTarget Id=\"0\"><LockEnvelope Value=\"0\" /></AutomationTarget><ModulationTarget Id=\"0\"><LockEnvelope Value=\"0\" /></ModulationTarget>"
         var r = "<LomId Value=\"0\" /><LomIdView Value=\"0\" /><IsExpanded Value=\"true\" /><BreakoutIsExpanded Value=\"false\" />"
@@ -91,10 +143,10 @@ enum RackWriter {
         r += "<ModulationSourceCount Value=\"0\" /><ParametersListWrapper LomId=\"0\" /><Pointee Id=\"0\" /><LastSelectedTimeableIndex Value=\"0\" /><LastSelectedClipEnvelopeIndex Value=\"0\" />"
         r += "<LastPresetRef><Value /></LastPresetRef><LockedScripts /><IsFolded Value=\"false\" /><ShouldShowPresetName Value=\"true\" /><UserName Value=\"\" />"
         r += "<Annotation Value=\"\(esc(annotation))\" /><SourceContext><Value /></SourceContext><MpePitchBendUsesTuning Value=\"true\" /><ViewData Value=\"{}\" />"
-        r += "<OverwriteProtectionNumber Value=\"3076\" /><Branches /><IsBranchesListVisible Value=\"\(chainName.isEmpty ? "false" : "true")\" /><IsReturnBranchesListVisible Value=\"false\" />"
+        r += "<OverwriteProtectionNumber Value=\"3076\" /><Branches /><IsBranchesListVisible Value=\"\(branches.count == 1 && branches[0].path.name.isEmpty ? "false" : "true")\" /><IsReturnBranchesListVisible Value=\"false\" />"
         r += "<IsRangesEditorVisible Value=\"false\" /><AreDevicesVisible Value=\"true\" /><NumVisibleMacroControls Value=\"\(macros.count <= 8 ? 8 : 16)\" />"
         for (i, x) in m.enumerated() {
-            r += "<MacroControls.\(i)><LomId Value=\"0\" /><Manual Value=\"\(num(x.value))\" /><MidiControllerRange><Min Value=\"0\" /><Max Value=\"127\" /></MidiControllerRange>\(target)</MacroControls.\(i)>"
+            r += "<MacroControls.\(i)><LomId Value=\"0\" />\(follows.contains(i) ? keyMidi(i) : "")<Manual Value=\"\(num(x.value))\" /><MidiControllerRange><Min Value=\"0\" /><Max Value=\"127\" /></MidiControllerRange>\(target)</MacroControls.\(i)>"
         }
         for (i, x) in m.enumerated() { r += "<MacroDisplayNames.\(i) Value=\"\(esc(x.name))\" />" }
         for i in 0..<16 { r += "<MacroDefaults.\(i) Value=\"-1\" />" }
@@ -111,27 +163,24 @@ enum RackWriter {
         // An Instrument Rack (Live 12 saved one): three more settings, key/velocity zones on the chain.
         if instrument { r += "<ChainSelectorFilterMidiCtrl Value=\"false\" /><RangeTypeIndex Value=\"1\" /><ShowsZonesInsteadOfNoteNames Value=\"false\" />" }
 
-        let devs = devices.enumerated().map { deviceXML($0.element, index: $0.offset) }.joined()
         let branchTag = instrument ? "InstrumentBranchPreset" : "AudioEffectBranchPreset"
         let zones = instrument ? "<ZoneSettings><KeyRange><Min Value=\"0\" /><Max Value=\"127\" /><CrossfadeMin Value=\"0\" /><CrossfadeMax Value=\"127\" /></KeyRange>"
             + "<VelocityRange><Min Value=\"1\" /><Max Value=\"127\" /><CrossfadeMin Value=\"1\" /><CrossfadeMax Value=\"127\" /></VelocityRange></ZoneSettings>" : ""
-        let branch = "<\(branchTag) Id=\"0\"><Name Value=\"\(esc(chainName))\" /><IsSoloed Value=\"false\" /><DevicePresets>\(devs)</DevicePresets>"
-            + "<MixerPreset>\(RackTemplates.chainMixer)</MixerPreset>"
+        let branch = branches.enumerated().map { i, b in "<\(branchTag) Id=\"\(i)\"><Name Value=\"\(esc(b.path.name))\" /><IsSoloed Value=\"false\" /><DevicePresets>\(b.devices.joined())</DevicePresets>"
+            + "<MixerPreset>\(mixer(b.path))</MixerPreset>"
             + "<BranchSelectorRange><Min Value=\"0\" /><Max Value=\"0\" /><CrossfadeMin Value=\"0\" /><CrossfadeMax Value=\"0\" /></BranchSelectorRange>"
-            + "<SessionViewBranchWidth Value=\"55\" /><DocumentColorIndex Value=\"67\" /><AutoColored Value=\"true\" /><AutoColorScheme Value=\"0\" /><SourceContext />\(zones)</\(branchTag)>"
+            + "<SessionViewBranchWidth Value=\"55\" /><DocumentColorIndex Value=\"67\" /><AutoColored Value=\"true\" /><AutoColorScheme Value=\"0\" /><SourceContext />\(zones)</\(branchTag)>" }.joined()
 
         let groupTag = instrument ? "InstrumentGroupDevice" : "AudioEffectGroupDevice"
-        // Live's own devices are written in the format of the Live they come from
-        let header = devices.compactMap { $0.stock?.header }.first
-            ?? "<Ableton MajorVersion=\"5\" MinorVersion=\"12.0_12402\" SchemaChangeCount=\"5\" Creator=\"Ableton Live 12.4.16\" Revision=\"e33287a1c79501580a1e0f9f907e320757d3be44\">"
-        return """
-        <?xml version="1.0" encoding="UTF-8"?>
-        \(header)
-        <GroupDevicePreset><OverwriteProtectionNumber Value="3076" /><Device><\(groupTag) Id="0">\(r)</\(groupTag)></Device>\
-        <PresetRef /><BranchPresets>\(branch)</BranchPresets><ReturnBranchPresets /></GroupDevicePreset>
-        </Ableton>
+        return "<GroupDevicePreset\(index.map { " Id=\"\($0)\"" } ?? "")><OverwriteProtectionNumber Value=\"3076\" /><Device><\(groupTag) Id=\"0\">\(r)</\(groupTag)></Device>"
+            + "<PresetRef /><BranchPresets>\(branch)</BranchPresets><ReturnBranchPresets /></GroupDevicePreset>"
+    }
 
-        """
+    /// A chain's mixer with the path's level, on a macro if it has one.
+    private static func mixer(_ p: Path) -> String {
+        guard p.gain != 0 || p.macro != nil else { return RackTemplates.chainMixer }
+        return RackTemplates.chainMixer.replacingOccurrences(of: "<Volume><LomId Value=\"0\" /><Manual Value=\"1\" />",
+            with: "<Volume><LomId Value=\"0\" />\(p.macro.map(keyMidi) ?? "")<Manual Value=\"\(num(p.level))\" />")
     }
 
     // MARK: gzip

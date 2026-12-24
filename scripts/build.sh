@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="0.8.0"
+VERSION="0.9.0"
 OUT="build/PlugShelf.app"
 # Assemble and sign outside the project folder: when it lives in iCloud Drive, the File Provider
 # stamps Finder info onto a fresh bundle, and codesign refuses to sign it ("detritus not allowed").
@@ -23,6 +23,8 @@ cp CHANGELOG.md "$APP/Contents/Resources/CHANGELOG.md"      # shown in the app a
 mkdir -p "$APP/Contents/Resources/ableton"
 cp -R ableton/PlugShelf "$APP/Contents/Resources/ableton/PlugShelf"
 find "$APP/Contents/Resources" -name "__pycache__" -prune -exec rm -rf {} +
+
+./scripts/build-level.sh "$APP/Contents/Resources"      # Auto Gain, copied to the plug-in folder with the first rack
 
 ICONSET="build/PlugShelf.iconset"
 rm -rf "$ICONSET"
@@ -47,6 +49,20 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  <key>CFBundleDocumentTypes</key><array><dict>
+    <key>CFBundleTypeName</key><string>PlugShelf Chain</string>
+    <key>CFBundleTypeRole</key><string>Editor</string>
+    <key>LSHandlerRank</key><string>Owner</string>
+    <key>LSItemContentTypes</key><array><string>local.plugshelf.chain</string></array>
+  </dict></array>
+  <key>UTExportedTypeDeclarations</key><array><dict>
+    <key>UTTypeIdentifier</key><string>local.plugshelf.chain</string>
+    <key>UTTypeDescription</key><string>PlugShelf Chain</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+    <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>plugshelf</string></array></dict>
+  </dict></array>
+  <key>NSMicrophoneUsageDescription</key><string>PlugShelf listens to the input you choose and measures your music. Nothing is recorded to disk.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>PlugShelf listens to what Ableton Live plays and measures it. Nothing is recorded to disk.</string>
   <key>NSHumanReadableCopyright</key><string>PlugShelf</string>
 </dict>
 </plist>

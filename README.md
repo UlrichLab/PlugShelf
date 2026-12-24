@@ -8,6 +8,8 @@ mastering and instrument chains as Ableton racks with named macros.
 
 - See all plugins at a glance, with pictures, categories, descriptions and typical settings.
 - Pick from more than 700 chains. PlugShelf fills them with the plugins *you* own and loads them into Live as a rack.
+- See and hear where sounds live, train your ears, and let PlugShelf listen to a song: loudness, balance, dynamics, stereo,
+  key and tempo, with a rack made from what it finds.
 - Find out what wastes space on the Mac: duplicates, plugins that no longer run, UAD demos without a licence.
 
 **[What is new in each version](CHANGELOG.md)** · **[Download](../../releases/latest)**
@@ -21,6 +23,11 @@ mastering and instrument chains as Ableton racks with named macros.
   <a href="docs/screenshots/chains.webp"><img src="docs/screenshots/chains.webp" width="32%" alt="Chain builder with a famous chain"></a>
   <a href="docs/screenshots/macros.webp"><img src="docs/screenshots/macros.webp" width="32%" alt="The plugins of a chain and the macros of its rack"></a>
   <a href="docs/screenshots/health.webp"><img src="docs/screenshots/health.webp" width="32%" alt="Health overview with clean-up"></a>
+</p>
+<p>
+  <a href="docs/screenshots/freq-charts.webp"><img src="docs/screenshots/freq-charts.webp" width="32%" alt="Frequency map with kick, bass guitar and male vocal"></a>
+  <a href="docs/screenshots/analysis.webp"><img src="docs/screenshots/analysis.webp" width="32%" alt="Song analysis with spectrum, stereo stage and numbers"></a>
+  <a href="docs/screenshots/balance.webp"><img src="docs/screenshots/balance.webp" width="32%" alt="Balance and dynamics of a song against a style"></a>
 </p>
 
 ## Download and install (for users)
@@ -76,6 +83,8 @@ configure Python themselves.
 - **Load into Live** – a click (or a double-click, if you prefer) puts the plugin on the selected track. PlugShelf
   picks a format that runs on your Mac and that Live accepts: VST3 first, no Intel-only plugins on Apple Silicon,
   nothing that Live's own scan rejected.
+- **Search strip** – a shortcut (⌃⌥P, can be changed) opens a slim search over Live: type, press Return, and the plugin
+  or chain is on the selected track.
 - **Pictures** – opens each plugin briefly in the background and takes a picture of its window. A plugin that crashes
   there does not take PlugShelf with it.
 - **About** – what a plugin does, what stands out and typical starting settings. Plugins modelled on classic hardware
@@ -89,7 +98,12 @@ configure Python themselves.
 
 - **More than 700 templates** in 16 genres and 17 categories: vocals, drums, bass, percussion, sends, mix bus,
   mastering, sound design, experimental and more. Each explains what every module is for and how to set it.
-- **Genre first** – choose a genre, then what the chain is for. Chains that fit any style are under *All-round*.
+- **Genre, purpose, collection** – three choices that work together, e.g. Techno, Drums and Stock Plugins. Chains without
+  a documented style are under *All-round*.
+- **Find by description** – type the sound you want in English or German, e.g. “warm lead vocal with tape”. The search
+  runs on your Mac.
+- **My Chains** – save chains with your plugins, presets and settings, and share them as `.plugshelf` files. Plugins
+  missing on the other Mac are replaced by the closest kind.
 - **Two views** – *Chain* shows one chain with its plugins and macros; *List* shows all of them, sorted by what they are
   made for (lead vocal, kick, mix bus …), with the plugins each one would load on your Mac.
 - **Find and collect** – filter the list by hardware, origin, genre, *fully covered by your plugins* or *with starting
@@ -101,7 +115,7 @@ configure Python themselves.
   second and third choice, or to mark one that does not work on your Mac.
 - **Mid/side and multiband racks** – three racks for mix bus and mastering with mid/side EQ, four-band dynamics, width,
   mono bass and a mono check. One uses only Live's own devices.
-- **Instrument Chains** – a synth with a fitting preset, followed by the effects that sound is usually run through.
+- **With Instrument** – a synth with a fitting preset, followed by the effects that sound is usually run through.
 - **Stock Plugins** – 60 chains made only of Live's own devices. They need no extra plugin; nothing from Live is
   included in PlugShelf, the devices come from the Live on your Mac.
 - **UAD Chains** – including the channel-strip presets of your own UA Console, if it is installed.
@@ -116,6 +130,10 @@ configure Python themselves.
   starting values already set.
 - **Macros with a plan** – the knobs the description talks about come first, numbered left to right in the order of the
   plugins. PlugShelf shows the same numbers and names as the rack in Live.
+- **Paths side by side** – parallel compression and parallel buses as real parallel chains in the rack, each path with
+  its level on a macro.
+- **Auto Gain** – keeps the rack as loud as what goes in, without latency, with its own macro. PlugShelf brings a small
+  VST3 plugin for this; it can be switched off or removed in Setup.
 - **Left and right together** – where a plugin has separate knobs for both sides, one macro moves both.
 
 Racks hold VST3 plugins and Live's own devices. A few plugins have hardly any knobs, so they get fewer macros.
@@ -135,6 +153,67 @@ Racks hold VST3 plugins and Live's own devices. A few plugins have hardly any kn
 - **Libraries and presets** – your Kontakt libraries with their artwork, by sound category and vendor. Presets (`.vstpreset`)
   and Instrument Racks from a folder named `Kontakt Presets` load onto a new MIDI track with one click.
 - **Preset builder** – helps to make a preset for every library that has none, in blocks of 15 tracks.
+
+### Freq Charts (beta)
+
+See and hear where sounds live between 20 Hz and 20 kHz.
+
+- **Frequency map** – example curves of 27 instruments and voices, one at a time or laid over each other (pop song, rock
+  band, techno, orchestra …). *Who is in whose way* names the ranges where two of them collide.
+- **Eleven named ranges** – rumble, punch, warmth, mud, boxy, nasal, harsh, presence, sibilance, brilliance and air: what
+  too much and too little of each sounds like, what helps, and what each source says in Hz.
+- **Hear it** – every range too loud, too quiet or on its own, with an EQ you can drag. Listen with the chosen instruments,
+  pink or white noise, or your own file.
+- **Real players** – the singers and acoustic instruments are [real recordings](web/sounds/CREDITS.md), the synthesizers
+  are calculated. The curves are drawn from mixing literature, which the page names; they are examples, not measurements.
+- **Ear training** – a quiz in three levels: find the range that was changed.
+
+### Analysis (beta)
+
+PlugShelf listens to a song once from start to end and shows how it is built. Differences are not mistakes: they can be the
+style of the song, and your ears decide.
+
+**What it listens to**
+
+- **Live, an input of the sound card, an audio file, a YouTube video, or everything the Mac plays.** Files can be measured at
+  once or while you hear them.
+- **YouTube** – paste a link: the video plays in YouTube's own player and is measured as it is heard, nothing is
+  downloaded. YouTube turns loud songs down, so take the balance from it rather than the loudness. Videos whose owner
+  does not allow other players can be played in the browser instead.
+
+**What it shows**
+
+- **Loudness and peaks** – LUFS (integrated, short-term, loudness range) and true peak over the whole song.
+- **Spectrum and stereo stage** – a live spectrum in 60 bands, and a stage with left and right, pitch and the last eight
+  seconds. The stage shows frequency ranges at their place, not separated instruments; for a single element, solo its track.
+- **Balance and dynamics** – the average of every range against what you compare with, and around it a band that shows how
+  far each range moves between quiet and loud.
+- **Correlation meter** – from −1 to +1, live and for every second, with a note on what gets lost in mono.
+- **Key and tempo** – for example G minor, 115 BPM. With 91 tagged songs the key was right in about 6 of 10, and half of the
+  misses were near relatives, so an unsure key comes with its alternative. The tempo is nearly always right for music with a
+  beat.
+- **Click a number** and its line or area lights up, with a sentence that explains it.
+
+**What it is compared with**
+
+- **Style** – radio, pop, hip-hop, techno and house, R&B, soul, jazz, rock, disco or folk. The slope of every style comes from
+  a [study of 772 number-one hits](https://joshreiss.github.io/documents/2013/Pestana%20Ma%20Reiss%20-%20AES135.pdf), the
+  amount of bass is an estimate.
+- **Reference profiles** – save any measurement and show it half transparent behind your own song. The comparison, the tips
+  and the rack then go by it.
+- **Compressed sound** – YouTube is not judged above 14 kHz, and where a file has clearly lost its highs they are left out too.
+  A reference made from such sound is taken loosely there.
+- **Goals** – target lines, advice and bounce format for Spotify, Apple Music, YouTube, Instagram & TikTok, SoundCloud,
+  TV, club and mastering. Where a service publishes no numbers, the page says so.
+
+**What helps**
+
+- **Findings** – what stands out, strongest first, each with a setting to try, fitting plugins you own and ready-made chains.
+- **A rack from the findings** – a new rack with the values set and the important knobs on macros, from Live's devices, UAD
+  or the makers you choose.
+
+Listening to Live, to a video or to the Mac needs macOS 14.2 or later. macOS asks for permission the first time. Only
+measurements are kept, and none of them leave the Mac. YouTube is contacted only when you start a video.
 
 ### iPad and iPhone
 
@@ -177,4 +256,4 @@ the source layout.
 
 ## Not in yet
 
-Global hotkeys and mouse ring, compact side strip, MIDI library, insights, and Stream Deck support.
+Mouse ring, MIDI library, insights, and Stream Deck support.

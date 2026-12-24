@@ -1,6 +1,6 @@
 'use strict';
 /* PlugShelf – three more chain categories:
-   - "Instrument Chains": a synth (Arturia V Collection, The Legend HZ, KORG, …) with a preset of the right kind,
+   - "With Instrument": a synth (Arturia V Collection, The Legend HZ, KORG, …) with a preset of the right kind,
      followed by the effects that sound is usually run through – loads as an Instrument Rack onto a MIDI track.
    - "Sound Design": effect chains for textures, risers, impacts, transitions and special effects.
    - "Experimental": like Sound Design, but every module also gets a random maker preset (H3000, Soundtoys,
@@ -11,7 +11,7 @@
   const T = typeof CHAIN_TEMPLATES !== 'undefined' ? CHAIN_TEMPLATES : require('./chain-data.js').CHAIN_TEMPLATES;
   const R = typeof CHAIN_RUBRICS !== 'undefined' ? CHAIN_RUBRICS : require('./chain-data.js').CHAIN_RUBRICS;
   const at = R.findIndex(r => r.group);
-  R.splice(at < 0 ? R.length : at, 0, { id: 'synth', name: 'Instrument Chains' }, { id: 'sounddesign', name: 'Sound Design' }, { id: 'experimental', name: 'Experimental' });
+  R.splice(at < 0 ? R.length : at, 0, { id: 'synth', name: 'With Instrument' }, { id: 'sounddesign', name: 'Sound Design' }, { id: 'experimental', name: 'Experimental' });
 
   // ---------- instruments: which synth for which sound, and which presets ----------
   const SYN = {

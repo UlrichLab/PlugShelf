@@ -3,74 +3,110 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
-## 0.8.0 – 2026-12-23
+## 0.9.0 – 2026-12-24
 
-### What’s new, in the app
-- **After an update a window lists what has changed** – everything since the version you had, also when you skipped a few.
-- **What’s new** in the update notice shows the list before you install. Setup opens it any time.
+### Chains
+- **Paths side by side:** racks can now have several chains in parallel, each with its own level on a macro. *+ Path* does this with any chain.
+- **20 chains with parallel processing now have real paths,** among them Michael Brauer's four buses, Coldplay, Muse and Vampire Weekend. Three are new: New York Drums, Vocal Layers, and Centre, Width and Space.
+- **Find a chain by describing it:** type the sound you want in English or German, e.g. "warm lead vocal with tape" or "fette Techno-Kick ohne Hall". The search runs on your Mac; nothing is sent anywhere.
+- **My Chains:** save a chain with your plugins, presets and settings. The knob positions of the rack in Live can be taken over.
+- **Share chains as a file:** send a `.plugshelf` file to a friend, open one with a double-click or drop it on the window. Plugins missing there are replaced by the closest kind.
+- **Auto Gain:** racks stay as loud as what goes in, so you compare the sound and not the volume. It has its own macro and adds no latency. Mastering chains start with it off, return chains have none, and it can be switched off for all racks.
+- PlugShelf installs its small Auto Gain plugin with the first rack. Racks have it after Live has been restarted once.
 
-### Chains by genre
-- **Genre first, then what the chain is for:** both choices work together, e.g. Techno and Drums. Equal tiles with the number of chains, as in Health.
+### Library
+- **Search strip over Live:** ⌃⌥P opens a slim search in any app. Type, press Return, and the plugin or chain is on the selected track. The shortcut can be changed or switched off in Setup.
+
+### Setup
+- New boxes for the search strip and for the Auto Gain plugin, which can also be moved to the Trash there.
+
+### Freq Charts
+- **New tab, still in its beta phase:** see and hear where sounds live.
+- **Frequency map:** ranges such as mud, presence and air, with instruments laid over each other. Every range can be heard too loud, too quiet or on its own, with instruments, noise or your own file.
+- **Real voices and instruments:** the listening examples are recordings of singers and players; only the synthesizers are calculated.
+- **Ear training** in three levels.
+
+### Analysis
+- **New tab, still in its beta phase:** let PlugShelf listen to a song and compare it.
+- **Song Analysis** from Live, a sound card or an audio file: loudness, true peak, dynamics, presence, stereo and resonances. Only the measurements are kept, never the sound.
+- **YouTube:** paste a link, the video plays in the window and is measured from start to end. Nothing is downloaded.
+- **Reference profiles:** save any measurement and lay it half transparent behind your own song with one click. Balance, tips and rack then go by it.
+- **Style:** choose where the song should go – radio, pop, hip-hop, techno and house, soul, jazz and more – and it is compared with that.
+- **Dynamics in the balance:** a band around the curve shows how far every range moves between quiet and loud.
+- **Key and tempo** are recognised, for example G minor, 115 BPM. The key is an estimate.
+- **Correlation meter** from −1 to +1, live and for every second of the song.
+- **Compressed sound** such as YouTube or MP3 is not judged where it has lost its highs, and a reference made from it is taken loosely there.
+- **Live picture:** the spectrum in 60 bands on a grid, and a stage that shows each range between left and right with the last eight seconds behind it.
+- **Click a number** and its line or area lights up in the picture, with a sentence that explains it.
+- **Where is it going?** Choose Spotify, Apple Music, YouTube, Instagram & TikTok, SoundCloud, TV, club or a mastering engineer. Lines and advice follow, with the format to bounce in and the sources.
+- **What is weak and what helps:** each finding comes with a setting, fitting plugins and ready-made chains.
+- **A rack for your song:** PlugShelf builds a new one from the findings, with the values set and the important knobs on macros. Choose Live's own devices, UAD, another maker or all your plugins.
+
+## 0.8.0 – 2026-12-24
+
+### Chains
+- **Three choices from top to bottom:** the genre, what the chain is for, and the collection. All three work together, e.g. Techno, Drums and Stock Plugins.
+- **Every number fits what you have chosen.** Collections are Famous, Stock Plugins, UAD (with your UA Console presets) and your favourites.
+- **With Instrument** stands right next to *Everything*: all chains that bring their own synth, organ or shaker instrument.
 - **16 genres instead of 6,** among them Rock & Metal, Country & Folk, House & Disco, Drum & Bass, Ambient & Film, Synthwave and Reggae & Dub.
-- **Every chain was sorted again.** Chains that fit any style are under *All-round* instead of a genre they do not belong to.
-
-### Mid/side and multiband racks
+- **A genre needs a reason:** the chain or its source names the style, or the chain was made for one production. All others are under *All-round*.
 - **Three new racks for mix bus and mastering:** mid/side EQ, four-band dynamics, width, mono bass and a mono check, all on 16 macros. One of them needs only Live's own devices.
 - **Mid/side and band settings now do something.** On the Weiss EQs, Pro-Q, bx_digital V3, Pro-MB and Weiss DS5 the bands a chain names are switched on at the right frequency and on the right channel.
-
-### When a plugin is missing
-- **The closest kind takes over:** another FET compressor for an 1176, another passive EQ for a Pultec, another plate for a plate.
+- **When a plugin is missing, the closest kind takes over:** another FET compressor for an 1176, another passive EQ for a Pultec, another plate for a plate.
 - **Clean and mid/side EQs use the newest Pro-Q you have.** Live's EQ Eight steps in for mid/side when nothing else can do it.
 - **Plugins that do not open are replaced too,** for example after a crash or without a licence. PlugShelf checks every plugin before it writes the rack, and tells you what it swapped.
 - **Does not work here:** mark a plugin yourself, for example when its demo has run out. Chains then use the next choice. *Use again* brings it back.
 - **First, second and third choice:** click a plugin in a chain to see the best replacements in order.
+- Fixed: a plugin that failed once is no longer left out of chains for ever. It is tried again after three days.
+- Fixed: plugins that offer Live only MIDI controllers no longer get macros without effect.
 
-### Fixes
-- Favourites: an enlarged tile no longer leaves the Favourites view looking empty, and a click on the star no longer rebuilds all tiles.
+### Library
+- Fixed: an enlarged tile no longer leaves the Favourites view looking empty, and a click on the star no longer rebuilds all tiles.
+- Fixed: *Show in Finder* no longer appears for Live's own devices, which have no file.
+- Fixed: a click on a tile's button is no longer taken for a drag.
+
+### Setup
+- **What's new** opens this list any time. In the update notice it shows the list before you install.
+- Fixed: Setup opens with far less work for the Mac when you have many Kontakt presets.
+
+### Design
+- **After an update a window lists what has changed,** sorted by the part of the app – everything since the version you had, also when you skipped a few.
+- Fixed: the enlarged tile stays inside a narrower window.
+
+### Stability
 - Changes made quickly one after the other, or just before quitting, are saved. If saving fails, PlugShelf tries again and says so.
-- A plugin that failed once is no longer left out of chains for ever. It is tried again after three days.
-- *Show in Finder* no longer appears for Live's own devices, which have no file.
 - An unreadable settings file is replaced by the last daily backup instead of starting empty.
 - The window loads again by itself if macOS ends the page.
-- Setup opens with far less work for the Mac when you have many Kontakt presets.
-- The enlarged tile stays inside a narrower window. A click on a tile's button is no longer taken for a drag.
 - A search rule that macOS 13.0 to 13.2 cannot read, and that could stop the Chains view there, is gone.
-- Plugins that offer Live only MIDI controllers no longer get macros without effect.
 
 ## 0.7.0 – 2026-12-23
 
-### More chains
+### Chains
 - **175 new chains, 712 in total.** 133 of them follow published interviews and articles about engineers and records, 34 are made only of Live's own devices, 8 start from Ozone 12 presets. Chains that were nearly the same as an existing one were left out.
 - **Documented chains name their source.** The newest 71 also say which values come from the interview, whether the order of the plugins is known, and which values are PlugShelf's own.
 - 19 older chains corrected after checking them against their sources.
-
-### List view
 - **Chains → List** shows every chain in one table: sorted by signal source, with the plugins it would load on your Mac and the details beside it.
 - Filter by hardware, origin, genre, *fully covered by your plugins* or *with starting values*; mark favourites and collect chains in your own lists.
-
-### Racks that sound right from the start
 - **FabFilter Pro-Q 3, Pro-Q 4 and Pro-MB:** the bands a chain needs are switched on with the right shape and frequency. Before, only knobs such as Output were on macros.
 - **EQs that start switched off** (for example UAD Neve 1084 and 88RS) are switched on.
 - **Reverbs and echoes without a mix knob** get their effect level on a macro. On a send, only the first reverb or echo is fully wet.
 - Starting values are now set correctly on native UADx plugins.
 
-### UAD demos
+### Health
 - If the check finds no UAD hardware, PlugShelf says so and asks you to connect it. Nothing is changed.
 
 ## 0.6.0 – 2026-12-16
 
-### Stock Plugins chains
+### Chains
 - **25 new chains made only of Live's own devices** – mastering, mix bus, vocals, drums, bass, instruments, sends and effects. They need no extra plugin. Three of them are rebuilt after well-known Ableton racks; the source is named in the chain.
 - The devices come from the Live installed on your Mac, so only devices of your Live edition are used.
 - Every chain can now hold Live's own devices: click a plugin in a chain to pick one.
-
-### Macros
 - **Numbered left to right**, in the order of the plugins – in PlugShelf and in the rack in Live.
 - Each plugin card shows its macros larger, with number, colour and the same name as in the rack. A small picture of the rack's macro view sits below the chain.
 - **Plugins with separate left and right knobs: one macro now moves both sides.** Knobs set differently on purpose, such as the two times of a delay, stay separate.
 - If a described knob has no macro, PlugShelf now says why.
 
-### UAD demos
+### Health
 - **Health → UAD demos** asks UA Connect and the connected UAD hardware which plugins you have no licence for, lists them and moves them to the Trash after two confirmations. Licensed, free, running-demo and unclear plugins stay. *Keep* takes a plugin out of the list for good.
 
 ### Design
@@ -78,19 +114,17 @@ Every version with its changes, newest first. The app shows the same text: after
 
 ## 0.5.1 – 2026-11-27
 
-### Better macros in chain racks
+### Chains
 - **What the description says to set goes on macros first** – high-pass, attack, release, drive, decay, feedback, delay time and so on. PlugShelf now recognises many more of the names makers give these knobs (“Wet/Dry Mix”, “Intensity”, “Repeat Rate”, “Comp Thr” …) and also uses the stepped attack, release and ratio switches of vintage units – never mode switches.
 - **At least 8 macros per rack, at least 2 per plugin, 6 for a synth** (Live allows 16 per rack). Checked against all 629 chains: about 11 macros per rack on average; 76 % of the settings the descriptions mention are on a macro – the rest are knobs the chosen plugin does not have.
 - **The guide below each chain lists the macros** every plugin gets, and names the described knobs a plugin does not have.
-
-### Fixes
 - Chains only pick VST3 plugins – Live's own devices cannot go into a rack and were left without macros.
 - Plugins that crash or refuse to open (licence, invalid signature) are remembered and no longer picked.
 - Macro planning runs one request at a time.
 
 ## 0.5.0 – 2026-11-27
 
-### New in Chains
+### Chains
 - **Instrument Chains (100):** a synth (Arturia V Collection, The Legend HZ, KORG, D16 …) with a preset of the right kind (bass, lead, pad, arp …), followed by the effects that sound is usually run through. Saved as an **Instrument Rack** and loaded onto a MIDI track.
 - **Maker presets in the rack:** Arturia, The Legend, Eventide H3000, Soundtoys, Kontakt library presets and `.vstpreset` files (Plugin Alliance, Strymon, Sonnox …). PlugShelf loads each preset into the plugin first and checks that it took. Plugins such as Soundtoys and Eventide do not show the preset name; it appears in the rack's chain name and info text instead. Pick or roll a preset per module.
 - **Sound Design (40)**, **Experimental (50)** – every module gets a random maker preset – and **Shakers (12)**: Kontakt with Shimmer Shake Strike 2, or Live's Percussion Core Kit Drum Rack if that library is missing.
@@ -103,52 +137,66 @@ Every version with its changes, newest first. The app shows the same text: after
 - New categories **Tape & lo-fi**, **Amps & pedals** and **Surround**; plugins that do several jobs (e.g. FATSO: dynamics and saturation) are in all of their categories.
 - **About:** more detail for the UAD plug-ins, **tips from tutorials**, and the original hardware a plugin models.
 
-### Live script
-Version 11 adds loading presets from Live's own library. PlugShelf shows **Update script** in Setup – click it once.
+### Setup
+- Version 11 adds loading presets from Live's own library. PlugShelf shows **Update script** in Setup – click it once.
 
 ## 0.4.0 – 2026-11-26
 
-### New
+### Library
 - **About → The original:** plugins that model classic hardware (1176, LA-2A, Pultec EQP-1A, Fairchild 670, SSL G bus compressor, Neve 1073, EMT 140, Space Echo, Dimension D, Minimoog, MS-20 and more) show the original's specs and typical use, plus every other plugin in your library modelled on the same unit – one click opens it.
 - Teletronix LA-2A family (LA-2, Gray, Silver, LA-2A): attack/release and typical use.
-- **Health:** AU tile and AU list; new **Delete … AUs (VST3 exists already)**; the VST2 button now reads **Delete … VST2 (VST3 exists already)**. Both ask twice before moving files to the Trash.
-
-### Changed
-- Health: slimmer tiles in one row, shorter header, no check mark on the tab.
 - Plugin pictures: VST3 plugins are activated before their editor opens, so UADx editors are captured sharply.
+
+### Health
+- AU tile and AU list; new **Delete … AUs (VST3 exists already)**; the VST2 button now reads **Delete … VST2 (VST3 exists already)**. Both ask twice before moving files to the Trash.
+- Slimmer tiles in one row, shorter header, no check mark on the tab.
 
 ## 0.3.1 – 2026-11-26
 
-### Changed
-- Health: the clean-up buttons now read **Delete …** (unusable, Intel-only, AAX, redundant VST2). They still move plugins to the Trash after a confirmation.
+### Health
+- The clean-up buttons now read **Delete …** (unusable, Intel-only, AAX, redundant VST2). They still move plugins to the Trash after a confirmation.
 
 ## 0.3.0 – 2026-11-26
 
-### New
+### Library
 - **Stock plugins** – Live's own devices in the library (*Stock Plugins*, or mixed in with *+ Stock Plugins*); *Snap* takes their pictures in an empty Live set.
 - **Plugin details** – short descriptions with what stands out and typical settings; notes above the file list.
 - **Categories** – a plugin can be in several categories; add your own with **+**.
 - **Double-click mode** – a click enlarges the tile and shows details, a double-click loads.
 - **User Library racks** in the sidebar, with their devices and macro mappings.
-- **Health** – lists per format; move VST2 duplicates, AAX, unusable or Intel-only plugins to the Trash after a confirmation.
+
+### Health
+- Lists per format; move VST2 duplicates, AAX, unusable or Intel-only plugins to the Trash after a confirmation.
+
+### Setup
 - **Plugin versions** (Setup) – installed versions by maker with links to the maker's updater app or website; *Scan* finds newer versions for FabFilter, Soundtoys, Sugar Bytes and Xfer.
 - **App updates** – PlugShelf checks GitHub at start and can install a new release and restart.
+
+### Design
 - Faster scrolling: pictures stored as JPEG (max 1000 px) with small cached tiles; sticky title bar, collapsible sidebar, movable window.
 
 ## 0.2.0 – 2026-11-21
 
-### New
-- **iPad / iPhone remote** – browse the library and chains on an iPad or iPhone in the same Wi-Fi and load them into Live. Off by default, pairing with a 6-digit code; "Add to Home Screen" opens it like an app.
+### Chains
+- **UA Console presets** as chains under *UAD Chains*.
+
+### Kontakt
 - **Kontakt Libraries** – every library from Kontakt's database with NI artwork, grouped by sound category, filterable by vendor.
 - **Kontakt Presets** – Kontakt `.vstpreset` files and Instrument Racks saved in a `Kontakt Presets` folder; filter All / Presets / Racks. One click puts the instrument on a new MIDI track.
 - **Kontakt preset builder** – creates presets for libraries in blocks of MIDI tracks.
-- **UA Console presets** as chains under *UAD Chains*.
+
+### iPad & iPhone
+- **iPad / iPhone remote** – browse the library and chains on an iPad or iPhone in the same Wi-Fi and load them into Live. Off by default, pairing with a 6-digit code; "Add to Home Screen" opens it like an app.
+
+### Design
 - The window can be moved by its top bar again; double-click zooms.
 
 ## 0.1.0 – 2026-11-20
 
-### First release
+### Library
 - **Plugin library** with pictures, search, favourites and collections; a click loads a plugin onto Live's selected track.
+- Only formats that run on the Mac and that Live accepts are offered.
+
+### Chains
 - **Chains** with two randomizers (*New chain*, *Roll plugins*) and the first 100 Famous Chains.
 - **Ableton racks** with named macros, saved from a chain or loaded straight into Live.
-- Only formats that run on the Mac and that Live accepts are offered.

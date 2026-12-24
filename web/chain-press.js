@@ -2,7 +2,7 @@
 /* PlugShelf – chains from mix interviews, read one by one: what stood on the track, in which order, and the few
    settings the engineers named. Gear, order and figures only; wording and all other starting values are PlugShelf's,
    and every source line says which figures come from the interview.
-   Sends and parallel paths of the original run in the same line here, with a low Mix. `live` = one of Live's own
+   Sends of the original run in the same line here, with a low Mix; what ran in parallel is laid out in chain-parallel.js. `live` = one of Live's own
    devices, as in chain-stock.js. */
 (function () {
   const { D, K, moves } = globalThis.CHAIN_KIT;

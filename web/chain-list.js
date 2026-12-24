@@ -47,7 +47,7 @@ function rightModel(s, k) {
 }
 
 /** The best plugin for a slot. Equal ones are told apart by the chain, so not every chain gets the same EQ. */
-function fixedPick(s, used, seed) {
+let fixedPick = function (s, used, seed) {
   if (s.live) {
     const meant = stockKey(s.live);
     return S.famBy.has(meant) ? meant : [...stockFor(s.role)].sort()[0] || null;
@@ -85,11 +85,12 @@ function fixedPick(s, used, seed) {
     if (own.length) pool = own;
   }
   return best(pool);
-}
+};
 
 /** ok: what the chain asks for · sub: something comparable · none: nothing fits in this library */
 function slotState(s) {
   if (!s.family) return s.core ? 'ok' : 'none';
+  if (s.want) return s.family === wantedFamily(s) ? 'ok' : 'sub';
   if (s.live) return s.family === stockKey(s.live) ? 'ok' : 'sub';
   if (s.device) return reOf(s.device).test(textOf(s.family)) && rightModel(s, s.family) ? 'ok' : 'sub';
   const want = s.only || (s.role === 'inst' ? s.prefer : '');
@@ -99,7 +100,7 @@ function slotState(s) {
 function fixedChain(t) {
   const slots = t.slots.map(slotFrom), used = new Set();
   slots.forEach((s, i) => { s.family = fixedPick(s, used, t.id + i); if (s.family) used.add(s.family); });
-  return { template: t.id, rubric: t.rubric, also: t.also || [], name: t.name, desc: t.desc, src: t.src || '', slots, missing: [] };
+  return chainFrom(t, slots);
 }
 const slotPlugin = s => S.famBy.get(s.family)?.name || (s.core ? `Drum Rack ${s.core}` : s.label);
 
@@ -119,7 +120,7 @@ function chainIndex() {
       order: CHAIN_SOURCES.indexOf(group) * 100 + Math.max(0, Object.keys(group.subs).indexOf(src.split('.')[1])),
       set: t.slots.some(s => s.set), devices: CHAIN_DEVICES.filter(([, re]) => t.slots.some(s => re.test(s.label))).map(d => d[0]),
       people: proof === 'ua' || (t.also || []).includes('famous'), uad: t.rubric === 'uad',
-      hay: [t.name, t.desc, t.src, group.name, sourceName(src), CHAIN_PROOF[proof][0], ...genres.map(g => g.name), ...ch.slots.flatMap(s => [s.label, CHAIN_ROLES[s.role]?.name, slotPlugin(s)])].join(' ').toLowerCase(),
+      hay: [t.name, t.desc, t.src, group.name, sourceName(src), CHAIN_PROOF[proof][0], ...genres.map(g => g.name), t.paths ? 'parallel side by side' : '', ...ch.slots.flatMap(s => [s.label, CHAIN_ROLES[s.role]?.name, slotPlugin(s)])].join(' ').toLowerCase(),
     };
   });
   return CL.index;
@@ -196,7 +197,7 @@ function renderChainList() {
     return `${h}<div class="clrow" role="option" data-i="${i}" aria-selected="false">
       <button class="star${favs.has(r.key) ? ' on' : ''}" data-clfav title="Favourite (F)">${STAR}</button>
       <b title="${esc(r.t.name)}">${esc(r.t.name)}</b>
-      <span class="path">${r.ch.slots.map((s, k) => `<span class="${r.state[k]}" title="${esc(slotWhy(s, r.state[k]))}">${esc(slotPlugin(s))}</span>`).join('<i>›</i>')}</span>
+      <span class="path">${pathLine(r.ch, (s, k) => `<span class="${r.state[k]}" title="${esc(slotWhy(s, r.state[k]))}">${esc(slotPlugin(s))}</span>`)}</span>
       <span class="rdy${all ? ' all' : ''}">${r.ok}/${r.state.length}</span>
       <span class="prf ${r.proof}" title="${esc(CHAIN_PROOF[r.proof][1])}">${esc(CHAIN_PROOF[r.proof][0])}</span></div>`;
   }).join('') || `<div class="empty"><h3>${listOf(CL.src)?.chains.length === 0 ? 'Empty list' : 'No chain found'}</h3><p>${CL.src === '*fav' && !chainFavs().length ? 'Mark chains with the star or the F key.' : listOf(CL.src)?.chains.length === 0 ? 'This list is still empty. Go to any chain and press L, or right-click it, to add it here.' : CL.src === '*rec' && !chainRecent().length ? 'Chains you load or open show up here.' : 'Try fewer words, or reset the filters.'}</p>${CL.src && list.length ? `<button class="btn" data-clsrc="">Show ${list.length} in all chains</button>` : ''}</div>`;
@@ -206,7 +207,7 @@ function renderChainList() {
 
 function slotWhy(s, state) {
   const p = slotPlugin(s);
-  return state === 'none' ? `${s.label}: no matching plugin installed, left out` : state === 'sub' ? `${s.label}: not installed, ${p} is a comparable plugin` : p === s.label ? p : `${s.label}: ${p}`;
+  return state === 'none' ? `${s.label}: no matching plugin installed, left out` : state === 'sub' ? `${s.want?.name || s.label}: not installed, ${p} is a comparable plugin` : p === s.label ? p : `${s.label}: ${p}`;
 }
 
 function selectChain(i, scroll = true) {
@@ -241,7 +242,8 @@ function renderChainDetail() {
     const st = slotState(s), p = slotPlugin(s);
     const vals = Object.entries(s.set || {}).map(([k, v]) => `<span>${esc(setLabel(k, v))}</span>`).join('');
     const mac = (s._numbers || []).map((n, k) => `<span title="Macro ${n} in the rack"><i>${n}</i>${esc(s._names?.[k] || s._macros[k])}</span>`).join('');
-    return `<li class="${st}" style="--m:${moduleHue(i)}"><em>${i + 1}</em><div><b>${esc(st === 'none' ? s.label : p)}</b>${p !== s.label || st === 'none' ? `<small>${st === 'none' ? 'No matching plugin installed – left out' : st === 'sub' ? `Instead of ${esc(s.label)}` : esc(s.label)}</small>` : ''}
+    const was = s.want?.name || s.label;
+    return `${laneHead(ch, i)}<li class="${st}" style="--m:${moduleHue(i)}"><em>${i + 1}</em><div><b>${esc(st === 'none' ? s.label : p)}</b>${p !== s.label || st === 'none' ? `<small>${st === 'none' ? 'No matching plugin installed – left out' : st === 'sub' ? `Instead of ${esc(was)}` : esc(s.label)}</small>` : ''}
       ${s.preset ? `<small>Preset: ${esc(s.preset.name)}</small>` : ''}${s.tip ? `<p>${esc(s.tip)}</p>` : ''}${vals ? `<div class="cs-set">${vals}</div>` : ''}${mac ? `<div class="cs-set mac">${mac}</div>` : ''}</div></li>`;
   }).join('');
   const busy = C.building ? 'disabled' : '', can = ch.slots.some(s => s.family) && !C.building ? '' : 'disabled';
@@ -327,8 +329,7 @@ async function openChainRow(r) {
   C.chain = JSON.parse(JSON.stringify(r.ch));
   C.chain.missing = r.ch.slots.filter((s, i) => r.state[i] === 'none').map(s => s.label);
   C.chain.slots = C.chain.slots.filter(s => s.family || s.core);
-  C.rubric = CHAIN_RUBRICS.some(x => x.id === r.t.rubric) ? r.t.rubric : 'all';
-  if (!inGenre(r.t, C.genre)) C.genre = '';
+  choiceFits(r.t);
   persistChain();
   setChainView('chain');
 }

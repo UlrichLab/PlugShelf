@@ -22,6 +22,8 @@
       <button data-v="chains">Chains</button>
       <button data-v="health">Health <em id="tHealth">–</em></button>
       <button data-v="setup">Setup</button>
+      <button data-v="freq" class="withbeta"><small>Beta</small>Freq Charts</button>
+      <button data-v="analysis" class="withbeta"><small>Beta</small>Analysis</button>
     </nav>
     <button class="icon" id="rescan" title="Rescan (F5)"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
     <button class="icon" id="pin" title="Always on top" hidden><svg viewBox="0 0 24 24"><path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/></svg></button>
@@ -62,6 +64,8 @@
   <section class="view" id="v-chains" hidden><nav class="cvbar" id="cvBar" role="tablist" aria-label="View"></nav><div class="page wide" id="chains"></div></section>
   <section class="view" id="v-health" hidden><div class="page" id="health"></div></section>
   <section class="view" id="v-setup" hidden><div class="page" id="setup"></div></section>
+  <section class="view" id="v-freq" hidden><div class="page" id="freq"></div></section>
+  <section class="view" id="v-analysis" hidden><div class="page" id="analysis"></div></section>
 
   <div class="menu" id="menu" hidden></div>
   <div class="modal" id="modal" hidden></div>
@@ -87,12 +91,25 @@
 <script src="chain-pro.js"></script>
 <script src="chain-press.js"></script>
 <script src="chain-tools.js"></script>
+<script src="chain-parallel.js"></script>
 <script src="chain-genres.js"></script>
 <script src="news.js"></script>
 <script src="chain-standins.js"></script>
 <script src="chain-ua.js"></script>
 <script src="chain-sources.js"></script>
 <script src="chains.js"></script>
+<script src="chain-paths.js"></script>
 <script src="chain-list.js"></script>
+<script src="mychains.js"></script>
+<script src="chain-find.js"></script>
+<script src="strip.js"></script>
+<script src="analysis-data.js"></script>
+<script src="analysis-sound.js"></script>
+<script src="analysis-goal.js"></script>
+<script src="analysis-song.js"></script>
+<script src="analysis-live.js"></script>
+<script src="analysis-video.js"></script>
+<script src="analysis-refs.js"></script>
+<script src="analysis.js"></script>
 </body>
 </html>

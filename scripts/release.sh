@@ -15,13 +15,20 @@ NOTES="$WORK/notes.md"
 
 CHANGES="$(awk -v v="$VERSION" '/^## /{on=($2==v); next} on' CHANGELOG.md)"
 [[ "$CHANGES" == *"- "* ]] || fail "CHANGELOG.md does not say what is new in $VERSION. Add a section '## $VERSION – <date>'."
+# versions that were never published on their own are news for users too
+PUBLISHED="$(gh release list -R "$REPO" -L 1 --json tagName -q '.[0].tagName' 2>/dev/null | sed 's/^v//' || true)"
+SKIPPED=""
+if [[ -n "$PUBLISHED" && "$PUBLISHED" != "$VERSION" ]] && grep -q "^## $PUBLISHED " CHANGELOG.md; then
+  SKIPPED="$(awk -v v="$VERSION" -v p="$PUBLISHED" '/^## /{ if ($2==p) exit; on=seen; if ($2==v) seen=1; if (on) { print "\n## Also new, from " $2; next } } on' CHANGELOG.md)"
+fi
 cat > "$NOTES" <<TEXT
 Ready-to-run app for macOS 13+ (Apple Silicon and Intel). No Swift or Xcode needed.
 
 ## What is new
 $CHANGES
+$SKIPPED
 
-### Install
+## Install
 PlugShelf 0.3.0 or newer offers this update itself (**Install & restart**). Otherwise download **PlugShelf-$VERSION-mac.zip**, unzip and drag PlugShelf.app into Applications. The app is not notarized: on first start allow it once under System Settings → Privacy & Security → Open Anyway (macOS 15+), or right-click → Open (macOS 13–14).
 
 [What was new in earlier versions](https://github.com/$REPO/blob/main/CHANGELOG.md)

@@ -1,6 +1,6 @@
 'use strict';
 /* PlugShelf – “What’s new”: after an update a window lists everything that has come since the version used before,
-   also when several versions were skipped. The text is CHANGELOG.md, which every app carries with it. */
+   also when several versions were skipped, sorted by the part of the app: Chains, Library, Setup, Design … The text is CHANGELOG.md, which every app carries with it. */
 
 /** CHANGELOG.md as a list of versions, newest first: [{ version, date, parts: [{ title, items }] }] */
 function readChanges(text) {
@@ -45,6 +45,22 @@ const newsText = s => esc(s)
 
 const newsDay = d => { const t = /^\d{4}-\d\d-\d\d$/.test(d) ? new Date(d + 'T12:00:00') : null; return t && !isNaN(t) ? t.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : d; };
 const newsParts = v => v.parts.map(p => `${p.title ? `<h5>${newsText(p.title)}</h5>` : ''}<ul>${p.items.map(i => `<li>${newsText(i)}</li>`).join('')}</ul>`).join('');
+/** The parts of the app in a fixed order, so that each has the same place in every list. */
+const NEWS_AREAS = ['Chains', 'Library', 'Kontakt', 'Health', 'Setup', 'Freq Charts', 'Analysis', 'iPad & iPhone', 'Design', 'Stability'];
+/** Several versions in one list, sorted by the part of the app that changed: [{ title, items: [{ text, version }] }] */
+function newsByArea(list) {
+  const m = new Map();
+  for (const v of list) for (const p of v.parts) {
+    const t = p.title || 'More';
+    if (!m.has(t)) m.set(t, []);
+    m.get(t).push(...p.items.map(text => ({ text, version: v.version })));
+  }
+  const at = t => { const i = NEWS_AREAS.indexOf(t); return i < 0 ? NEWS_AREAS.length : i; };
+  return [...m].map(([title, items]) => ({ title, items })).filter(a => a.items.length).sort((a, b) => at(a.title) - at(b.title));
+}
+/** One box per part of the app. With several versions each point says which one brought it. */
+const newsAreas = list => newsByArea(list).map(a => `<section class="area"><h4>${newsText(a.title)}<small>${a.items.length}</small></h4>
+  <ul>${a.items.map(i => `<li>${newsText(i.text)}${list.length > 1 ? ` <span class="from">${esc(i.version)}</span>` : ''}</li>`).join('')}</ul></section>`).join('');
 const newsVersion = v => `<section><h4><span class="ver">${esc(v.version)}</span><small>${esc(newsDay(v.date))}</small></h4>${newsParts(v)}</section>`;
 
 /** The window itself. Resolves when it is closed. */
@@ -52,7 +68,7 @@ function newsDlg({ title, intro, fresh, older, install }) {
   return new Promise(res => {
     const m = $('#modal');
     m.innerHTML = `<div class="dlg news" role="dialog" aria-label="${esc(title)}"><h3>${esc(title)}</h3><p>${esc(intro)}</p>
-      <div class="newslist" tabindex="0">${fresh.map(newsVersion).join('')}
+      <div class="newslist" tabindex="0">${newsAreas(fresh)}
         ${older.length ? `<details><summary>Earlier versions <span>${older.length}</span></summary>${older.map(newsVersion).join('')}</details>` : ''}</div>
       <div class="btns">${install ? '<button class="btn" data-no>Later</button><button class="btn pri" data-yes>Install &amp; restart</button>' : '<button class="btn pri" data-no>Got it</button>'}</div></div>`;
     m.hidden = false;

@@ -7,6 +7,15 @@
 /** Sub-groups shown under "UAD Chains", one per Console preset folder. */
 function uaGroupId(group) { return 'ua-' + String(group).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
 
+/** What a Console folder is for. Folders named after an amp hold guitar sounds. */
+function uaPurpose(group) {
+  const hit = [[/vocal|voice|speech|podcast/i, 'vocals'], [/perc/i, 'perc'], [/drum|kick|snare/i, 'drums'], [/bass/i, 'bass'], [/master/i, 'master'], [/mix|bus/i, 'mixbus'], [/reverb|delay|send|return/i, 'returns']].find(([re]) => re.test(group));
+  return hit ? hit[1] : 'instr';
+}
+
+/** Console presets that say in their name which style they are for. */
+const uaGenres = name => [[/\bpop\b/i, 'pop'], [/\brock\b|\bmetal\b/i, 'rock']].filter(([re]) => re.test(name)).map(x => x[1]);
+
 /** Role, macros and a stand-in kind for a UAD plugin name. */
 function uaSlotFor(plugin) {
   const n = plugin.replace(/^UAD\s+/i, '');
@@ -41,7 +50,7 @@ function uaTemplates(list) {
   return (list || []).map((p, i) => ({
     id: 'ua-' + i + '-' + uaGroupId(p.name),
     rubric: 'uad',
-    also: [uaGroupId(p.group)],
+    also: [uaGroupId(p.group), uaPurpose(p.group), ...uaGenres(p.name)],
     uaGroup: p.group,
     name: p.name,
     desc: `UA Console preset (${p.group}): ${p.plugins.map(x => x.replace(/^UAD\s+/i, '')).join(' → ')}.`,

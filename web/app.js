@@ -221,8 +221,8 @@ function passes(f, skip = '') {
   return true;
 }
 
-function score(f) {
-  const q = S.f.q.toLowerCase().trim();
+function score(f, text = S.f.q) {
+  const q = text.toLowerCase().trim();
   if (!q) return 1;
   const toks = q.split(/\s+/);
   let s = 0;
@@ -652,7 +652,7 @@ async function trashFailed() {
   const size = fmtBytes(items.reduce((a, p) => a + p.bytes, 0));
   const names = [...new Set(items.map(p => H.fname(p)))];
   const ok = await confirmDlg(`Move ${items.length} unusable plugins to the Trash?`,
-    `Live scanned these files and could not use them (e.g. expired licence, missing authorisation, outdated or broken). ${items.length} files (${size}): ${names.slice(0, 12).join(', ')}${names.length > 12 ? ` and ${names.length - 12} more` : ''}. A plugin that only needs to be authorised again would be gone as well – check the list first. You can put them back from the Trash. macOS may ask for your admin password.`,
+    `Live scanned these files and could not use them (e.g. expired licence, missing authorisation, outdated or broken). ${items.length} files (${size}): ${names.slice(0, 12).join(', ')}${names.length > 12 ? ` and ${names.length - 12} more` : ''}. A plugin that only needs to be authorised again would be gone as well – check the list first.${usedNote(items)} You can put them back from the Trash. macOS may ask for your admin password.`,
     `Move ${items.length} to Trash`);
   if (!ok) return;
   await runTrash(items, 'unusable plugins');
@@ -665,7 +665,7 @@ async function trashIntel() {
   if (!items.length) return toast('No Intel-only plugins.', 'ok');
   const names = [...new Set(items.map(p => H.fname(p)))];
   const ok = await confirmDlg(`Move ${items.length} Intel-only plugins to the Trash?`,
-    `These plugins contain no Apple Silicon code and only run under Rosetta (${fmtBytes(H.sum(H.intel))}): ${names.slice(0, 12).join(', ')}${names.length > 12 ? ` and ${names.length - 12} more` : ''}. Often the maker has a newer version – check before deleting. You can put them back from the Trash. macOS may ask for your admin password.`,
+    `These plugins contain no Apple Silicon code and only run under Rosetta (${fmtBytes(H.sum(H.intel))}): ${names.slice(0, 12).join(', ')}${names.length > 12 ? ` and ${names.length - 12} more` : ''}. Often the maker has a newer version – check before deleting.${usedNote(items)} You can put them back from the Trash. macOS may ask for your admin password.`,
     `Move ${items.length} to Trash`);
   if (!ok) return;
   await runTrash(items, 'Intel-only plugins');
@@ -689,7 +689,7 @@ async function trashVst2() {
   const items = H.dup.map(x => x.p);
   if (!items.length) return;
   const ok = await confirmDlg('Trash the redundant VST2 versions?',
-    `${items.length} plugins are installed both as VST3 and as VST2 with the same name. The ${items.length} VST2 copies (${fmtBytes(H.sum(H.dup))}) will be moved to the Trash; the VST3 versions stay. Old Live projects that use a VST2 version will not find it any more. You can put them back from the Trash. macOS may ask for your admin password.`,
+    `${items.length} plugins are installed both as VST3 and as VST2 with the same name. The ${items.length} VST2 copies (${fmtBytes(H.sum(H.dup))}) will be moved to the Trash; the VST3 versions stay. Old Live projects that use a VST2 version will not find it any more.${usedNote(items)} You can put them back from the Trash. macOS may ask for your admin password.`,
     `Move ${items.length} to Trash`);
   if (!ok) return;
   const sure = await confirmDlg('Really move them to the Trash?',
@@ -705,7 +705,7 @@ async function trashAu() {
   const items = H.auRedundant.map(x => x.p);
   if (!items.length) return toast('There are no AU copies to move.', 'ok');
   const ok = await confirmDlg('Trash the AU versions that exist as VST3?',
-    `${items.length} Audio Units (${fmtBytes(H.sum(H.auRedundant))}) are installed as VST3 too. The AU copies will be moved to the Trash; the VST3 versions stay. Live does not need them, but Logic Pro, GarageBand and other AU-only apps will not find these plugins any more. You can put them back from the Trash. macOS may ask for your admin password.`,
+    `${items.length} Audio Units (${fmtBytes(H.sum(H.auRedundant))}) are installed as VST3 too. The AU copies will be moved to the Trash; the VST3 versions stay. Live does not need them, but Logic Pro, GarageBand and other AU-only apps will not find these plugins any more.${usedNote(items)} You can put them back from the Trash. macOS may ask for your admin password.`,
     `Move ${items.length} to Trash`);
   if (!ok) return;
   const sure = await confirmDlg('Really move them to the Trash?',
@@ -919,7 +919,14 @@ async function installUpdate() {
 }
 
 /* ---------- setup ---------- */
+/** Auto Gain's plugin: copied to the plug-in folder with the first rack, or here. */
+function autoGainBox() {
+  const a = S.autoGain || {};
+  return `<p class="hint" style="padding:12px 0 0"><b>Auto Gain</b> ${a.ready ? '<span class="tag ok">ready</span>' : a.installed ? '<span class="tag warn">restart Live once</span>' : '<span class="tag">not installed</span>'}<br>Keeps racks as loud as what goes in. A small plugin of PlugShelf’s own; it adds no delay.
+    ${a.installed && a.current ? '' : `<button class="linkbtn" id="agInstall">${a.installed ? 'Update' : 'Install'}</button>`} ${a.installed ? '<button class="linkbtn" id="agRemove">Move to Trash</button>' : ''}</p>`;
+}
 async function renderSetup() {
+  if (!renderSetup.busy) { renderSetup.busy = true; api.get('/api/autogain').then(a => { const old = JSON.stringify(S.autoGain); S.autoGain = a; if (JSON.stringify(a) !== old && S.view === 'setup') renderSetup(); }).catch(() => {}).finally(() => { renderSetup.busy = false; }); }
   const el = $('#setup');
   const st = S.script || {};
   const lib = S.lib;
@@ -936,6 +943,7 @@ async function renderSetup() {
         <li>Test the connection</li>
       </ol>
       <div class="btns"><button class="btn${st.installed && st.current ? '' : ' pri'}" id="install">${!st.installed ? 'Install script' : st.current ? 'Reinstall script' : 'Update script'}</button><button class="btn" id="testLive">Test connection</button></div>
+      ${autoGainBox()}
       <p class="hint" style="padding:10px 0 0">${st.target ? `Target: <span class="code">${esc(st.target)}</span>` : 'No User Library found – is Ableton Live installed?'}</p>
       ${S.daw.msg && !S.daw.ok ? `<p class="hint" style="padding:4px 0 0">Live says: ${esc(S.daw.msg)}</p>` : ''}
     </div>
@@ -954,6 +962,7 @@ async function renderSetup() {
       ${(lib?.roots || []).map(r => `<div class="hint" style="padding:1px 0"><span class="code">${esc(r)}</span></div>`).join('')}
     </div>
     ${picsBox()}
+    ${stripBox()}
     <div class="box">
       <h2>Keyboard</h2>
       <div class="keys">
@@ -1221,6 +1230,7 @@ setInterval(async () => {
 const TOAST_ICON = { ok: '<path d="m6 12.5 4 4 8-9"/>', err: '<path d="M12 6.5v7M12 17.4v.1"/>', '': '<path d="M12 11v6.5M12 6.6v.1"/>' };
 function toast(msg, kind = '', action) {
   const box = $('#toasts'), text = String(msg);
+  toast.said = { msg: text, kind };
   [...box.children].find(x => x.dataset.msg === text)?.remove();   // the same message again: renew it instead of stacking
   const t = document.createElement('div');
   t.className = 'toast ' + kind;
@@ -1511,12 +1521,15 @@ function confirmDlg(title, text, yes = 'Delete', option = null) {
 
 /* ---------- views ---------- */
 function show(v) {
+  if (S.view === 'freq' && v !== 'freq') anLeave();
   S.view = v;
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  for (const id of ['lib', 'chains', 'health', 'setup']) $('#v-' + id).hidden = id !== v;
+  for (const id of ['lib', 'chains', 'health', 'setup', 'freq', 'analysis']) $('#v-' + id).hidden = id !== v;
   if (v === 'lib') renderLib();
   if (v === 'chains') renderChains();
   if (v === 'health') renderHealth();
+  if (v === 'freq') renderFreq();
+  if (v === 'analysis') renderAnalysis();
   if (v === 'setup') { renderSetup(); Promise.all([refreshScript(), refreshRone(), refreshRemote(), refreshBuilder(), api.get('/api/makers').then(m => { S.makers = m; }).catch(() => {}), api.get('/api/versions').then(v => { S.versions = v; }).catch(() => {})]).then(() => S.view === 'setup' && renderSetup()); }
 }
 
@@ -1586,10 +1599,12 @@ async function loadState() {
   for (const k of ['usage', 'lastUsed', 'notes', 'overrides', 'settings']) if (!S.user[k] || typeof S.user[k] !== 'object') S.user[k] = {};
   document.documentElement.style.setProperty('--card', (settings().zoom || 190) + 'px');
   rebuild();
+  syncMyChains();
   if (S.view === 'lib') renderLib(); else show(S.view);
   renderDrawer();
   renderHealth();
   if (S.view !== 'health') $('#v-health').hidden = true;
+  if (!S.greeted) { S.greeted = true; takeIncoming(); }
 }
 
 /* ---------- events ---------- */
@@ -1929,6 +1944,11 @@ function bindPages() {
       toast(r.msg, r.ok ? 'ok' : 'err');
       await refreshScript(); renderSetup(); renderBanner();
     }
+    if (t.id === 'agInstall' || t.id === 'agRemove') {
+      const r = await api.post(t.id === 'agInstall' ? '/api/autogain/install' : '/api/autogain/remove', {}).catch(() => ({ ok: false, msg: 'PlugShelf is not responding' }));
+      toast(r.msg, r.ok ? 'ok' : 'err');
+      return renderSetup();
+    }
     if (t.id === 'testLive') {
       await pollDaw();
       toast(S.daw.ok ? `Connected: ${S.daw.msg}` : (S.daw.msg || 'No answer from Live'), S.daw.ok ? 'ok' : 'err');
@@ -1992,6 +2012,7 @@ function onKey(e) {
   }
   if (e.key === '/' && !inField) { e.preventDefault(); $('#q').focus(); $('#q').select(); return; }
   if (chainListOn()) return chainListKey(e, inField, inSearch);
+  if (S.view === 'freq' && e.key === ' ' && !/INPUT|SELECT|BUTTON/.test(document.activeElement?.tagName)) { e.preventDefault(); if (!e.repeat) anSpace(); return; }
   if (S.view !== 'lib' || (inField && !inSearch)) return;
   const n = S.list.length;
   if (!n) return;
@@ -2021,6 +2042,7 @@ function onKey(e) {
   $('#v-lib').classList.toggle('noside', !!settings().sideHidden); $('#sideToggle').classList.toggle('on', !settings().sideHidden);
   $('#dblLoad').checked = !!settings().dblLoad;
   watchCapture();
+  applyStrip();
   newsAfterUpdate();
   await refreshScript();
   checkUpdate();
