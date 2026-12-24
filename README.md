@@ -160,10 +160,10 @@ See and hear where sounds live between 20 Hz and 20 kHz.
 
 - **Frequency map** – example curves of 27 instruments and voices, one at a time or laid over each other (pop song, rock
   band, techno, orchestra …). *Who is in whose way* names the ranges where two of them collide.
-- **3D layers** – the chosen instruments one behind the other, with a slider for the depth. Click a curve to bring it to
-  the front.
+- **One row for each instrument** under the map: where it sounds, where it often makes trouble, and where several cover each
+  other. Click a bar to hear it.
 - **Eleven named ranges** – rumble, punch, warmth, mud, boxy, nasal, harsh, presence, sibilance, brilliance and air: what
-  too much and too little of each sounds like, what helps, and what each source says in Hz.
+  too much and too little of each sounds like, what helps, and, behind an (i), what each source says in Hz.
 - **Hear it** – every range too loud, too quiet or on its own, with an EQ you can drag. Listen with the chosen instruments,
   pink or white noise, or your own file.
 - **Real players** – the singers and acoustic instruments are [real recordings](web/sounds/CREDITS.md), the synthesizers

@@ -3,6 +3,17 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.10.1 – 2026-12-24
+
+### Freq Charts
+- **The map is flat again:** the 3D layers moved the curves away from the frequency scale. Every curve now sits exactly where it sounds.
+- **The grid runs up to the ranges:** lines show where Punch, Warmth, Boxy and the others begin and end. The chosen range is marked all the way down.
+- **Clearer rows under the map:** one row for each instrument, the lowest first, with its name in front and words in the bars. Trouble spots are dashed instead of red, and a row of its own shows where instruments cover each other.
+- **More to look out for:** 36 more ranges for the instruments and voices, such as rumble, ring, fret and bow noise, damper noise and brass that turns shrill. They come from Sound On Sound, iZotope, Sonarworks, Audient and the guides used before.
+- **A calmer lower half:** the instruments stand in six groups right under the map, the texts are larger and shorter. Click a name in the rows, or choose it in its card, to read more about it.
+- **Sources behind the (i):** a small window shows which guide names which number.
+- Fixed: the name *Brilliance* is no longer cut off in a normal window.
+
 ## 0.10.0 – 2026-12-24
 
 ### Chains
