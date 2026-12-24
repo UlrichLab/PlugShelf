@@ -283,10 +283,14 @@ function myMenu(x, y) {
 }
 $('#chains').addEventListener('click', e => { const b = e.target.closest('#myBtn'); if (b) { const r = b.getBoundingClientRect(); myMenu(r.left, r.bottom + 4); } });
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
-addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('.sgdrop')?.classList.add('over'); } });
+for (const n of ['dragleave', 'drop']) addEventListener(n, e => { if (n === 'drop' || !e.relatedTarget) $('.sgdrop')?.classList.remove('over'); });
 addEventListener('drop', async e => {
   if (!hasFiles(e)) return;
   e.preventDefault();                                 // never let a dropped file replace the page
   const f = [...e.dataTransfer.files].find(x => /\.(plugshelf|json)$/i.test(x.name));
-  if (f) importChains(await f.text(), f.name); else toast('PlugShelf opens .plugshelf chain files.', 'err');
+  if (f) return importChains(await f.text(), f.name);
+  const song = [...e.dataTransfer.files].some(x => SONG_FILE.test(x.name));
+  if (song && S.view === 'analysis') songDrop();
+  else toast(song ? 'Drop songs on the Analysis tab to measure them.' : S.view === 'analysis' ? 'This is not an audio file PlugShelf can measure.' : 'PlugShelf opens .plugshelf chain files.', 'err');
 });

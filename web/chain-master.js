@@ -88,7 +88,7 @@
     soothe: (tip = 'Gentle: depth low, only the harshest resonances.') => m('dyneq', 'soothe2', D.soothe, /soothe|refinement|dynamic ?eq/i, tip),
     clarity: (tip = 'Spectral clarity – small amounts.') => m('eq', 'Ozone Clarity', D.ozoneClarity, /clarity|soothe/i, tip),
     ssl: (tip = 'Ratio 2:1, attack 30 ms, release Auto, 1–2 dB of glue.') => m('comp', 'SSL G Bus Compressor', D.sslBus, K.busComp, tip, { set: { Ratio: [2, ''] } }),
-    n33609: (tip = 'Ratio 2:1, slow recovery, 1–2 dB.') => m('comp', 'Neve 33609', D.n33609, K.busComp, tip),
+    n33609: (tip = 'Ratio 2:1, slow recovery, 1–2 dB.', more = {}) => m('comp', 'Neve 33609', D.n33609, K.busComp, tip, more),
     n2254: (tip = 'Gentle diode-bridge compression, 1–2 dB.') => m('comp', 'Neve 2254', D.n2254, K.busComp, tip),
     api: (tip = 'Ratio 1.5–2:1, Thrust on, soft knee, 1–2 dB for punch.') => m('comp', 'API 2500', D.api2500, K.busComp, tip),
     fairchild: (tip = 'Time constant 2–3, 1 dB – thickens and glues.') => m('comp', 'Fairchild 670', D.fairchild, K.tubeComp, tip),
@@ -125,13 +125,13 @@
   const UA = 'Universal Audio interviews (uaudio.com)';
 
   // ---------- chains engineers described to Universal Audio ----------
-  mc('Peter Doell – Pultec flat into multiband', 'A Pultec set flat only for its colour, then the Precision Multiband.', '“7 Questions with Famed Mastering Engineers” (uaudio.com)', ['pop', 'indie'],
+  mc('Peter Doell – Pultec flat into multiband', 'A Pultec set flat only for its colour, then the Precision Multiband.', '“7 Questions with Famed Mastering Engineers” (uaudio.com); this order is not confirmed there: Doell names a Helios Type 69 for colour and the Precision Maximizer', ['pop', 'indie'],
     [E.pultecFlat(), E.precMb(), E.precLim(), E.meter()]);
-  mc('Emily Lazar – UAD picks', 'Her go-to UAD tools: Pultec, Fairchild, Precision Multiband and the SSL G Bus Compressor.', 'Emily Lazar on Mastering Hits with UAD Plug-Ins (uaudio.com)', ['pop', 'indie'],
+  mc('Emily Lazar – UAD picks', 'Her go-to UAD tools: Pultec, Fairchild, Precision Multiband and the SSL G Bus Compressor.', 'Emily Lazar on Mastering Hits with UAD Plug-Ins (uaudio.com); the tools are named there, the order and the limiter are not confirmed', ['pop', 'indie'],
     [E.pultec(), E.fairchild(), E.precMb(), E.ssl(), E.precLim()]);
-  mc('Jacquire King – bus chain as a master', 'bx_refinement, 33609, ATR-102, Pultec and Precision Limiter – his Jamie Lidell mix-bus chain, used as a mastering chain.', 'Jacquire King UAD interview (uaudio.com)', ['rnb', 'indie'],
-    [E.refinement(), E.n33609(), E.atr(), E.pultec(), E.precLim()]);
-  mc('Paul Blakemore – Neve and 33609', 'Neve EQ and 33609 compression – his favourite UAD pairing.', 'Paul Blakemore UAD interview (uaudio.com)', ['indie', 'pop'],
+  mc('Jacquire King – bus chain as a master', 'bx_refinement, 33609, ATR-102, Pultec and Precision Limiter – his Jamie Lidell mix-bus chain, used as a mastering chain.', 'Jacquire King UAD interview (uaudio.com); from the interview: about 1.5:1, slow attack, fast release, up to 3–4 dB on the 33609, low and high end up on the Pultec; the other values are PlugShelf’s', ['rnb', 'indie'],
+    [E.refinement(), E.n33609('Ratio 1.5:1, slow attack, fast release, up to 3–4 dB of gain reduction.', { set: { Ratio: [1.5, ''] } }), E.atr('30 ips, ½-inch, low input, crosstalk on.'), E.pultec(), E.precLim()]);
+  mc('Paul Blakemore – Neve and 33609', 'Neve EQ and 33609 compression, then tape and a limiter.', 'Paul Blakemore UAD interview (uaudio.com); not confirmed: another article there names the Precision Limiter, SPL Vitalizer and Precision De-Esser as his favourites', ['indie', 'pop'],
     [E.neve(), E.n33609(), E.studer(), E.precLim()]);
 
   // ---------- classic analog-style UAD masters ----------

@@ -186,10 +186,10 @@
     'Shure SM7 → Neve 1084 → Urei 1176 (Bruce Swedien). No de-esser.',
     'In the Studio with Michael Jackson (book); the SM7 → Neve 1084 → 1176 chain is confirmed by Sweetwater – the settings are not documented there',
     [neve('Neve 1084 preamp/EQ'), u1176('Ratio 4:1, about 3 dB of gain reduction – set it on the macro.', { set: { Ratio: [4, ''] } })]);
-  famous(2, 'vocals', ['hiphop', 'rnb'], 'Drake – Take Care / Views',
-    'Sony C800G → Neve 1073 → Tube-Tech CL 1B (Noah "40" Shebib).',
-    unchecked('Sound On Sound (Inside Track)') + '; Mix magazine documents an LA-2A used lightly on Take Care',
-    [neve(), s('comp', 'Tube-Tech CL 1B', D.cl1b, K.opto, { set: { Ratio: [3.5, ''] }, macros: ['Thresh', 'Ratio', 'Attack'], tip: 'Ratio 3–4:1, attack around 12 o’clock, release auto, 4–5 dB of gain reduction.' })]);
+  famous(2, 'vocals', ['hiphop', 'rnb'], 'Drake – Take Care (Vocals)',
+    'Neumann microphone → Neve 1073 → LA-2 compressor, used very lightly (Noah "40" Shebib).',
+    'Mix magazine 2012 (mixonline.com), interview with Noah Shebib; the values are PlugShelf’s',
+    [neve(), s('comp', 'Teletronix LA-2A', D.la2a, K.opto, { macros: ['Thresh', 'Output'], tip: 'Very light: 1–2 dB of gain reduction, match the output.' })]);
   famous(3, 'vocals', ['pop', 'rnb'], 'Rihanna – Umbrella / Diamonds',
     'Sony C800G → Neve 1073 → Tube-Tech CL 1B → Avalon VT-737sp (Kuk Harrell).',
     unchecked('Mix With The Masters / Sound On Sound'),
@@ -214,9 +214,12 @@
       pultec('Shape before compression.'), u1176('Catches the peaks.'),
       fairchild('Fairchild (RCA BA-6A in the list)', 'Dense tube compression.')]);
   famous(8, 'vocals', ['electronic', 'pop'], 'Daft Punk – Get Lucky (Vocals)',
-    'Neumann U47 → Neve 1073 → Teletronix LA-2A → GML 8200 (Mick Guzauski).',
-    unchecked('Sound On Sound (Inside Track)'),
-    [neve(), la2a('3–4 dB of gain reduction.'), s('eq', 'GML 8200', D.gml, K.air, { macros: ['High'], tip: 'A fine lift around 10–12 kHz.' })]);
+    'Neve 88R console EQ → Teletronix LA-2A → dbx 902; an EMT 140 behind a pre-delay and a second delay as a moving slap on sends (Mick Guzauski).',
+    '“How Mick Guzauski Mixed Daft Punk” (theproaudiofiles.com); the values are PlugShelf’s',
+    [s('eq', 'Neve 88R console EQ', /88 ?rs?\b/i, /neve|1073|1084|eq-?73|console/i, { set: { HPF: [80, 'Hz'], High: [1.5, 'dB'] }, macros: ['High', 'HPF', 'Presence'], tip: 'High-pass, a little high end and presence.' }),
+      s('comp', 'Teletronix LA-2A', D.la2a, K.opto, { macros: ['Thresh', 'Output'], tip: '3–4 dB of gain reduction, match the output.' }), s('deess', 'dbx 902', D.dbx902, K.deess, { macros: ['Thresh', 'Freq'], tip: '2–3 dB on the “s”.' }),
+      s('reverb', 'EMT 140 – pre-delay from a PCM42', D.emt140, K.plate, { set: { Mix: [12, '%'], Decay: [2, 's'], PreDly: [60, 'ms'] }, macros: ['Mix', 'Decay', 'PreDly'], tip: 'A send in the original: mix 12 %, decay 2 s, long pre-delay.' }),
+      s('delay', 'Lexicon PCM42 – modulated slap', /primal ?tap|pcm ?-?42/i, K.digiDelay, { set: { Mix: [8, '%'], Feedback: [5, '%'], Time: [110, 'ms'] }, macros: ['Mix', 'Time', 'Feedback'], tip: 'Another send: a quiet slapback with slight modulation, one repeat.' })]);
   famous(9, 'vocals', ['hiphop'], 'Kendrick Lamar – DAMN.',
     'Sony C800G → Neve 1073 → Tube-Tech CL 1B → SSL channel (Waves) (Derek "MixedByAli" Ali).',
     unchecked('Mix With The Masters'),
@@ -225,10 +228,6 @@
     'Neumann U47 → Neve 1073 → Urei 1176 → Teletronix LA-2A (Tony Maserati).',
     unchecked('Sound On Sound / Puremix'),
     [neve(), u1176('Ratio 4:1 for the peaks.', { set: { Ratio: [4, ''] } }), la2a('About 3 dB to smooth.')]);
-  famous(11, 'vocals', ['rnb'], 'Frank Ocean – Blonde',
-    'Sony C800G → Neve 1073 → Teletronix LA-2A (Om’Mas Keith / Malay). Very dry, hardly any reverb.',
-    unchecked('Tape Op / studio interviews'),
-    [neve(), la2a('Compression to the dynamics of the take – no reverb after it.')]);
   famous(12, 'vocals', ['pop', 'rnb'], 'The Weeknd – Blinding Lights',
     'Neumann U87 → Neve 1073 → Tube-Tech CL 1B → Eventide H3000 (Serban Ghenea / Illangelo).',
     unchecked('Sound On Sound (Inside Track)'),
@@ -283,11 +282,13 @@
     [s('preamp', 'Telefunken V76', D.v76, K.pre, { macros: ['Drive'], tip: 'Tube preamp.' }), fairchild('Fairchild 660', 'Gentle tube compression.'),
       spaceEcho('Tape echo set to the mood of the song.'),
       s('reverb', 'Space Echo spring', null, K.spring, { set: { Mix: [15, '%'] }, macros: ['Mix'], opt: .5, tip: 'The RE-201’s spring reverb.' })]);
-  famous(24, 'vocals', ['pop'], 'Justin Bieber – Sorry',
-    'Telefunken ELA M 251 → Neve 1073 → Tube-Tech CL 1B, bright top end, de-essing as needed (Josh Gudwin).',
-    unchecked('Mix With The Masters'),
-    [neve(), cl1b(), s('eq', 'Bright top end', null, K.air, { macros: ['High'], tip: 'Bright high-end tuning.' }),
-      s('deess', 'De-esser', null, K.deess, { macros: ['Thresh'], opt: .7, tip: 'As needed.' })]);
+  famous(24, 'vocals', ['pop'], 'Justin Bieber – Sorry (Vocals)',
+    'Channel strip, opto and multiband on the single tracks, then 1176, de-esser and two EQs on the lead bus; a printed Bricasti behind it (Josh Gudwin & Andrew Wuepper).',
+    'Sound On Sound, Inside Track: Justin Bieber ‘Purpose’ (soundonsound.com); the values are PlugShelf’s',
+    [s('eq', 'SSL Channel', D.ssl, K.console, { set: { HPF: [80, 'Hz'] }, macros: ['HPF', 'Presence', 'High'], tip: 'On the single tracks, different for each: high-pass, presence, some high end.' }), s('comp', 'Teletronix LA-2A', D.la2a, K.opto, { macros: ['Thresh', 'Output'], tip: 'On the single tracks: 2–4 dB of gain reduction, match the output.' }),
+      s('multiband', 'Waves C6', /\bc6\b/i, K.mb, { macros: ['Depth'], tip: 'Only what jumps out: small depth.' }), s('comp', 'Urei 1176', D.u1176, K.fast, { set: { Ratio: [4, ''] }, macros: ['Thresh', 'Ratio'], tip: 'On the lead bus: ratio 4:1, 3–5 dB.' }), s('deess', 'Waves DeEsser', null, K.deess, { macros: ['Thresh', 'Freq'], tip: '2–4 dB on the “s”.' }),
+      s('eq', 'Manley Massive Passive', D.massive, K.passive, { set: { High: [1.5, 'dB'] }, macros: ['High', 'Low'], tip: 'Broad and soft: high end up.' }), s('eq', 'Metric Halo ChannelStrip', /channel ?strip/i, K.console, { macros: ['Presence', 'High'], tip: 'Final tone: presence.' }),
+      s('reverb', 'Bricasti M7', /bricasti|\bm7\b/i, K.hall, { set: { Mix: [8, '%'], Decay: [1.8, 's'] }, macros: ['Mix', 'Decay'], tip: 'Printed on its own track in the original: mix 8 %, decay 1.8 s.' })]);
   famous(25, 'vocals', ['hiphop', 'pop'], 'OutKast – Hey Ya!',
     'Neumann U87 → Neve 1073 → Empirical Labs Distressor → Eventide H3000 (Neal H Pogue).',
     unchecked('Sound On Sound (Classic Tracks)'),
@@ -539,7 +540,7 @@
     [ssl('SSL 4000 G bus'), s('comp', 'Shadow Hills Mastering Compressor', D.shadow, K.bus, { macros: ['Thresh'], tip: 'Optical and discrete stages combined.' }), massive('Broad tone shaping.')]);
   famous(79, 'mixbus', ['pop', 'electronic'], 'Tom Elmhirst – Mix Bus (Jamie xx – In Colour)',
     'Chandler Curve Bender → Manley Variable Mu → Crane Song HEDD.',
-    'AudioTechnology (audiotechnology.com), article not checked; the values are PlugShelf’s',
+    '“Jamie xx Hits the Spot” (audiotechnology.com), as described by Joe Visciano; the values are PlugShelf’s',
     [s('eq', 'Chandler Curve Bender', D.curve, K.passive, { set: { Low: [1, 'dB'], High: [1, 'dB'] }, macros: ['Low', 'High'], tip: 'Overall balance first: broad low end and high end, 1 dB.' }),
       s('comp', 'Manley Variable Mu', D.vari, K.tubeComp, { set: { Ratio: [2, ''] }, macros: ['Thresh', 'Attack', 'Output'], tip: 'Then slow tube compression, 1–2 dB of gain reduction; match the output.' }),
       s('tape', 'Crane Song HEDD', /hedd/i, K.tape, { macros: ['Drive', 'Mix'], tip: 'The converter at the end; here its tape and tube harmonics: low drive.' })]);
@@ -636,10 +637,10 @@
     unchecked('Tape Op / Sound On Sound'),
     [s('eq', 'Discrete EQ', null, K.masterEq, { macros: ['Low', 'High'], tip: 'Clean and broad.' }), s('comp', 'Discrete compressor', null, K.bus, { macros: ['Thresh'], tip: 'Gentle.' }), finalLimiter()]);
   famous(99, 'master', ['electronic'], 'Luca Pretolesi – Mastering (EDM / Festival)',
-    'Dangerous 2-Bus+ → Tube-Tech SMC 2B → Weiss DS1-MK3; compression and clipping to about −5 to −6 LUFS (Studio DMI).',
-    unchecked('Mix With The Masters'),
-    [s('sat', 'Dangerous 2-Bus+', D.twobus, K.tubeSat, { macros: ['Drive'], tip: 'Analogue summing colour.' }), smc2b('Band control.'),
-      s('clipper', 'Clipper', null, K.clipper, { macros: ['Thresh'], tip: 'Clipping for loudness.' }), weissLimiter('Loud: about −5 to −6 LUFS.')]);
+    'Dangerous 2-BUS+ → inserts → Dangerous COMPRESSOR → BAX EQ → the converter driven on purpose, so it rounds the peaks (Studio DMI).',
+    '“Storming the Charts”, interview with Luca Pretolesi (dangerousmusic.com); the values are PlugShelf’s',
+    [s('sat', 'Dangerous 2-BUS+', D.twobus, K.tubeSat, { macros: ['Drive', 'Mix'], tip: 'Sums the stems and colours some of them: low drive.' }), s('comp', 'Dangerous COMPRESSOR', /dangerous.*comp/i, K.bus, { set: { Ratio: [2, ''] }, macros: ['Thresh', 'Ratio', 'Attack'], tip: 'Ratio 2:1, slow attack, 1–2 dB of gain reduction.' }),
+      s('eq', 'Dangerous BAX EQ', D.bax, K.masterEq, { macros: ['Low', 'High'], tip: 'The last EQ: broad low end and high end.' }), s('clipper', 'CONVERT-AD+ – driven converter', null, K.clipper, { macros: ['Thresh', 'Output'], tip: 'Stands in for the converter: 1–2 dB of soft clipping.' })]);
   famous(100, 'master', [], 'Bob Katz – Mastering (K-System)',
     'Weiss EQ1 → Pendulum OCL-2 → Weiss DS1-MK3; target K-14 / K-12 (Digital Domain).',
     unchecked('Mastering Audio (book)'),

@@ -15,6 +15,8 @@ final class API {
     private var library: Library?
     private var libraryData = Data("null".utf8)
     var inApp = false
+    /// The song dropped on the window last; only the page view sets it.
+    var droppedSong: URL?
     /// Runs a line of JavaScript in the app's page.
     var tell: ((String) -> Void)?
     /// Chain files opened in the Finder or the file dialog, until the page fetches them.
@@ -290,11 +292,16 @@ final class API {
             switch b["kind"] as? String {
             case "live": listen.startLive()
             case "mac": listen.startMac()
-            case "web": listen.startWeb(b["name"] as? String ?? "")
+            case "web": listen.startWeb(b["name"] as? String ?? "", mute: b["mute"] as? Bool ?? false)
             case "input": listen.startInput(uid: b["uid"] as? String ?? "", pair: b["pair"] as? Int ?? 0)
             case "file":
                 // in the app the user picks the file; a path is only taken by the test copy
                 let aloud = b["aloud"] as? Bool ?? false
+                if b["dropped"] as? Bool == true {
+                    lock.lock(); let song = droppedSong; droppedSong = nil; lock.unlock()
+                    guard let song else { return .json(["ok": false]) }
+                    listen.startFile(song, aloud: aloud); break
+                }
                 guard inApp else { listen.startFile(URL(fileURLWithPath: b["path"] as? String ?? ""), aloud: aloud, volume: 0); break }
                 DispatchQueue.main.async { [self] in
                     let p = NSOpenPanel()

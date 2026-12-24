@@ -7,7 +7,7 @@ mastering and instrument chains as Ableton racks with named macros.
 **In short**
 
 - See all plugins at a glance, with pictures, categories, descriptions and typical settings.
-- Pick from more than 700 chains. PlugShelf fills them with the plugins *you* own and loads them into Live as a rack.
+- Pick from more than 800 chains. PlugShelf fills them with the plugins *you* own and loads them into Live as a rack.
 - See and hear where sounds live, train your ears, and let PlugShelf listen to a song: loudness, balance, dynamics, stereo,
   key and tempo, with a rack made from what it finds.
 - Find out what wastes space on the Mac: duplicates, plugins that no longer run, UAD demos without a licence.
@@ -26,7 +26,7 @@ mastering and instrument chains as Ableton racks with named macros.
 </p>
 <p>
   <a href="docs/screenshots/freq-charts.webp"><img src="docs/screenshots/freq-charts.webp" width="32%" alt="Frequency map with kick, bass guitar and male vocal"></a>
-  <a href="docs/screenshots/analysis.webp"><img src="docs/screenshots/analysis.webp" width="32%" alt="Song analysis with spectrum, stereo stage and numbers"></a>
+  <a href="docs/screenshots/analysis.webp"><img src="docs/screenshots/analysis.webp" width="32%" alt="Song analysis in three steps, with spectrum and stereo stage"></a>
   <a href="docs/screenshots/balance.webp"><img src="docs/screenshots/balance.webp" width="32%" alt="Balance and dynamics of a song against a style"></a>
 </p>
 
@@ -160,6 +160,8 @@ See and hear where sounds live between 20 Hz and 20 kHz.
 
 - **Frequency map** – example curves of 27 instruments and voices, one at a time or laid over each other (pop song, rock
   band, techno, orchestra …). *Who is in whose way* names the ranges where two of them collide.
+- **3D layers** – the chosen instruments one behind the other, with a slider for the depth. Click a curve to bring it to
+  the front.
 - **Eleven named ranges** – rumble, punch, warmth, mud, boxy, nasal, harsh, presence, sibilance, brilliance and air: what
   too much and too little of each sounds like, what helps, and what each source says in Hz.
 - **Hear it** – every range too loud, too quiet or on its own, with an EQ you can drag. Listen with the chosen instruments,
@@ -175,9 +177,11 @@ style of the song, and your ears decide.
 
 **What it listens to**
 
-- **Live, an input of the sound card, an audio file, a YouTube video, or everything the Mac plays.** Files can be measured at
-  once or while you hear them.
-- **YouTube** – paste a link: the video plays in YouTube's own player and is measured as it is heard, nothing is
+- **Your own song** – from Live, an audio file or an input of the sound card. It gets a goal, findings and a rack.
+- **A reference** – someone else's song from YouTube, an audio file or everything the Mac plays. It is not judged: save it as
+  a profile and compare your own song with it.
+- **Audio files** – drop one on the tab or choose it. It is measured within seconds, or while you hear it.
+- **YouTube** – paste a link: the video plays in YouTube's own player and is measured as it is heard, or muted; nothing is
   downloaded. YouTube turns loud songs down, so take the balance from it rather than the loudness. Videos whose owner
   does not allow other players can be played in the browser instead.
 
@@ -186,9 +190,11 @@ style of the song, and your ears decide.
 - **Loudness and peaks** – LUFS (integrated, short-term, loudness range) and true peak over the whole song.
 - **Spectrum and stereo stage** – a live spectrum in 60 bands, and a stage with left and right, pitch and the last eight
   seconds. The stage shows frequency ranges at their place, not separated instruments; for a single element, solo its track.
+- **3D waterfall** – the 60 bands of the spectrum with the last eight seconds behind them, in place of the stage.
 - **Balance and dynamics** – the average of every range against what you compare with, and around it a band that shows how
   far each range moves between quiet and loud.
-- **Correlation meter** – from −1 to +1, live and for every second, with a note on what gets lost in mono.
+- **Correlation meter** – from −1 to +1, live and for every second, with a note on what gets lost in mono. Seconds
+  below zero are marked on the timeline.
 - **Key and tempo** – for example G minor, 115 BPM. With 91 tagged songs the key was right in about 6 of 10, and half of the
   misses were near relatives, so an unsure key comes with its alternative. The tempo is nearly always right for music with a
   beat.
@@ -224,7 +230,8 @@ measurements are kept, and none of them leave the Mac. YouTube is contacted only
 ### Updates
 
 - **PlugShelf itself** – checks GitHub when it starts. If there is a new version you see a notice with **What’s new** and
-  **Install & restart**; favourites, notes and pictures stay. The check can be switched off in Setup.
+  **Install & restart**; favourites, notes and pictures stay. The check can be switched off in Setup, where
+  your version stands at the top.
 - **What’s new** – after an update a window lists everything that has changed since the version you had before.
 - **Your plugins** – Setup lists the installed versions by maker, with a link to each maker's updater or website. *Scan*
   looks for newer versions where makers publish them (FabFilter, Soundtoys, Sugar Bytes, Xfer).

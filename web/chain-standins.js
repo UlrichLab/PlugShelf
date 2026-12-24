@@ -27,22 +27,22 @@ const STAND_INS = (function () {
   const MB = /pro-?mb|ozone.*dynamics|weiss ds5|\bc[46]\b|multi-?band|\bmc404\b|\bmd[34]\b/i, SHAPE = /shaperbox|volume ?shaper|kickstart|lfo ?tool|duck|sidechain/i;
   return [
     // compressors
-    ['comp', /distressor/i, [/distressor/i, FET, VCA, CLEAN_C]], ['comp', /\b17[56](-?b)?\b/i, [/\b17[56]\b/i, MU, FET, OPTO]], ['comp', FET, [FET, /distressor/i, VCA, CLEAN_C]], ['comp', /smack|vulf/i, [/distressor/i, FET, VCA, CLEAN_C]],
-    ['comp', /cl ?-?1b/i, [/cl ?-?1b/i, OPTO, MU, CLEAN_C]], ['comp', /la-?[23]a|opto|ocl-?2|tsl-?4|vla|tube limiter/i, [OPTO, MU, CLEAN_C]], ['comp', /rvox|renaissance vox|level rider/i, [OPTO, CLEAN_C]],
-    ['comp', /fairchild|\b6[67]0\b/i, [/fairchild|\b6[67]0\b/i, MU, OPTO, BUS]], ['comp', /mu\b|6386|magic death|436/i, [/vari(able)?-?mu|dyna-?mu|mjuc/i, MU, OPTO, BUS]],
-    ['comp', /2500/i, [/2500/i, SSL_BUS, BUS, CLEAN_C]], ['comp', /33609|2254|portico/i, [/33609|2254/i, BUS, SSL_BUS, CLEAN_C]], ['comp', /dbx|3630|la audio/i, [VCA, SSL_BUS, BUS, CLEAN_C]],
-    ['comp', /shadow|alpha|weiss|vintage comp|maserati/i, [/shadow hills|elysia alpha|weiss (comp|ds1)/i, BUS, SSL_BUS, MU]], ['comp', /ssl|bus|townhouse|fg-?red|red 3|\bc2\b|glue/i, [SSL_BUS, BUS, VCA, CLEAN_C]], ['comp', /./, [/pro-?c\b/i, CLEAN_C, VCA, ANY_C]],
+    ['comp', /distressor/i, [/distressor/i, FET, VCA, CLEAN_C]], ['comp', /\b17[56](-?b)?\b/i, [/\b17[56]\b/i, MU, FET, OPTO]], ['comp', FET, [FET, /distressor/i, VCA, CLEAN_C]], ['comp', /smack|vulf|ubk|arousor|germanium|retro-?vox/i, [/distressor/i, FET, VCA, CLEAN_C]],
+    ['comp', /cl ?-?1b/i, [/cl ?-?1b/i, OPTO, MU, CLEAN_C]], ['comp', /la-?[23]a|opto|ocl-?2|tsl-?4|vla|tube limiter|avalon 2044|adl 1500|weight tank|leveling amp/i, [OPTO, MU, CLEAN_C]], ['comp', /rvox|renaissance (vox|axx)|(level|vocal) rider/i, [OPTO, CLEAN_C]],
+    ['comp', /fairchild|\b6[67]0\b/i, [/fairchild|\b6[67]0\b/i, MU, OPTO, BUS]], ['comp', /mu\b|6386|magic death|436|altec|14b|culture phoenix/i, [/vari(able)?-?mu|dyna-?mu|mjuc/i, MU, OPTO, BUS]],
+    ['comp', /2500/i, [/2500/i, SSL_BUS, BUS, CLEAN_C]], ['comp', /33609|2254|portico|neve desk/i, [/33609|2254/i, BUS, SSL_BUS, CLEAN_C]], ['comp', /dbx|3630|la audio/i, [VCA, SSL_BUS, BUS, CLEAN_C]],
+    ['comp', /shadow|alpha|weiss|vintage comp|maserati/i, [/shadow hills|elysia alpha|weiss (comp|ds1)/i, BUS, SSL_BUS, MU]], ['comp', /ssl|bus|townhouse|fg-?red|red 3|\bc2\b|glue|dangerous|kramer pie|avid impact/i, [SSL_BUS, BUS, VCA, CLEAN_C]], ['comp', /./, [/pro-?c\b/i, CLEAN_C, VCA, ANY_C]],
     // equalizers
     ['eq', /pultec|puigtec|eqp|meq-?5|nobleq|bettermaker|knif/i, [PULTEC, PASSIVE, NEVE_EQ, AIR]], ['eq', /maag|\bair\b(?!eq)|clariphonic/i, [AIR, /\bbax\b|baxandall/i, PULTEC, PASSIVE]], ['eq', /\bbax\b/i, [/\bbax\b|baxandall/i, PASSIVE, PULTEC, AIR]],
-    ['eq', /massive|curve bender|chandler|fearn|cello|avalon|moog|vibe/i, [PASSIVE, PULTEC, MASTER_EQ, NEVE_EQ]], ['eq', /\bapi\b|5[56]0|eq pg/i, [API_EQ, NEVE_EQ, SSL_CH, CONSOLE]], ['eq', /neve|107[23]|108[14]|helios|focusrite isa|urs n/i, [NEVE_EQ, API_EQ, CONSOLE, PULTEC]],
+    ['eq', /massive|curve bender|chandler|fearn|cello|avalon|moog|vibe|buzz|hammer|overtone|cream|slick|millennia/i, [PASSIVE, PULTEC, MASTER_EQ, NEVE_EQ]], ['eq', /\bapi\b|5[56]0|eq pg/i, [API_EQ, NEVE_EQ, SSL_CH, CONSOLE]], ['eq', /neve|107[23]|108[14]|helios|focusrite (isa|110)|urs n|guitar channel/i, [NEVE_EQ, API_EQ, CONSOLE, PULTEC]],
     ['eq', /ssl/i, [SSL_CH, /sie-?q|sitral|classic eq/i, CONSOLE, API_EQ, PROQ]], ['eq', /sontec|gml|massenburg|maselec/i, [MASTER_EQ, PROQ, PASSIVE]], ['eq', /vintage eq/i, [PASSIVE, PULTEC, API_EQ]], ['eq', /clarity/i, [/clarity(?! m\b)/i, RES, PROQ]],
     ['eq', /weiss|pro-?q|bx_|digital|kirchhoff|linear|ozone|renaissance|\bq4\b|oxford|precision|aireq|focusrite|mcdsp|clean/i, [PROQ, DIGITAL]], ['eq', /./, [PROQ, DIGITAL, PASSIVE]],
-    ['dyneq', /soothe|resonance|gullfoss|refinement|stabilizer|shaper|clarity/i, [/soothe/i, RES, PROQ, DYN]], ['dyneq', /./, [PROQ, DYN, RES]],
+    ['dyneq', /active eq|ae ?-?400/i, [PROQ, RES, DYN]], ['dyneq', /soothe|resonance|gullfoss|refinement|stabilizer|shaper|clarity/i, [/soothe/i, RES, PROQ, DYN]], ['dyneq', /./, [PROQ, DYN, RES]],
     // preamps and channels
-    ['preamp', /610/, [P610, TUBE_PRE, NEVE_EQ, STRIP]], ['preamp', /v7[268]|telefunken|altec|voxbox|avalon|tube/i, [TUBE_PRE, P610, NEVE_EQ, STRIP]], ['preamp', /neve|107[23]|108[14]|helios/i, [NEVE_EQ, /amek|9099/i, CONSOLE, P610]],
-    ['preamp', /\bapi\b|capi|512|vision/i, [/\bapi\b/i, SSL_CH, NEVE_EQ, CONSOLE]], ['preamp', /ssl/i, [SSL_CH, CONSOLE, STRIP]], ['preamp', /./, [/channel strip x|precision channel/i, SSL_CH, CONSOLE, STRIP]],
+    ['preamp', /610/, [P610, TUBE_PRE, NEVE_EQ, STRIP]], ['preamp', /v7[268]|telefunken|altec|voxbox|avalon|tube|mpeq/i, [TUBE_PRE, P610, NEVE_EQ, STRIP]], ['preamp', /neve|107[23]|108[14]|helios/i, [NEVE_EQ, /amek|9099/i, CONSOLE, P610]],
+    ['preamp', /\bapi\b|capi|512|vision/i, [/\bapi\b/i, SSL_CH, NEVE_EQ, CONSOLE]], ['preamp', /ssl|mixhub/i, [SSL_CH, CONSOLE, STRIP]], ['preamp', /./, [/channel strip x|precision channel/i, SSL_CH, CONSOLE, STRIP]],
     // level
-    ['limiter', /vintage limiter/i, [VINT_L, TP]], ['limiter', /./, [TP, VINT_L]], ['clipper', /./, [/clip/i]], ['multiband', /ott/i, [/\bott\b/i, MB]], ['multiband', /low end/i, [/low end/i, /pro-?mb/i, MB]], ['multiband', /./, [/pro-?mb/i, MB]],
+    ['limiter', /vintage limiter|compex/i, [VINT_L, TP]], ['limiter', /./, [TP, VINT_L]], ['clipper', /./, [/clip/i]], ['multiband', /ott/i, [/\bott\b/i, MB]], ['multiband', /low end/i, [/low end/i, /pro-?mb/i, MB]], ['multiband', /./, [/pro-?mb/i, MB]],
     ['deess', /./, [/pro-?ds|weiss (deess|ds1)/i, /de-?ess/i]], ['transient', /impact|trans/i, [/transient|transgressor|smack|impact|envelope/i, /spiff/i]], ['transient', /spiff/i, [/spiff/i, /transient|transgressor|impact/i]],
     ['sidechain', /lfo|shaper/i, [SHAPE, /trackspacer/i]], ['sidechain', /./, [/trackspacer/i, SHAPE]],
     // colour
@@ -56,7 +56,7 @@ const STAND_INS = (function () {
     ['reverb', /capitol|chamber/i, [CHAMBER, ROOM, PLATE]], ['reverb', /room|realverb|reflection|rs-?1|altiverb|dre-?2000|1202/i, [ROOM, /pro-?r\b/i, HALL]], ['reverb', /blackhole|shimmer|bigsky|\bspace\b|eos|b2|bam/i, [SPACE, LEX, HALL]],
     ['reverb', /lexicon|pcm|vintageverb|224|480/i, [LEX, HALL, E250, ROOM]], ['reverb', /./, [HALL, LEX, ROOM]],
     ['delay', /201|space echo|tape|copicat|galaxy|echo farm/i, [T_ECHO, ECHOBOY, BBD, D_DELAY]], ['delay', /echoboy/i, [ECHOBOY, T_ECHO, D_DELAY]], ['delay', /bbd|memory|brigade/i, [BBD, ECHOBOY, T_ECHO]], ['delay', /./, [D_DELAY, ECHOBOY, BBD, T_ECHO]],
-    ['chorus', /micro|doubler/i, [DOUBLE, DIM, JUNO]], ['chorus', /dimension/i, [DIM, JUNO]], ['chorus', /./, [JUNO, DIM]], ['mod', /flang/i, [FLANGER, PHASER, JUNO]], ['mod', /phas/i, [PHASER, FLANGER, JUNO]],
+    ['chorus', /micro|doubler|detune|h-?3000/i, [DOUBLE, DIM, JUNO]], ['chorus', /dimension/i, [DIM, JUNO]], ['chorus', /./, [JUNO, DIM]], ['mod', /tremol/i, [/tremol/i, PHASER, FLANGER]], ['mod', /flang/i, [FLANGER, PHASER, JUNO]], ['mod', /phas/i, [PHASER, FLANGER, JUNO]],
     ['pitch', /h-?3000|h-?910|h-?8000|harmoniz/i, [/h-?3000|h-?9\d?\d?|harmoniz|eventide/i, DOUBLE, /pitch/i]], ['pitch', /./, [/alterboy|soundshifter|formant/i, /pitch|vovious/i, DOUBLE]], ['tune', /./, [/auto-?tune|melodyne|waves tune|metatune|retune/i, /alterboy|pitch/i]],
     ['filter', /mu-?tron|envelope/i, [/mu-?tron|envelope|filterfreak/i, /filter|volcano/i]], ['filter', /sherman|ms-?20/i, [/^(?!.*ms-?20 ?fx).*(sherman|ms-?20)/i, /moog|filter|volcano/i]], ['filter', /moog/i, [/moog|minimoog|filter mini/i, /filter|volcano/i]], ['filter', /./, [/filterfreak|volcano|filter/i]],
     ['width', /doubler|haas|microshift/i, [DOUBLE, IMAGE]], ['width', /./, [/imager|stereomaker|shredspread|\bs1\b/i, IMAGE]], ['meter', /loud/i, [/youlean|loudness|metering|insight|vision|metric/i, /span|meter|vu/i]], ['meter', /./, [/bx_meter|insight|metering/i, /span|meter|vision|metric|vu/i]],

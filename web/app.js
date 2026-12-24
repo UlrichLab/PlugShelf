@@ -932,7 +932,8 @@ async function renderSetup() {
   const lib = S.lib;
   const order = prefer();
   const builder = builderBox();
-  el.innerHTML = `<div class="setgrid${builder ? ' eight' : ''}">
+  el.innerHTML = `<div class="sethead"><h1>Setup</h1><span class="tag" id="appVersion">PlugShelf ${esc(S.info?.version || '')}</span>${S.update?.available ? `<span class="tag warn">${esc(S.update.latest)} available</span>` : ''}</div>
+  <div class="setgrid${builder ? ' eight' : ''}">
     <div class="box">
       <h2>Ableton Live ${S.daw.ok ? '<span class="tag ok">connected</span>' : '<span class="tag">not connected</span>'}</h2>
       <p>A small Live script lets PlugShelf put plugins on Live’s selected track.</p>
@@ -1074,7 +1075,7 @@ async function versionScan() {
 function updateBox() {
   const u = S.update || {};
   return `<div class="box">
-    <h2>PlugShelf ${esc(u.current || '')} ${u.available ? `<span class="tag warn">${esc(u.latest)} available</span>` : u.current ? '<span class="tag ok">up to date</span>' : ''}</h2>
+    <h2>PlugShelf ${esc(u.current || S.info?.version || '')} ${u.available ? `<span class="tag warn">${esc(u.latest)} available</span>` : u.current ? '<span class="tag ok">up to date</span>' : ''}</h2>
     <label class="check"><input type="checkbox" id="updateCheck" ${settings().updateCheck === false ? '' : 'checked'}> Look for a new version on GitHub when PlugShelf starts</label>
     <div class="btns" style="margin-top:10px"><button class="btn sm" id="updateNow">Check now</button><button class="btn sm" id="newsNow">What’s new</button>${u.available ? '<button class="btn sm pri" data-update-install>Install &amp; restart</button>' : ''}</div>
     <p class="hint" style="padding:12px 0 0">Your data: <span class="code">${esc(S.info?.data || '')}</span></p>

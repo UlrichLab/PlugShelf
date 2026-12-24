@@ -132,13 +132,14 @@ final class Listen {
     }
     /// The video in PlugShelf's own window. Its sound comes from a helper process of WebKit, which appears with the first sound.
     /// Nothing is measured before `hold(false)`: the page first makes sure that sound arrives, then plays from the beginning.
-    func startWeb(_ title: String) {
+    /// `mute`: nothing comes out of the speakers as long as PlugShelf listens; the measurement hears it in full.
+    func startWeb(_ title: String, mute: Bool = false) {
         let n = begin("web", title.isEmpty ? "Video" : title, .waiting, held: true)
         guard #available(macOS 14.2, *) else { return fail(n, Listen.tooOld) }
         func look(_ left: Int) {
             guard current(n) else { return }
             let own = Listen.own()
-            if !own.isEmpty { return connect(n, own, "the video") }
+            if !own.isEmpty { return connect(n, own, "the video", mute: mute) }
             if left == 0 { return fail(n, "The video’s sound was not found. Start it again, or choose “Everything this Mac plays” and play it in your browser.") }
             io.asyncAfter(deadline: .now() + 0.25) { look(left - 1) }
         }
@@ -167,7 +168,7 @@ final class Listen {
 
     /// Reads along with some processes, or with all of them (nil).
     @available(macOS 14.2, *)
-    private func connect(_ n: Int, _ from: [AudioObjectID]?, _ who: String) {
+    private func connect(_ n: Int, _ from: [AudioObjectID]?, _ who: String, mute: Bool = false) {
         io.async { [self] in
             close()
             guard current(n) else { return }
@@ -175,10 +176,10 @@ final class Listen {
             let out = from.flatMap { $0.lazy.compactMap { Listen.list($0, Listen.address(kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput)).first }.first } ?? Listen.number(Listen.system, kAudioHardwarePropertyDefaultOutputDevice)
             guard let uid = Listen.text(out, Listen.address(kAudioDevicePropertyDeviceUID)) else { return fail(n, "There is no output device for \(who). Check the audio settings.") }
             let d = from.map { CATapDescription(processes: $0, deviceUID: uid, stream: 0) } ?? CATapDescription(excludingProcesses: [], deviceUID: uid, stream: 0)
-            d.name = "PlugShelf"; d.uuid = UUID(); d.isPrivate = true; d.muteBehavior = .unmuted
+            d.name = "PlugShelf"; d.uuid = UUID(); d.isPrivate = true; d.muteBehavior = mute ? .mutedWhenTapped : .unmuted
             var status = AudioHardwareCreateProcessTap(d, &tap)
             if status != noErr {
-                let m = from.map { CATapDescription(stereoMixdownOfProcesses: $0) } ?? CATapDescription(stereoGlobalTapButExcludeProcesses: []); m.name = "PlugShelf"; m.uuid = d.uuid; m.isPrivate = true; m.muteBehavior = .unmuted
+                let m = from.map { CATapDescription(stereoMixdownOfProcesses: $0) } ?? CATapDescription(stereoGlobalTapButExcludeProcesses: []); m.name = "PlugShelf"; m.uuid = d.uuid; m.isPrivate = true; m.muteBehavior = d.muteBehavior
                 status = AudioHardwareCreateProcessTap(m, &tap)
             }
             guard status == noErr else { return fail(n, "macOS does not let PlugShelf listen to \(who). Allow it in System Settings › Privacy & Security › Screen & System Audio Recording.") }

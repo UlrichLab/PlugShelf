@@ -64,7 +64,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         buildMenu()
 
         let config = WKWebViewConfiguration()
-        config.preferences.setValue(true, forKey: "developerExtrasEnabled")
         config.userContentController.addUserScript(
             WKUserScript(source: "window.__plugshelfApp = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         // WKWebView ignores CSS app-region, so the top bar asks the window to move (and double-click zooms, like a title bar)
@@ -76,15 +75,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
               window.webkit.messageHandlers.win.postMessage(e.detail === 2 ? 'zoom' : 'drag');
             }, true);
             """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        // no "Reload" menu on a right-click; text keeps its menu with copy and paste, and the page its own menus
+        config.userContentController.addUserScript(WKUserScript(source: """
+            window.addEventListener('contextmenu', e => {
+              if (e.target.closest?.('input, textarea, [contenteditable]') || String(getSelection())) return;
+              e.preventDefault();
+            });
+            """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.userContentController.add(self, name: "win")
         // a video in the Analysis tab starts with the Start button of the page around it
         config.mediaTypesRequiringUserActionForPlayback = []
         // the search strip asks the page while Live covers the window
         if #available(macOS 14.0, *) { config.preferences.inactiveSchedulingPolicy = .none }
-        web = WKWebView(frame: .zero, configuration: config)
+        let page = PageView(frame: .zero, configuration: config)
+        page.dropped = { api.droppedSong = $0 }
+        web = page
         web.navigationDelegate = self
         web.uiDelegate = self
-        if #available(macOS 13.3, *) { web.isInspectable = true }
         web.setValue(false, forKey: "drawsBackground")
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),

@@ -2,7 +2,7 @@
 /* PlugShelf – the tab Freq Charts (beta): a frequency map that can be seen, heard and moved.
    Data: analysis-data.js, sounds: analysis-sound.js, the measuring of a song: analysis-song.js. */
 
-const AN = { inst: new Set(['kick', 'bassg', 'mvox']), refs: new Set(['pink']), last: 'mvox', zone: 'mud', eq: { hz: 300, gain: 0, q: 1.4 }, only: false, tilt: 3, sum: false, sound: 'inst', off: false, quiz: null, hover: null, drawn: false };
+const AN = { inst: new Set(['kick', 'bassg', 'mvox']), refs: new Set(['pink']), last: 'mvox', zone: 'mud', eq: { hz: 300, gain: 0, q: 1.4 }, only: false, tilt: 3, depth: true, sum: false, sound: 'inst', off: false, quiz: null, hover: null, drawn: false };
 const anHz = f => (f >= 1000 ? `${+(f / 1000).toFixed(f >= 10000 ? 0 : 1)} kHz` : `${Math.round(f)} Hz`), anShort = f => (f >= 1000 ? `${+(f / 1000).toFixed(1)}k` : `${Math.round(f)}`);
 const anRange = (a, b) => (b < 1000 ? `${a}–${b} Hz` : a >= 1000 ? `${+(a / 1000).toFixed(1)}–${+(b / 1000).toFixed(1)} kHz` : `${a} Hz–${+(b / 1000).toFixed(1)} kHz`);
 const anNote = f => { const n = Math.round(69 + 12 * Math.log2(f / 440)); return ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'][((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1); };
@@ -25,13 +25,13 @@ function anScale(w, h, lo, hi, tilt = 3, m = { l: 44, r: 14, t: 58, b: 24 }) {
     db: py => hi - (py - m.t) / ph * (hi - lo) };
 }
 const anPath = (s, fn, step = 1) => { let d = ''; for (let px = 0; px <= s.pw; px += step * 4) { const f = Math.min(20000, s.f(s.m.l + px)); d += `${d ? 'L' : 'M'}${(s.m.l + px).toFixed(1)} ${s.y(fn(f), f).toFixed(1)}`; } return d; };
-function anGrid(s, { zones = true, notes = true } = {}) {
+function anGrid(s, { zones = true, notes = true, depth = 0 } = {}) {
   const { m, pw, ph } = s, b = m.t + ph;
   let o = '';
-  AN_PARTS.forEach(([n, lo, hi], i) => { const x = s.x(lo), w = s.x(hi) - x; o += `<rect x="${x}" y="${m.t}" width="${w}" height="${ph}" class="part p${i % 2}"/><text x="${x + w / 2}" y="${m.t - 6}" class="pn">${w > 52 ? n : ''}</text>`; });
+  AN_PARTS.forEach(([n, lo, hi], i) => { const x = s.x(lo), w = s.x(hi) - x; o += `<rect x="${x}" y="${m.t - depth}" width="${w}" height="${ph + depth}" class="part p${i % 2}"/><text x="${x + w / 2}" y="${m.t - depth - 6}" class="pn">${w > 52 ? n : ''}</text>`; });
   for (const f of [20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 20000]) {
     const big = /^[125]0*$/.test(f), x = s.x(f);
-    o += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${b}" class="${big ? 'g big' : 'g'}"/>${big || (pw > 760 && /^[3478]0*$/.test(f)) ? `<text x="${x}" y="${b + 13}" class="ax${big ? ' big' : ''}">${anShort(f)}</text>` : ''}`;
+    o += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${b}" class="${big ? 'g big' : 'g'}"/>${big || (pw > 760 && /^[347]0*$/.test(f)) ? `<text x="${x}" y="${b + 13}" class="ax${big ? ' big' : ''}">${anShort(f)}</text>` : ''}`;
   }
   for (let d = Math.ceil(s.lo / 6) * 6; d <= s.hi; d += 6) o += `<line x1="${m.l}" x2="${m.l + pw}" y1="${s.raw(d)}" y2="${s.raw(d)}" class="g${d % 12 ? '' : ' big'}"/>${d % 12 ? '' : `<text x="${m.l - 7}" y="${s.raw(d) + 3}" class="ay">${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)}</text>`}`;
   if (notes) for (let n = 1; n <= 10; n++) { const f = anFreq(12 * n + 12); if (f > 20 && f < 20000) o += `<text x="${s.x(f)}" y="${b + 23}" class="nt">C${n}</text>`; }
@@ -66,15 +66,55 @@ async function anPlay(on = true) {
 /** After a change of the choice: what plays follows. */
 function anChanged() { anDraw(); anSide(); if (AnPlay.on) { AN.sound === 'inst' && !AN.inst.size ? anPlay(false) : anPlay(); } else anTools(); }
 
+// Oblique projection. The front plane keeps the EQ, reference and range coordinates.
+function anLayers(s, instruments, dx, dy) {
+  const left = s.m.l, right = left + s.pw, base = s.m.t + s.ph;
+  const ordered = instruments.filter(i => i.id !== AN.last);
+  if (AN.inst.has(AN.last)) ordered.push(anInst(AN.last));
+  const step = dy / (ordered.length - 1);
+  let html = '';
+  for (const f of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) {
+    html += `<path d="M${s.x(f)} ${base}l${dx} ${-dy}" class="g big"/>`;
+  }
+  s.layers = ordered.map((i, index) => {
+    const z = 1 - index / (ordered.length - 1);
+    const x = dx * z, y = -dy * z, path = anPath(s, anLine(i.id));
+    const label = step >= 14 || !z || z === 1;
+    html += `<g transform="translate(${x} ${y})" pointer-events="none">
+      <defs><linearGradient id="depth-${i.id}" x2="0" y2="1">
+        <stop stop-color="${i.c}" stop-opacity=".44"/><stop offset="1" stop-color="${i.c}" stop-opacity=".03"/>
+      </linearGradient></defs>
+      <path d="M${left} ${base}H${right}" stroke="${i.c}" opacity=".28"/>
+      <path d="${path}L${right} ${base}H${left}Z" stroke="none" fill="url(#depth-${i.id})"/>
+      <path d="M${left} ${s.raw(0)}H${right}" stroke="${i.c}" stroke-dasharray="2 5" opacity=".48"/>
+      <path d="${path}" pointer-events="stroke" style="cursor:pointer" stroke="${i.c}" class="cl${z ? '' : ' on'}" data-inst="${i.id}"/>
+      ${label ? `<text x="${right + 7}" y="${base + 3}" data-inst="${i.id}" pointer-events="all" style="cursor:pointer;fill:${i.c}">${esc(i.name)}</text>` : ''}
+    </g>`;
+    return { i, x, y };
+  });
+  return html;
+}
+
 function anDraw() {
   const box = $('#anChart');
   if (!box || !box.clientWidth) return;
-  const w = box.clientWidth, h = Math.max(300, Math.min(420, w * .36)), t = AN.tilt, s = AN.scale = anScale(w, h, t === 0 ? -48 : -36, t === 0 ? 24 : 15, t);
   const z = anZone(AN.zone), q = AN.quiz, hide = q && !q.gone;
-  let o = anGrid(s);
+  const available = !q && AN.inst.size > 1, depth = available && AN.depth;
+  const toggle = $('#anDepth');
+  toggle.disabled = !available;
+  toggle.title = available ? 'Separate instrument curves in depth' : 'Choose at least two instruments outside ear training';
+  toggle.classList.toggle('on', !!depth);
+  toggle.setAttribute('aria-pressed', !!depth);
+  $('#anAngle').hidden = !depth;
+  const w = box.clientWidth, h = Math.max(300, Math.min(420, w * .36)) + (depth ? 70 : 0), t = AN.tilt;
+  const dx = depth ? Math.round(w * .075) : 0, dy = depth ? Math.round(h * $('#anAngle').value / 100) : 0;
+  const margins = depth ? { l: 44, r: dx + 125, t: 58 + dy, b: 24 } : undefined;
+  const s = AN.scale = anScale(w, h, t === 0 ? -48 : -36, t === 0 ? 24 : 15, t, margins);
+  let o = anGrid(s, { depth: dy });
   if (z && !hide) o += `<rect x="${s.x(z.lo)}" y="${s.m.t}" width="${s.x(z.hi) - s.x(z.lo)}" height="${s.ph}" class="zfill"/><line x1="${s.x(z.ex)}" x2="${s.x(z.ex)}" y1="${s.m.t}" y2="${s.m.t + s.ph}" class="zex"/>`;
   const l = [...AN.inst].map(anInst), base = s.m.t + s.ph;
-  for (const i of l) { const d = anPath(s, anLine(i.id)); o += `<path d="${d}L${s.m.l + s.pw} ${base}L${s.m.l} ${base}Z" fill="${i.c}" class="cf"/><path d="${d}" stroke="${i.c}" class="cl${AN.last === i.id ? ' on' : ''}" data-inst="${i.id}"/>`; }
+  if (depth) o += anLayers(s, l, dx, dy);
+  else for (const i of l) { const d = anPath(s, anLine(i.id)); o += `<path d="${d}L${s.m.l + s.pw} ${base}L${s.m.l} ${base}Z" fill="${i.c}" class="cf"/><path d="${d}" stroke="${i.c}" class="cl${AN.last === i.id ? ' on' : ''}" data-inst="${i.id}"/>`; }
   if (AN.sum && l.length > 1) o += `<path d="${anPath(s, f => anSumAt(f))}" class="csum"/>`;
   for (const [id, , c, fn] of anRefs()) if (AN.refs.has(id)) o += `<path d="${anPath(s, fn)}" stroke="${c}" class="cref"/>`;
   // where several are about equally loud
@@ -127,7 +167,7 @@ function anTools() {
     <label class="vol" title="Volume">${svg('<path d="M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6"/>')}<input type="range" id="anVol" min="0" max="1" step=".01" value="${AnPlay.vol}" aria-label="Volume"></label>
     ${wait ? `<span class="hint">Preparing ${wait} sound${wait > 1 ? 's' : ''}…</span>` : ''}<span class="grow"></span>
     ${q ? '' : `<span class="eqv"><b>EQ</b> <label><input id="anEqHz" value="${Math.round(e.hz)}" size="5" inputmode="numeric" aria-label="Frequency in hertz"> Hz</label> <label><input id="anEqDb" value="${e.gain.toFixed(1).replace('-', '−')}" size="4" aria-label="Gain in dB"> dB</label> <label>Q <input id="anEqQ" value="${e.q.toFixed(1)}" size="3" aria-label="Width (Q)"></label></span>
-    <button class="btn sm${AN.off ? '' : ' on'}" id="anOff" title="Compare with and without the EQ. Both are matched in loudness.">${AN.off ? 'EQ off' : 'EQ on'}</button><button class="btn sm" id="anFlat" ${e.gain || AN.only ? '' : 'disabled'}>Reset</button>`}`;
+    <span style="display:inline-flex;gap:8px"><button class="btn sm${AN.off ? '' : ' on'}" id="anOff" title="Compare with and without the EQ. Both are matched in loudness.">${AN.off ? 'EQ off' : 'EQ on'}</button><button class="btn sm" id="anFlat" ${e.gain || AN.only ? '' : 'disabled'}>Reset</button></span>`}`;
 }
 
 function anSide() {
@@ -160,7 +200,7 @@ function renderFreq() {
   if (!AN.drawn) {
     AN.drawn = true;
     $('#freq').innerHTML = `<header class="anhead"><div><h1>Frequency Charts <span class="beta">Beta phase</span></h1><p>See and hear where sounds live, and train your ears.</p></div></header>
-      <section class="hpanel anmap"><header><div><h2>Frequency map</h2><p>Click a range such as Mud or Presence to hear it. Drag the white point to move the EQ. The curves are examples drawn from mixing literature, the singers and instruments are real recordings (<a href="https://github.com/UlrichLab/PlugShelf/blob/main/web/sounds/CREDITS.md" target="_blank">who plays</a>), the synthesizers are calculated.</p></div><button class="btn" id="anQuiz">Train your ears</button></header>
+      <section class="hpanel anmap"><header><div><h2>Frequency map</h2><p>Click a range such as Mud or Presence to hear it. Drag the white point to move the EQ. In 3D, click a curve to bring it forward. Dots mark its 0 dB line. The curves are examples drawn from mixing literature, the singers and instruments are real recordings (<a href="https://github.com/UlrichLab/PlugShelf/blob/main/web/sounds/CREDITS.md" target="_blank">who plays</a>), the synthesizers are calculated.</p></div><input id="anAngle" type="range" min="14" max="42" value="30" aria-label="Layer depth" title="Layer depth" style="width:76px;accent-color:var(--accent)" hidden><button class="btn" id="anDepth" aria-pressed="false">3D layers</button><button class="btn" id="anQuiz">Train your ears</button></header>
         <div class="antools" id="anTools"></div><input type="file" id="anFile" accept="audio/*" hidden>
         <div id="anChart"><canvas id="anCanvas"></canvas><svg id="anSvg"></svg></div><div id="anRanges"></div>
         <div id="anSide"></div><div id="anPick"></div>
@@ -217,11 +257,32 @@ function anSpectrum() {
 function anHoverAt(px, py) {
   const s = AN.scale, el = $('#anHover');
   if (!el || !s) return;
+  let guides = '';
+  if (s.layers) {
+    // Snap to the closest projected stroke, then mark the same frequency on every plane.
+    let nearest = 14, offset = 0;
+    for (const { i, x, y } of s.layers) {
+      const f = s.f(px - x);
+      if (f < 20 || f > 20000) continue;
+      const distance = Math.abs(py - y - s.y(anLine(i.id)(f), f));
+      if (distance < nearest) { nearest = distance; offset = x; }
+    }
+    px -= offset;
+    if (nearest < 14) py = Math.max(py, s.m.t);
+    const f = s.f(px);
+    const rear = s.layers[0], base = s.m.t + s.ph;
+    guides += `<path d="M${px} ${base}l${rear.x} ${rear.y}" stroke="#e0e5f1" opacity=".65"/>`;
+    for (const { i, x, y } of s.layers) {
+      const point = s.y(anLine(i.id)(f), f) + y;
+      guides += `<path d="M${px + x} ${point}V${s.m.t + s.ph + y}" stroke="${i.c}" stroke-dasharray="3 3"/>
+        <circle cx="${px + x}" cy="${point}" r="3.5" fill="${i.c}" stroke="#111"/>`;
+    }
+  }
   if (px < s.m.l || px > s.m.l + s.pw || py < s.m.t || py > s.m.t + s.ph) { el.innerHTML = ''; return; }
   const f = s.f(px), q = AN.quiz && !AN.quiz.gone, z = AN_ZONES.filter(z => f >= z.lo && f <= z.hi).map(z => z.name).join(', ');
   const l = q ? [] : [...AN.inst].map(anInst).map(i => [i.name, i.c, anLine(i.id)(f)]).filter(x => x[2] > -24).sort((a, b) => b[2] - a[2]).slice(0, 6);
   const w = 148, h = 22 + (z && !q ? 14 : 0) + l.length * 14, x = px + w + 16 > s.m.l + s.pw ? px - w - 10 : px + 10, y = Math.min(py, s.m.t + s.ph - h - 4);
-  el.innerHTML = `<line x1="${px}" x2="${px}" y1="${s.m.t}" y2="${s.m.t + s.ph}" class="hl"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" class="hb"/><text x="${x + 9}" y="${y + 15}" class="ht">${anHz(f)}${f < 5000 ? ` · ${anNote(f)}` : ''}</text>${z && !q ? `<text x="${x + 9}" y="${y + 29}" class="hz">${z}</text>` : ''}${l.map(([n, c, v], k) => `<text x="${x + 9}" y="${y + (z ? 43 : 29) + k * 14}" style="fill:${c}" class="hi">${esc(n)}</text><text x="${x + w - 9}" y="${y + (z ? 43 : 29) + k * 14}" class="hv">${anDb(v)}</text>`).join('')}`;
+  el.innerHTML = guides + `<line x1="${px}" x2="${px}" y1="${s.m.t}" y2="${s.m.t + s.ph}" class="hl"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" class="hb"/><text x="${x + 9}" y="${y + 15}" class="ht">${anHz(f)}${f < 5000 ? ` · ${anNote(f)}` : ''}</text>${z && !q ? `<text x="${x + 9}" y="${y + 29}" class="hz">${z}</text>` : ''}${l.map(([n, c, v], k) => `<text x="${x + 9}" y="${y + (z ? 43 : 29) + k * 14}" style="fill:${c}" class="hi">${esc(n)}</text><text x="${x + w - 9}" y="${y + (z ? 43 : 29) + k * 14}" class="hv">${anDb(v)}</text>`).join('')}`;
 }
 
 /* ---------- ear training ---------- */
@@ -287,6 +348,8 @@ function anKey(id) {
 }
 function bindAnalysis() {
   const root = $('#freq'), sv = $('#anSvg'), pos = e => { const r = sv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  $('#anDepth').onclick = () => { AN.depth = !AN.depth; anDraw(); };
+  $('#anAngle').oninput = anDraw;
   AnPlay.changed = () => S.view === 'freq' && anTools();
   root.addEventListener('click', async e => {
     const t = e.target.closest('[data-zone],[data-key],[data-pick],[data-ref],[data-set],[data-sound],[data-hear],[data-clash],[data-level],[data-ab],[data-answer],button[id]');
@@ -338,6 +401,10 @@ function bindAnalysis() {
   let drag = false;
   sv.addEventListener('pointerdown', e => {
     const [x, y] = pos(e), s = AN.scale;
+    if (!e.button && s.layers && e.target.dataset.inst) {
+      AN.last = e.target.dataset.inst;
+      anDraw(); anSide(); return;
+    }
     if (e.button || e.target.closest('[data-zone]') || x < s.m.l || x > s.m.l + s.pw || y < s.m.t || y > s.m.t + s.ph) return;
     if (AN.quiz) { if (AN.quiz.level === 3) anQuizAnswer(null, s.f(x)); return; }
     drag = true; AN.only = false; AN.off = false; sv.setPointerCapture(e.pointerId); move(x, y); if (!AnPlay.on) anPlay();
@@ -346,7 +413,7 @@ function bindAnalysis() {
   sv.addEventListener('pointermove', e => { const [x, y] = pos(e); if (drag) move(x, y); anHoverAt(x, y); });
   sv.addEventListener('pointerleave', () => { if ($('#anHover')) $('#anHover').innerHTML = ''; });
   for (const n of ['pointerup', 'pointercancel']) sv.addEventListener(n, () => { if (drag) { drag = false; anSide(); } });
-  sv.addEventListener('dblclick', e => { if (AN.quiz || e.target.closest('[data-zone]')) return; AN.eq.gain = 0; anApply(); anDraw(); anSide(); anTools(); });
+  sv.addEventListener('dblclick', e => { if (AN.quiz || e.target.closest('[data-zone]') || (AN.scale.layers && e.target.dataset.inst)) return; AN.eq.gain = 0; anApply(); anDraw(); anSide(); anTools(); });
   sv.addEventListener('wheel', e => {
     const [x, y] = pos(e), s = AN.scale;
     if (AN.quiz || Math.hypot(x - s.x(AN.eq.hz), y - s.raw(AN.eq.gain)) > 36) return;      // elsewhere the page scrolls

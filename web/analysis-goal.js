@@ -20,7 +20,10 @@ const GOALS = [
   { id: 'mix', name: 'Mix for a mastering engineer', lufs: null, tp: -3, own: false, raw: true, how: 'Loudness does not matter yet. Leave room above the peaks and take the limiter off the main track.',
     file: ['WAV, 32-bit float or 24 bit, stereo', 'The rate of your project, no conversion', 'No limiter, no Normalize, no dither'], src: [] },
 ];
-const songGoal = () => GOALS.find(g => g.id === settings().songGoal) || GOALS[0];
+const goalSet = () => GOALS.find(g => g.id === settings().songGoal) || GOALS[0];
+/** A reference is finished: it has nowhere to go and nothing to reach. */
+const GOAL_NONE = { id: 'none', name: '', lufs: null, tp: Infinity };
+const songGoal = () => (songIsRef() ? GOAL_NONE : goalSet());
 /** The ceiling for this song: Spotify wants more room when a master is louder than its level. */
 const goalPeak = (d = SONG.d) => { const g = songGoal(); return g.id === 'spotify' && d?.integrated > g.lufs + .5 ? -2 : g.tp; };
 

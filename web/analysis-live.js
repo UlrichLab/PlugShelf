@@ -3,7 +3,7 @@
    stage: every sound at its place between left and right, high sounds up, low sounds down, the last seconds running away to the back.
    While it plays the data comes 24 times a second; afterwards the timeline shows any second of the song again. */
 
-const LV = { queue: [], n: 0, run: -1, on: false, cur: null, avg: null, hold: null, holdAt: null, slow: null, past: [], at: null, pin: null, m: -70, p: -120, ref: -20 };
+const LV = { queue: [], n: 0, run: -1, on: false, cur: null, avg: null, hold: null, holdAt: null, slow: null, past: [], at: null, pin: null, m: -70, p: -120, ref: -20, waterfall: false };
 const LV_B = 60, LV_S = 30, LV_P = 13, LV_DEPTH = 8, lvHz = (b, per = 6) => 20 * 2 ** ((b + .5) / per);      // the spectrum: 6 bands per octave, the stage: 3
 /** How BS.1770 weighs a frequency: less below 60 Hz, up to 4 dB more above 2 kHz. */
 const lvWeigh = (n, per) => Array.from({ length: n }, (_, b) => { const f = lvHz(b, per); return 10 ** ((20 * Math.log10(f * f / (f * f + 38.1 * 38.1)) + 4 / (1 + (1650 / f) ** 2.6) - .69) / 10); });
@@ -34,7 +34,7 @@ async function lvPoll() {
   }
   lvPoll.on = false;
 }
-function lvReset() { Object.assign(LV, { queue: [], n: 0, cur: null, avg: null, hold: null, slow: null, past: [], at: null, pin: null, m: -70, p: -120, ref: -20, clock: null }); }
+function lvReset() { Object.assign(LV, { queue: [], n: 0, cur: null, avg: null, hold: null, holdAt: null, show: null, c: null, sh: null, slow: null, past: [], at: null, pin: null, m: -70, p: -120, ref: -20, clock: null }); }
 function lvLoop() {
   if (LV.on) return;
   LV.on = true;
@@ -58,16 +58,29 @@ function lvTake(f) {
   for (let i = 0; i < LV_B; i++) { LV.avg[i] += (b[i] - LV.avg[i]) * .16; const v = lvDb(b[i]) + 3; if (v >= LV.hold[i]) { LV.hold[i] = v; LV.holdAt[i] = 0; } else if (++LV.holdAt[i] > 14) LV.hold[i] -= .7; }
   for (let i = 0; i < x.length; i++) { LV.slow[i] += (x[i] - LV.slow[i]) * .05; LV.show[i] += (x[i] - LV.show[i]) * (x[i] > LV.show[i] ? .75 : .22); }
   const top = lvTop(b); LV.ref += (top - LV.ref) * (top > LV.ref ? .3 : .01);
-  if (f.n % 6 === 0) { LV.past.unshift({ t: f.t, e: lvElements(LV.show, LV.slow, LV.ref), row: lvRow(LV.show, LV.ref) }); if (LV.past.length > LV_DEPTH * 4 + 1) LV.past.pop(); }
+  if (f.n % 6 === 0) { LV.past.unshift({ t: f.t, bands: LV.avg.slice(), e: lvElements(LV.show, LV.slow, LV.ref), row: lvRow(LV.show, LV.ref) }); if (LV.past.length > LV_DEPTH * 4 + 1) LV.past.pop(); }
 }
 /** A second of the finished song; without one the whole song. */
 function lvAt(sec) {
   const d = SONG.d, l = d?.fields;
-  if (!d?.done || !l?.length) return;
+  if (!d?.done) return;
+  const s = sec === null ? null : Math.floor(sec);
+  if (!l?.length || (s !== null && !l[s])) {
+    // The FFT needs a full window. The timeline can have one more second than the stage.
+    const pin = LV.pin;
+    lvReset();
+    LV.at = s;
+    LV.pin = pin;
+    LV.m = s === null ? d.integrated : d.shorts[s];
+    LV.p = s === null ? d.truePeak : d.peaks[s];
+    LV.c = s === null ? d.correlation : d.correlations?.[s];
+    lvDraw();
+    return;
+  }
   if (LV.fields !== l) { LV.fields = l; const raw = l.map(lvField), b = raw.map(lvBands); LV.sec = raw.map(lvFold); LV.mean = b[0].map((_, i) => b.reduce((a, x) => a + x[i], 0) / b.length); LV.most = b[0].map((_, i) => Math.max(...b.map(x => lvDb(x[i])))); LV.bands = b; LV.all = LV.sec[0].map((_, i) => LV.sec.reduce((a, x) => a + x[i], 0) / l.length); LV.top = Math.max(...b.map(lvTop)); }
-  const s = sec === null ? null : Math.max(0, Math.min(l.length - 1, Math.floor(sec))), show = s ?? d.shorts.reduce((a, v, i) => (i < l.length && v > d.shorts[a] ? i : a), 0);
+  const show = s ?? d.shorts.reduce((a, v, i) => (i < l.length && v > d.shorts[a] ? i : a), 0);
   LV.at = s; LV.avg = s === null ? LV.mean : LV.bands[s]; LV.hold = s === null ? LV.most : LV.bands[s].map(lvDb); LV.m = s === null ? d.integrated : d.shorts[s]; LV.p = s === null ? d.truePeak : d.peaks[s]; LV.c = s === null ? d.correlation : d.correlations?.[s]; LV.ref = LV.top; LV.show = LV.sec[show];
-  LV.past = []; for (let k = 0; k <= LV_DEPTH && show - k >= 0; k++) LV.past.push({ t: show - k, e: lvElements(LV.sec[show - k], LV.all, LV.ref), row: lvRow(LV.sec[show - k], LV.ref) });
+  LV.past = []; for (let k = 0; k <= LV_DEPTH && show - k >= 0; k++) LV.past.push({ t: show - k, bands: LV.bands[show - k], e: lvElements(LV.sec[show - k], LV.all, LV.ref), row: lvRow(LV.sec[show - k], LV.ref) });
   LV.sh = show; lvDraw();
 }
 
@@ -104,7 +117,10 @@ function lvDraw() {
   const box = $('#sgLive');
   if (!box || box.hidden) return;
   const h = Math.max(260, Math.min(360, box.clientWidth * .27));
-  lvSpectrum(h); lvStage(h); songNeedle(LV.c);
+  lvSpectrum(h);
+  if (LV.waterfall) lvWaterfall(h);
+  else lvStage(h);
+  songNeedle(LV.c);
 }
 function lvSpectrum(h) {
   const c = lvCanvas('#lvSpec', h); if (!c) return;
@@ -134,7 +150,69 @@ function lvSpectrum(h) {
   // the lines of where the song is going
   const goal = songGoal(); g.textAlign = 'left';
   if (goal.lufs !== null) { g.fillStyle = '#6aa8ff'; g.fillRect(mx - 3, y(goal.lufs), 36, 2); g.textAlign = 'right'; g.fillText(String(goal.lufs).replace('-', '−'), mx - 5, y(goal.lufs) + 4); }
-  g.fillStyle = '#ff6b6b'; g.fillRect(mx + 41, y(goalPeak()), 36, 2);
+  if (isFinite(goalPeak())) { g.fillStyle = '#ff6b6b'; g.fillRect(mx + 41, y(goalPeak()), 36, 2); }
+}
+/** Same weighted band power as lvSpectrum. The front ridge is the selected second or the current live average. */
+function lvWaterfall(h) {
+  const canvas = lvCanvas('#lvStage', h);
+  if (!canvas) return;
+  const [g, w] = canvas, live = SONG.st.state === 'running';
+  const front = h - 26, rise = h * .38, shift = w * .17;
+  const left = 34, width = w - left - shift - 42, height = front - rise - 18;
+  const x = (fraction, z) => left + width * fraction + z * shift;
+  const y = (db, z) => front - z * rise - height * Math.max(0, Math.min(1, 1 + db / 66));
+  const line = (x0, y0, x1, y1, color) => {
+    g.strokeStyle = color;
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  };
+  const time = live ? LV.clock : LV.sh;
+  const current = live ? LV.avg : LV.past[0]?.bands;
+  g.fillStyle = '#bbc2cd';
+  if (!current) {
+    g.textAlign = 'center';
+    g.fillText(live ? 'Waiting for spectrum…' : 'No complete spectrum for this second', w / 2, h / 2);
+    return;
+  }
+  g.textAlign = 'right';
+  g.fillText('dB', left - 6, y(0, 0) - 13);
+  for (let db = 0; db >= -60; db -= 12) {
+    g.fillText(String(db), left - 6, y(db, 0) + 3);
+    line(left, y(db, 0), x(0, 1), y(db, 1), '#ffffff24');
+    line(x(0, 1), y(db, 1), x(1, 1), y(db, 1), '#ffffff14');
+  }
+  g.textAlign = 'center';
+  for (const f of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) {
+    const u = Math.log2(f / 20) / 10;
+    line(x(u, 0), front, x(u, 1), y(-66, 1), '#ffffff2b');
+    g.fillText(anShort(f), x(u, 0), front + 15);
+  }
+  g.textAlign = 'left';
+  for (let sec = 0; sec <= LV_DEPTH; sec += 2) {
+    const z = sec / LV_DEPTH, floor = y(-66, z);
+    line(x(0, z), floor, x(1, z), floor, '#ffffff33');
+    g.fillText(sec ? '−' + sec + ' s' : live ? 'Now' : songTime(time), x(1, z) + 7, floor + 3);
+  }
+  const ridge = (bands, z) => {
+    const path = new Path2D();
+    bands.forEach((v, i) => path.lineTo(x((i + .5) / LV_B, z), y(lvDb(v), z)));
+    const area = new Path2D(path);
+    area.lineTo(x(1 - .5 / LV_B, z), y(-66, z));
+    area.lineTo(x(.5 / LV_B, z), y(-66, z));
+    const fill = g.createLinearGradient(0, y(0, z), 0, y(-66, z));
+    fill.addColorStop(0, z ? '#377894aa' : '#52eaaab0');
+    fill.addColorStop(1, '#10172035');
+    g.globalAlpha = 1 - z * .55;
+    g.fillStyle = fill; g.fill(area);
+    g.strokeStyle = z ? '#79c8f2' : '#7dffb0';
+    g.lineWidth = z ? 1 : 2;
+    g.stroke(path);
+  };
+  for (let i = LV.past.length - 1; i >= 0; i--) {
+    const row = LV.past[i], z = (time - row.t) / LV_DEPTH;
+    if (z > 0 && z <= 1) ridge(row.bands, z);
+  }
+  ridge(current, 0);
+  g.globalAlpha = 1; g.lineWidth = 1;
 }
 function lvStage(h) {
   const c = lvCanvas('#lvStage', h); if (!c) return;

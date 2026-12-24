@@ -3,6 +3,32 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.10.0 – 2026-12-24
+
+### Chains
+- **97 new chains from interviews with the engineers** who made the records: vocals, drums, bass, guitars, keys, sends, mix bus and mastering, from pop and hip-hop to dub and techno. Each names its source and says which figures come from the interview and where the order was not told.
+- **Four famous chains rewritten** after what the engineers said: *Take Care*, *Get Lucky*, *Sorry* and the mastering chain of Luca Pretolesi. *Blonde* is gone: nothing confirmed it, and it was the same as another chain.
+- **More figures from the interviews** in about 25 chains that were already there, and one order put right.
+- **Closer stand-ins:** plugins you do not own are replaced more precisely, for example gates, bus compressors and active EQs.
+
+### Freq Charts
+- **3D layers:** pull the instruments apart in depth, with a slider for how far. They are on from the start; *3D layers* switches back to the flat view. Click a curve to bring it to the front; the mouse shows the same frequency on every layer.
+
+### Analysis
+- **Clearer start in three steps:** first choose *My own song* or *A reference*, then where it comes from, then where it should go. Each choice only shows the sources that fit, and the inputs of the sound card have their own list.
+- **Drop a song on the tab:** an audio file is measured within seconds, without playing it. A click on the field opens the file window.
+- **Mute a YouTube video:** a box keeps it from the speakers while it is measured. It still takes as long as the video.
+- **References are no longer judged:** a finished song by someone else gets no loudness target and no advice. Save it as a profile and compare your own song with it.
+- **3D waterfall:** the spectrum in 60 bands with the last eight seconds behind it, live and for any second of the finished song. A link above the stereo stage switches to it.
+- **Phase problems over time:** the Correlation tile counts the seconds in which left and right work against each other. They are marked violet under the loudness curve, and a click on the tile leads to the lowest one.
+- **Clearer dynamics:** the band from quiet to loud moments always fits into the picture, and what the codec cut away is no longer judged.
+
+### Setup
+- **Your version at the top:** Setup now shows which version of PlugShelf you have, and whether a newer one is out.
+
+### Stability
+- A right-click on the page no longer opens a menu with *Reload* and *Inspect Element*. Copy and paste in text fields still work.
+
 ## 0.9.0 – 2026-12-24
 
 ### Chains

@@ -18,19 +18,22 @@ const ytSay = (func, ...args) => $('#ytFrame')?.contentWindow?.postMessage(JSON.
 /** One after the other, so that a short stop and the going on cannot overtake each other. */
 const ytHold = (on, start = false) => (YT.line = (YT.line || Promise.resolve()).then(() => api.post('/api/listen/hold', { on, start })).catch(() => {}));
 
+/** Without sound: macOS keeps it from the speakers, the measurement hears all of it. */
+const ytMuted = () => !!settings().ytMute;
 /** The line with the link, and the player once it is needed. Kept apart from the rest, which is drawn again and again. */
 function ytBox() {
   const el = $('#sgWeb'), on = SONG.src === 'yt';
   if (!el) return;
   el.hidden = !on;
   if (!on) { if (YT.id) ytEnd(); el.innerHTML = ''; return; }
-  if (!$('#ytLink')) el.innerHTML = `<div class="ytl"><input class="field" id="ytLink" type="url" placeholder="Paste a YouTube link" aria-label="YouTube link" value="${esc(YT.link)}" spellcheck="false" autocomplete="off"></div><div id="ytPlay" hidden></div><p class="hint" id="ytHint"></p>`;
+  if (!$('#ytLink')) el.innerHTML = `<div class="ytl"><input class="field" id="ytLink" type="url" placeholder="Paste a YouTube link" aria-label="YouTube link" value="${esc(YT.link)}" spellcheck="false" autocomplete="off"></div><label class="ytm"><input type="checkbox" id="ytMute" ${ytMuted() ? 'checked' : ''}> Mute the video while measuring</label><div id="ytPlay" hidden></div><p class="hint" id="ytHint"></p>`;
+  $('#ytMute').disabled = !!YT.id || songRun();
   ytHint();
 }
 function ytHint() {
   const el = $('#ytHint'); if (!el) return;
   el.classList.toggle('bad', !!YT.err);
-  el.innerHTML = YT.err ? `${esc(YT.err)}${YT.blocked ? ' <button class="linkbtn" id="ytOut">Open it in the browser and listen to this Mac</button>' : ''}` : esc(YT.msg || 'The video plays here from start to end and is measured as you hear it; it is loaded from YouTube, nothing is saved. The balance is reliable. YouTube turns loud songs down, so the original can be louder than the number shown, and advertising in the middle would be measured too.');
+  el.innerHTML = YT.err ? `${esc(YT.err)}${YT.blocked ? ' <button class="linkbtn" id="ytOut">Open it in the browser and listen to this Mac</button>' : ''}` : esc(YT.msg || `The video plays here from start to end and is measured ${ytMuted() ? 'without a sound from the speakers' : 'as you hear it'}; it is loaded from YouTube, nothing is saved. The balance is reliable. YouTube turns loud songs down, so the original can be louder than the number shown, and advertising in the middle would be measured too.`);
 }
 function ytFail(why, blocked = false) { ytEnd(); if (songRun()) api.post('/api/listen/stop', {}).catch(() => {}); Object.assign(YT, { err: why, blocked }); ytHint(); }
 function ytEnd() { clearInterval(YT.timer); clearTimeout(YT.late); const p = $('#ytPlay'); if (p) { p.hidden = true; p.innerHTML = ''; } Object.assign(YT, { id: null, stage: null, msg: '' }); songTools(); }
@@ -58,7 +61,7 @@ window.addEventListener('message', e => {
   if (m.event === 'onError') { const c = +m.info; return ytFail(c === 100 ? 'This video does not exist any more, or it is private.' : c === 101 || c === 150 ? 'The owner of this video does not allow it to play outside of YouTube.' : 'YouTube cannot play this video here.', c !== 100); }
   if (m.event === 'onReady' || m.event === 'initialDelivery') {
     clearInterval(YT.timer);
-    if (YT.stage === 'load') { YT.stage = 'play'; YT.msg = 'Waiting for the video. If it does not start by itself, press play in it.'; ytSay('addEventListener', 'onStateChange'); ytSay('addEventListener', 'onError'); ytSay('unMute'); ytSay('setVolume', 100); ytSay('playVideo'); ytHint(); }
+    if (YT.stage === 'load') { YT.stage = 'play'; YT.msg = 'Waiting for the video. If it does not start by itself, press play in it.'; ytSay('addEventListener', 'onStateChange'); ytSay('addEventListener', 'onError'); ytSay('unMute'); ytSay('setVolume', ytMuted() ? 1 : 100); ytSay('playVideo'); ytHint(); }      // muted: next to nothing is heard until macOS takes over
   }
   const i = m.info;
   if (m.event === 'onStateChange') ytState(+i);
@@ -79,7 +82,7 @@ function ytState(s) {
 }
 async function ytListen() {
   YT.stage = 'check'; YT.msg = 'Checking the sound …'; ytHint();
-  await songStart(null, { kind: 'web', name: YT.title });
+  await songStart(null, { kind: 'web', name: YT.title, mute: ytMuted() });
 }
 /** Called with every new state of the measurement: once sound arrives, the video goes back to its beginning and is measured. */
 function ytFollow(r) {
@@ -89,12 +92,12 @@ function ytFollow(r) {
   if (YT.stage === 'check' && r.kind === 'web') {
     if (!r.sound) { if (r.msg && YT.msg !== r.msg) { YT.msg = r.msg; ytHint(); } return; }
     YT.stage = 'back'; ytSay('pauseVideo');
-    setTimeout(async () => { if (YT.stage !== 'back') return; await ytHold(false, true); YT.stage = 'on'; YT.msg = ''; ytSay('seekTo', 0, true); ytSay('playVideo'); ytHint(); }, 700);
+    setTimeout(async () => { if (YT.stage !== 'back') return; await ytHold(false, true); YT.stage = 'on'; YT.msg = ''; ytSay('setVolume', 100); ytSay('seekTo', 0, true); ytSay('playVideo'); ytHint(); }, 700);
   }
 }
 /** For videos that only play on YouTube itself. */
 function ytOutside() {
   const id = ytId(YT.link); if (!id) return;
   window.open(`https://www.youtube.com/watch?v=${id}`, '_blank', 'noopener');
-  SONG.src = 'mac'; YT.err = null; songTools(); songStart();
+  YT.err = null; songPick('ref', 'mac'); songStart();
 }

@@ -786,6 +786,7 @@ details.fails li span { color: var(--dim); }
 .tabs .withbeta { padding-top: 7px; padding-bottom: 3px; }
 :is(#analysis, #freq) { max-width: 1360px; }
 .anhead { margin-bottom: 16px; }
+.sethead { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; } .page .sethead h1 { margin: 0; }
 .anhead p { margin: 0; color: var(--tx2); }
 .beta { display: inline-block; vertical-align: 3px; margin-left: 8px; padding: 3px 9px; border-radius: 99px; border: 1px solid rgba(255,154,60,.5); color: var(--accent); font: 700 11px/1.2 var(--mono); letter-spacing: 0; }
 :is(#analysis, #freq) .hpanel { margin-bottom: 18px; overflow: visible; }
@@ -950,7 +951,16 @@ button.tile { font: inherit; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { #sgLoud *, #sgPres *, .flit { animation: none !important; } }
 .srack li em small { color: var(--dim); }
 /* a video as the source, and reference profiles */
-#sgWeb { padding: 0 16px 12px; } #sgWeb .ytl { display: flex; } #sgWeb .hint { padding: 0; margin: 8px 0 0; max-width: 900px; } #sgWeb .hint.bad { color: #ff8a8a; }
+.sgset { margin: 0 0 6px; } #anSong .sgset h3 { margin: 12px 16px 7px; } .sgset .hint { padding: 0; margin: 0 16px 10px; } .sgset .antools { padding-bottom: 8px; }
+#anSong .sgwho { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 0 16px; max-width: 760px; }
+.sgwho button { background: var(--bg); border: 1px solid var(--line2); border-radius: 10px; padding: 11px 14px; text-align: left; color: var(--tx); } .sgwho button:hover { border-color: #4a505a; }
+.sgwho b { display: block; font-size: 13.5px; } .sgwho span { display: block; color: var(--tx2); font-size: 12px; margin-top: 2px; }
+.sgfrom { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 10px; } .sgset button[aria-pressed=true] { border-color: var(--accent); background: rgba(255,154,60,.1); }
+.sgdrop { display: block; width: calc(100% - 32px); max-width: 760px; margin: 0 16px 8px; padding: 18px 16px; text-align: center; background: var(--bg); border: 1px dashed var(--line2); border-radius: 10px; color: var(--tx); }
+.sgdrop:hover, .sgdrop.over { border-color: var(--accent); background: rgba(255,154,60,.08); } .sgdrop b { display: block; font-size: 13.5px; } .sgdrop span { display: block; margin-top: 3px; font-size: 12px; color: var(--tx2); }
+.sgnow { margin: 0 16px 8px; color: var(--tx2); } .sgnow b { color: var(--tx); }
+.sgref { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px; padding: 14px 16px; border: 1px solid var(--line2); border-radius: 10px; } .sgref > div { flex: 1 1 280px; } .sgref p { margin: 3px 0 0; color: var(--tx2); }
+#sgWeb { padding: 0 16px 12px; } #sgWeb .ytl { display: flex; } .ytm { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--tx2); } #sgWeb .hint { padding: 0; margin: 8px 0 0; max-width: 900px; } #sgWeb .hint.bad { color: #ff8a8a; }
 #ytLink { max-width: 620px; } #ytPlay { margin-top: 10px; max-width: 620px; aspect-ratio: 16 / 9; } #ytPlay iframe { width: 100%; height: 100%; border: 0; border-radius: 10px; background: #000; }
 #anSong #sgRefs { padding: 0 16px 12px; } #anSong #sgRefs h3 { margin: 0; padding: 0; } #sgRefs .field { width: 240px; padding: 4px 8px; }
 .refc { display: inline-flex; align-items: center; max-width: 280px; border: 1px solid var(--line2); border-radius: 14px; overflow: hidden; color: var(--tx2); }

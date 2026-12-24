@@ -42,13 +42,14 @@ function refSave(name) {
   d.at ||= Date.now(); SONG.naming = false; $('#refName')?.blur();
   const r = v => (typeof v === 'number' && isFinite(v) ? Math.round(v * 100) / 100 : null);
   refAll().push({ id: 'r' + d.at.toString(36), run: d.run, at: d.at, name: name.trim() || 'Reference', what: d.what, seconds: Math.round(d.seconds || d.shorts.length), top: isFinite(songTop(d.average, d.kind)) ? Math.round(songTop(d.average, d.kind)) : 0, kind: d.kind, dyn: d.high?.map((v, i) => Math.round(v - d.low[i])), key: d.key ? songKey(d.key) : null, bpm: d.tempo?.bpm ?? null, curve: d.average.map(v => Math.round(Math.max(-140, v) * 10) / 10), lufs: r(d.integrated), tp: r(d.truePeak), lra: r(d.lra), cor: r(d.correlation), low: r(d.lowCorrelation) });
-  saveUser(); toast('Saved as reference profile', 'ok'); refRow(); if (AN.drawn) anPicker();
+  saveUser(); toast('Saved as reference profile', 'ok'); songTools(); if (songIsRef(d)) songList(); if (AN.drawn) anPicker();
 }
 function refUse(id) { SONG.ref = SONG.ref === id ? null : id; songTools(); refRow(); if (SONG.d) songBody(); lvDraw(); }
 async function refDelete(id) {
   const r = refAll().find(x => x.id === id); if (!r || !confirm(`Delete the reference profile “${r.name}”?`)) return;
   settings().songRefs = refAll().filter(x => x !== r); AN.refs.delete(id); saveUser();
-  if (SONG.ref === id) refUse(id); else refRow();
+  if (SONG.ref === id) refUse(id); else songTools();
+  if (songIsRef() && SONG.d.done) songList();
   if (AN.drawn) { anPicker(); anDraw(); }
 }
 /** Clicks in the row; true when one was handled. */
