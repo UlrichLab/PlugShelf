@@ -502,12 +502,14 @@ final class RackBuilder {
         }
         // Auto Gain takes the last macro if there is room beside the knobs the chain asks for; only fillers make way.
         // Before it goes into a rack, Live must have found the plugin – a plan shows it anyway.
-        var levelled = autoGain != nil && AutoGain.fits(roles: roles, returns: returns) && queue.count + reserve + wishes.reduce(0) { $0 + $1.count } + paths.count < 16
-        var levelNote = ""
-        if levelled, !dry {
+        // The knobs keep the places the plan shows either way.
+        let levelled = autoGain != nil && AutoGain.fits(roles: roles, returns: returns) && queue.count + reserve + wishes.reduce(0) { $0 + $1.count } + paths.count < 16
+        var levelNote = "", levelReady = true
+        if levelled {
             var st = AutoGain.status()
-            if !st.installed || !st.current { _ = AutoGain.install(); st.ready = st.ready && st.installed }
-            if !st.ready { levelled = false; levelNote = "Auto Gain joins the racks once Live has been restarted" }
+            if !dry, !st.installed || !st.current { _ = AutoGain.install(); st.ready = st.ready && st.installed }
+            levelReady = st.ready
+            if !st.ready { levelNote = "Auto Gain is missing in this rack: Live has not found it yet. Restart Live, then build the rack again" }
         }
         let room = (levelled ? 15 : 16) - paths.count      // every path has its level on a macro
         queue += laterQueue.prefix(max(0, room - queue.count - reserve))
@@ -613,11 +615,11 @@ final class RackBuilder {
             paths[i].macro = macros.count
             macros.append(RackWriter.Macro(name: "\(paths[i].name) Level", value: paths[i].position))
         }
-        if levelled, let on = autoGain {
+        if levelled, levelReady || dry, let on = autoGain {
             devices = AutoGain.wrap(devices, macro: macros.count, on: on)
             macros.append(RackWriter.Macro(name: AutoGain.macro, value: on ? 127 : 0))
         }
-        if dry { return ["ok": true, "autoGain": levelled ? macros.count : 0, "paths": Dictionary(uniqueKeysWithValues: paths.map { ($0.id, ($0.macro ?? -1) + 1) }), "macros": macros.map(\.name), "macroValues": macros.map(\.value), "slotMacros": slotMacros, "slotNumbers": slotNumbers, "slotKnobs": slotKnobs, "skipped": skipped, "unusable": unusable] }
+        if dry { return ["ok": true, "autoGain": levelled ? macros.count : 0, "levelReady": levelReady, "paths": Dictionary(uniqueKeysWithValues: paths.map { ($0.id, ($0.macro ?? -1) + 1) }), "macros": macros.map(\.name), "macroValues": macros.map(\.value), "slotMacros": slotMacros, "slotNumbers": slotNumbers, "slotKnobs": slotKnobs, "skipped": skipped, "unusable": unusable] }
 
         guard let lib = Ableton.userLibrary() else { return ["ok": false, "msg": "No Ableton User Library found"] }
         let instrument = devices.first?.instrument == true
@@ -637,7 +639,7 @@ final class RackBuilder {
         }
 
         var out: [String: Any] = ["ok": true, "path": file.path, "name": safe, "macros": macros.map(\.name),
-                                  "devices": slotOf.count, "autoGain": levelled, "levelNote": levelNote, "skipped": skipped, "instrument": instrument, "slotMacros": slotMacros, "unusable": unusable]
+                                  "devices": slotOf.count, "autoGain": levelled && levelReady, "levelNote": levelNote, "skipped": skipped, "instrument": instrument, "slotMacros": slotMacros, "unusable": unusable]
         if let core, !instrument {
             // no instrument plug-in for this chain: one of Live's own Drum Racks goes first (e.g. a percussion kit)
             out["core"] = core

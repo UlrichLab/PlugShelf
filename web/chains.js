@@ -612,7 +612,7 @@ function miniRack(ch) {
   const at = new Map();
   ch.slots.forEach((s, i) => (s._numbers || []).forEach((n, k) => at.set(n, { i, label: s._names?.[k] || s._macros[k], value: s._values?.[k] ?? 0, plugin: S.famBy.get(s.family)?.name || s.label })));
   const ready = ch.slots.some(s => s._numbers), auto = ch._auto || 0, levels = new Map((ready && ch._levels || []).map(l => [l.n, l])), total = Math.max(auto, ...at.keys(), ...levels.keys()) > 8 ? 16 : 8, on = settings().autoGain !== false;
-  const why = !ready ? '' : auto ? (autoGainFor(ch) ? 'Keeps the rack as loud as what goes in. Switch it off with its macro.' : 'Starts switched off: a mastering chain is meant to get louder.') : ch.rubric === 'returns' ? 'Not used on return tracks: the send sets the level.' : ch.slots.every(s => ['inst', 'meter', 'tune', 'width'].includes(s.role)) ? 'Not needed here: nothing changes the level.' : 'No macro left: this chain uses all 16 for its own knobs.';
+  const why = !ready ? '' : auto && !ch._autoReady ? 'Not in the racks yet: Live has to find it first. Restart Live once.' : auto ? (autoGainFor(ch) ? 'Keeps the rack as loud as what goes in. Switch it off with its macro.' : 'Starts switched off: a mastering chain is meant to get louder.') : ch.rubric === 'returns' ? 'Not used on return tracks: the send sets the level.' : ch.slots.every(s => ['inst', 'meter', 'tune', 'width'].includes(s.role)) ? 'Not needed here: nothing changes the level.' : 'No macro left: this chain uses all 16 for its own knobs.';
   const cell = n => {
     const m = at.get(n);
     if (n === auto) return `<div class="auto" title="Macro ${n}: Auto Gain – on or off"><b><i>${n}</i>Auto Gain</b>${macroKnob(autoGainFor(ch) ? 127 : 0)}<small>PlugShelf</small></div>`;
@@ -761,10 +761,11 @@ async function planOnce(ch, still) {
     try { plan = await api.post('/api/rack/plan', { slots, returns: ch.rubric === 'returns', autoGain, paths }); } catch { return { ok: false }; }
     if (plan?.unusable?.length) return { ok: false, bad: plan.unusable };
     if (!plan?.ok) return { ok: false };
-    macroPlans.set(sig, plan);
+    if (plan.levelReady !== false) macroPlans.set(sig, plan);      // asked again until Live knows Auto Gain
   }
   if (!still()) return { ok: false };
   ch._auto = plan.autoGain || 0;
+  ch._autoReady = plan.levelReady !== false;
   ch._levels = paths.filter(p => plan.paths?.[p.id]).map(p => ({ n: plan.paths[p.id], id: p.id, name: p.name, value: plan.macroValues?.[plan.paths[p.id] - 1] ?? 0 }));
   ordered.forEach((s, i) => { s._macros = plan.slotMacros?.[String(i)] || []; s._numbers = plan.slotNumbers?.[String(i)] || []; s._names = s._numbers.map(n => plan.macros?.[n - 1] || ''); s._knobs = plan.slotKnobs?.[String(i)] || []; s._values = s._numbers.map(n => plan.macroValues?.[n - 1] ?? 0); });
   return { ok: true };

@@ -931,9 +931,10 @@ async function renderSetup() {
   const st = S.script || {};
   const lib = S.lib;
   const order = prefer();
-  const builder = builderBox();
+  const builder = builderBox(), offers = stripShowBox();
   el.innerHTML = `<div class="sethead"><h1>Setup</h1><span class="tag" id="appVersion">PlugShelf ${esc(S.info?.version || '')}</span>${S.update?.available ? `<span class="tag warn">${esc(S.update.latest)} available</span>` : ''}</div>
-  <div class="setgrid${builder ? ' eight' : ''}">
+  ${stripBox()}
+  <div class="setgrid n${7 + !!offers + !!builder}">
     <div class="box">
       <h2>Ableton Live ${S.daw.ok ? '<span class="tag ok">connected</span>' : '<span class="tag">not connected</span>'}</h2>
       <p>A small Live script lets PlugShelf put plugins on Live’s selected track.</p>
@@ -954,6 +955,7 @@ async function renderSetup() {
       <div class="order">${order.map((x, i) => `<div class="o"><span class="num">${i + 1}</span><b>${FMT_LABEL[x]}</b><button class="btn sm" data-up="${i}" ${i ? '' : 'disabled'}>↑</button><button class="btn sm" data-down="${i}" ${i < order.length - 1 ? '' : 'disabled'}>↓</button></div>`).join('')}</div>
       <label class="check"><input type="checkbox" id="showAAX" ${settings().showAAX ? 'checked' : ''}> Show AAX plugins in the library (only Pro Tools loads them)</label>
     </div>
+    ${offers}
     ${remoteBox()}
     <div class="box">
       <h2>Scan</h2>
@@ -963,10 +965,10 @@ async function renderSetup() {
       ${(lib?.roots || []).map(r => `<div class="hint" style="padding:1px 0"><span class="code">${esc(r)}</span></div>`).join('')}
     </div>
     ${picsBox()}
-    ${stripBox()}
     <div class="box">
       <h2>Keyboard</h2>
       <div class="keys">
+        ${window.__plugshelfApp && stripKey().on ? `<kbd>${esc(stripKeys().map(k => k[0]).join(' '))}</kbd><span>Open the search strip in Ableton Live</span>` : ''}
         <kbd>/</kbd><span>Search</span>
         <kbd>↑ ↓ ← →</kbd><span>Select a tile</span>
         <kbd>Enter</kbd><span>Load the selected tile in Live</span>
@@ -1531,7 +1533,7 @@ function show(v) {
   if (v === 'health') renderHealth();
   if (v === 'freq') renderFreq();
   if (v === 'analysis') renderAnalysis();
-  if (v === 'setup') { renderSetup(); Promise.all([refreshScript(), refreshRone(), refreshRemote(), refreshBuilder(), api.get('/api/makers').then(m => { S.makers = m; }).catch(() => {}), api.get('/api/versions').then(v => { S.versions = v; }).catch(() => {})]).then(() => S.view === 'setup' && renderSetup()); }
+  if (v === 'setup') { renderSetup(); if (!stripState) applyStrip(); Promise.all([refreshScript(), refreshRone(), refreshRemote(), refreshBuilder(), api.get('/api/makers').then(m => { S.makers = m; }).catch(() => {}), api.get('/api/versions').then(v => { S.versions = v; }).catch(() => {})]).then(() => S.view === 'setup' && renderSetup()); }
 }
 
 async function refreshRone(force) {
@@ -2035,6 +2037,8 @@ function onKey(e) {
 
 /* ---------- start ---------- */
 (async function start() {
+  // the files after this one belong to the page too: on a slow first start the answer below can arrive before them
+  if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true }));
   bind();
   try { await loadState(); } catch (e) { showEmpty(`<h3>PlugShelf is not responding</h3><p>${esc(e.message)}</p>`); return; }
   if (settings().onTop && window.__plugshelfApp) { $('#pin').classList.add('on'); api.post('/api/window', { onTop: true }); }

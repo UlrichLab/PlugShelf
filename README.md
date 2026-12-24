@@ -84,7 +84,7 @@ configure Python themselves.
   picks a format that runs on your Mac and that Live accepts: VST3 first, no Intel-only plugins on Apple Silicon,
   nothing that Live's own scan rejected.
 - **Search strip** – a shortcut (⌃⌥P, can be changed) opens a slim search over Live: type, press Return, and the plugin
-  or chain is on the selected track.
+  or chain is on the selected track. Setup decides what it offers: plugins, Live’s devices, chains, favourites, a collection …
 - **Pictures** – opens each plugin briefly in the background and takes a picture of its window. A plugin that crashes
   there does not take PlugShelf with it.
 - **About** – what a plugin does, what stands out and typical starting settings. Plugins modelled on classic hardware
@@ -132,8 +132,8 @@ configure Python themselves.
   plugins. PlugShelf shows the same numbers and names as the rack in Live.
 - **Paths side by side** – parallel compression and parallel buses as real parallel chains in the rack, each path with
   its level on a macro.
-- **Auto Gain** – keeps the rack as loud as what goes in, without latency, with its own macro. PlugShelf brings a small
-  VST3 plugin for this; it can be switched off or removed in Setup.
+- **Auto Gain** – keeps the rack as loud as what goes in, in real time while you turn knobs, without latency and with its
+  own macro to switch it on and off. PlugShelf brings a small VST3 plugin for this; it can be removed in Setup.
 - **Left and right together** – where a plugin has separate knobs for both sides, one macro moves both.
 
 Racks hold VST3 plugins and Live's own devices. A few plugins have hardly any knobs, so they get fewer macros.

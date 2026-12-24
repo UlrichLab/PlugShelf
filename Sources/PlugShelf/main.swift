@@ -138,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                     let p = call("GET", [:])
                     if p["running"] as? Bool == true { let t = "Building the rack – \(p["current"] as? String ?? "")"; DispatchQueue.main.async { step(t) }; continue }
                     let o = p["result"] as? [String: Any] ?? [:], ok = o["ok"] as? Bool == true && o["loaded"] as? Bool == true
-                    let msg = ok ? "“\(o["name"] as? String ?? "Rack")” is on the selected track" : o["ok"] as? Bool == true ? "Rack saved, but Live did not load it: \(o["msg"] as? String ?? "no answer")" : o["msg"] as? String ?? ""
+                    let msg = ok ? "“\(o["name"] as? String ?? "Rack")” is on the selected track\((o["levelNote"] as? String).map { $0.isEmpty ? "" : ". " + $0 } ?? "")" : o["ok"] as? Bool == true ? "Rack saved, but Live did not load it: \(o["msg"] as? String ?? "no answer")" : o["msg"] as? String ?? ""
                     return DispatchQueue.main.async { done(ok, msg) }
                 }
             }

@@ -3,6 +3,18 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.10.2 – 2026-12-24
+
+### Chains
+- Fixed: **Auto Gain was missing from new racks** on a Mac with two versions of Live, for example Live 12 and the Live 13 beta. PlugShelf looked in the plugin list of the wrong one.
+- **Auto Gain works in real time:** the level now follows at once while you turn a cutoff, resonance or drive, or use random. Before, it looked back about four seconds and lagged behind. It turns up by at most 18 dB. To get it, load a rack or click **Update** next to Auto Gain in Setup, then restart Live once. Racks that already have Auto Gain use it too.
+- If Live has not found Auto Gain yet, the macro view and the message after loading say so.
+
+### Setup
+- **The shortcut for the search inside Ableton Live** (⌃⌥P) now stands in a line of its own at the top of Setup, key by key, and says whether it is active.
+- **What the search offers:** a new tile decides what the search inside Live shows: plugins, Live’s own devices, chains, or any mix of them. It can be narrowed to favourites, a collection, instruments or effects, My Chains, a list or an area such as Vocals, and it sets what appears before you type.
+- Fixed: after a slow start the shortcut was sometimes not registered, so nothing opened in Live.
+
 ## 0.10.1 – 2026-12-24
 
 ### Freq Charts

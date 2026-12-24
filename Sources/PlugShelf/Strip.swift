@@ -133,7 +133,7 @@ final class Strip: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTable
                 return Hit(id: id, title: t, sub: h["sub"] as? String ?? "", tag: h["tag"] as? String ?? "")
             }
             self.table.reloadData()
-            if !self.hits.isEmpty { self.select(0) } else if !self.field.stringValue.isEmpty { self.say("Nothing found") }
+            if !self.hits.isEmpty { self.select(0) } else if !self.field.stringValue.isEmpty { self.say("Nothing found. Setup in PlugShelf decides what is offered here.") }
             self.fit()
             if let keep { self.go(keep: keep) }
         }

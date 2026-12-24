@@ -34,4 +34,20 @@ final class AutoGainTests: XCTestCase {
         XCTAssertEqual(try doc.nodes(forXPath: "//Vst3Preset[@Id='2']/Uid/Fields.0/@Value").first?.stringValue, String(0x504C5547))
         XCTAssertEqual(try doc.nodes(forXPath: "//MacroDisplayNames.0/@Value").first?.stringValue, "Auto Gain")
     }
+
+    /// Live 12 and 13 side by side: the one used last counts, also while it runs and only its "-wal" file is new.
+    func testDatabaseOfTheLiveInUse() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plugshelf-db-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func put(_ name: String, _ age: TimeInterval) throws {
+            let u = dir.appendingPathComponent(name)
+            try Data().write(to: u)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -age)], ofItemAtPath: u.path)
+        }
+        try put("Live-plugins-1.db", 5000); try put("Live-plugins-2.db", 1000)
+        XCTAssertEqual(LiveDB.newestDatabase(in: dir)?.lastPathComponent, "Live-plugins-2.db")
+        try put("Live-plugins-1.db-wal", 10)
+        XCTAssertEqual(LiveDB.newestDatabase(in: dir)?.lastPathComponent, "Live-plugins-1.db")
+    }
 }

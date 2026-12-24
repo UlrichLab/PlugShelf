@@ -33,6 +33,8 @@ static int same(const void *a, const uint8_t *b) { return memcmp(a, b, 16) == 0;
 
 enum { P_ON = 1, P_TRIM = 2, P_LINK = 3 };
 #define TRIM_RANGE 12.0
+#define MAX_UP 18.0f
+#define MAX_DOWN -48.0f
 #define MAX_LINK 16777215.0
 
 /* ------------------------------------------------------------- what In tells Out */
@@ -41,10 +43,9 @@ enum { P_ON = 1, P_TRIM = 2, P_LINK = 3 };
 typedef struct {
     _Atomic uint32_t used;        // 0 free
     _Atomic uint32_t link;        // the rack's number, the same in both halves
-    _Atomic uint32_t frame;       // counts the measured stretches
-    _Atomic uint32_t blocks;      // counts the calls, to see whether it is running
-    _Atomic uint64_t frames;      // the last two stretches: energies as two floats
-    _Atomic float peak;
+    _Atomic uint32_t turn;        // odd while the two below are being written
+    _Atomic uint64_t count;       // samples measured so far
+    _Atomic double sum;           // and their weighted energy
 } Slot;
 static Slot g_slots[SLOTS];
 
@@ -58,8 +59,8 @@ static int slot_take(void) {
     for (int i = 0; i < SLOTS; i++) {
         uint32_t z = 0;
         if (atomic_compare_exchange_strong(&g_slots[i].used, &z, 1)) {
-            atomic_store(&g_slots[i].link, 0); atomic_store(&g_slots[i].frame, 0);
-            atomic_store(&g_slots[i].blocks, 0); atomic_store(&g_slots[i].frames, 0); atomic_store(&g_slots[i].peak, 0);
+            atomic_store(&g_slots[i].link, 0); atomic_store(&g_slots[i].turn, 0);
+            atomic_store(&g_slots[i].count, 0); atomic_store(&g_slots[i].sum, 0);
             return i;
         }
     }
@@ -69,7 +70,7 @@ static int slot_take(void) {
 /* ------------------------------------------------------------- loudness (ITU-R BS.1770 weighting) */
 
 typedef struct { double b0, b1, b2, a1, a2; } Biquad;
-typedef struct { Biquad s1, s2; double z[2][4]; double sum; int n, len; } Meter;
+typedef struct { Biquad s1, s2; double z[2][4]; int ready; } Meter;
 
 static void meter_setup(Meter *m, double rate) {
     memset(m, 0, sizeof *m);
@@ -78,7 +79,7 @@ static void meter_setup(Meter *m, double rate) {
     m->s1 = (Biquad){ (Vh + Vb * K / Q + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0 };
     f0 = 38.13547087602444; Q = 0.5003270373238773; K = tan(M_PI * f0 / rate); a0 = 1 + K / Q + K * K;
     m->s2 = (Biquad){ 1, -2, 1, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0 };
-    m->len = (int)(rate / 10);
+    m->ready = 1;
 }
 static inline double run(const Biquad *q, double *z, double x) {
     double y = q->b0 * x + z[0];
@@ -86,16 +87,16 @@ static inline double run(const Biquad *q, double *z, double x) {
     z[1] = q->b2 * x - q->a2 * y;
     return y;
 }
-/* One sample in; 1 when a stretch of 100 ms is complete, its mean energy then is in *e. */
-static inline int meter_put(Meter *m, double l, double r, double *e) {
-    if (!isfinite(l)) l = 0;
-    if (!isfinite(r)) r = 0;
-    double a = run(&m->s2, m->z[0] + 2, run(&m->s1, m->z[0], l)), b = run(&m->s2, m->z[1] + 2, run(&m->s1, m->z[1], r));
-    m->sum += a * a + b * b;
-    if (++m->n < m->len) return 0;
-    *e = m->sum / m->n; m->sum = 0; m->n = 0;
+/* The weighted energy of a block, summed up. */
+static double meter_block(Meter *m, const float *l, const float *r, int n) {
+    double sum = 0;
+    for (int i = 0; i < n; i++) {
+        double x = isfinite(l[i]) ? l[i] : 0, y = isfinite(r[i]) ? r[i] : 0;
+        double a = run(&m->s2, m->z[0] + 2, run(&m->s1, m->z[0], x)), b = run(&m->s2, m->z[1] + 2, run(&m->s1, m->z[1], y));
+        sum += a * a + b * b;
+    }
     for (int c = 0; c < 2; c++) for (int k = 0; k < 4; k++) if (fabs(m->z[c][k]) < 1e-20 || !isfinite(m->z[c][k])) m->z[c][k] = 0;
-    return 1;
+    return isfinite(sum) ? sum : 0;
 }
 
 /* ------------------------------------------------------------- the effect */
@@ -111,8 +112,8 @@ typedef struct {
     Meter m;
     int slot;                                // In: its place in the table
     int bound, streak; int cand;             // Out: the In it listens to
-    uint32_t seenFrame, seenBlocks; int quiet;
-    double ein, eout, weight;                // Out: running energies
+    uint64_t seenCount; double seenSum;      // Out: how far it has read the In
+    double inE, outE, heard;                 // Out: running energies, and the seconds heard so far
     double now;                              // Out: the gain in use, as a factor
     float peak;                              // Out: highest level lately, before the gain
 } Level;
@@ -179,7 +180,7 @@ static tresult c_setState(void *s, void *stream) {
     if (l->slot >= 0) atomic_store(&g_slots[l->slot].link, st.link);
     atomic_store(&l->on, st.on >= 0.5f ? 1.f : 0.f);
     if (isfinite(st.trim)) atomic_store(&l->trim, fminf(TRIM_RANGE, fmaxf(-TRIM_RANGE, st.trim)));
-    if (isfinite(st.gain)) atomic_store(&l->gain, fminf(12, fmaxf(-36, st.gain)));
+    if (isfinite(st.gain)) atomic_store(&l->gain, fminf(MAX_UP, fmaxf(MAX_DOWN, st.gain)));
     return kResultOk;
 }
 static tresult c_getState(void *s, void *stream) {
@@ -233,6 +234,34 @@ static void set_param(Level *l, uint32_t id, double v) {
     }
 }
 
+/* ------------------------------------------------------------- the control */
+
+// As loud as the input, all the time: what came in and what goes out are compared for every block, before the block goes
+// out, over about the last 0.4 seconds (the "momentary" loudness of a meter). Shorter, and the gain would pump with a beat.
+#define WINDOW 0.2            // time constant; as long as a 0.4 s window
+#define T_DOWN 0.01
+#define T_UP 0.03
+
+static void follow(Level *l, double e, int n) {
+    if (l->bound < 0) return;
+    Slot *t = &g_slots[l->bound];
+    uint64_t count = 0; double sum = 0; uint32_t a, b; int tries = 0;
+    do { a = atomic_load(&t->turn); count = atomic_load(&t->count); sum = atomic_load(&t->sum); b = atomic_load(&t->turn); } while ((a != b || a & 1) && ++tries < 8);
+    if (tries >= 8) return;
+    uint64_t got = count - l->seenCount; double in = sum - l->seenSum;
+    int first = l->seenCount == 0 || count < l->seenCount;
+    l->seenCount = count; l->seenSum = sum;
+    if (first || got == 0 || got > l->rate || in < 0) return;           // the In stands still, or was away
+    in /= got; e /= n;
+    if (in < 2e-6 || e < 1e-9) return;                                  // neither a pause nor the tail of a reverb counts
+    double s = n / l->rate;
+    l->heard = fmin(l->heard + s, 60);
+    double k = fmax(1 - exp(-s / WINDOW), s / l->heard);                // settles fast in the beginning
+    l->inE += (in - l->inE) * k; l->outE += (e - l->outE) * k;
+    if (l->heard < 0.03 || l->outE <= 0) return;
+    atomic_store(&l->gain, (float)fmin(MAX_UP, fmax(MAX_DOWN, 10 * log10(l->inE / l->outE))));
+}
+
 /* Which In belongs to this Out? */
 static void find_partner(Level *l) {
     uint32_t link = atomic_load(&l->link);
@@ -249,7 +278,7 @@ static void find_partner(Level *l) {
     if (l->bound >= 0 && (!atomic_load(&g_slots[l->bound].used) || atomic_load(&g_slots[l->bound].link) != link)) { l->bound = -1; l->streak = 0; }
     if (c < 0 || c == l->bound) { l->streak = 0; return; }
     if (c != l->cand) { l->cand = c; l->streak = 0; }
-    if (l->bound < 0 || ++l->streak > 64) { l->bound = c; l->streak = 0; l->ein = l->eout = l->weight = 0; }
+    if (l->bound < 0 || ++l->streak > 64) { l->bound = c; l->streak = 0; l->heard = 0; l->seenCount = 0; }
 }
 
 static tresult p_process(void *s, ProcessData *d) {
@@ -266,7 +295,7 @@ static tresult p_process(void *s, ProcessData *d) {
         }
     }
     if (d->n <= 0 || d->nIn < 1 || d->nOut < 1 || !d->in || !d->out || !d->in[0].buf || !d->out[0].buf) return kResultOk;
-    if (d->size != 0 || !l->m.len) return kResultFalse;
+    if (d->size != 0 || !l->m.ready) return kResultFalse;
     int ci = d->in[0].channels, co = d->out[0].channels, n = d->n;
     if (ci < 1 || co < 1) return kResultOk;
     float *il = d->in[0].buf[0], *ir = ci > 1 ? d->in[0].buf[1] : il;
@@ -274,23 +303,13 @@ static tresult p_process(void *s, ProcessData *d) {
     d->out[0].silence = d->in[0].silence;
 
     if (!l->out) {
-        float peak = 0;
-        for (int i = 0; i < n; i++) {
-            double e;
-            peak = fmaxf(peak, fmaxf(fabsf(il[i]), fabsf(ir[i])));
-            if (meter_put(&l->m, il[i], ir[i], &e) && l->slot >= 0) {
-                Slot *t = &g_slots[l->slot];
-                // this stretch and the one before, in one go
-                uint64_t old = atomic_load(&t->frames); float f = (float)e; uint32_t bits; memcpy(&bits, &f, 4);
-                atomic_store(&t->frames, old << 32 | bits);
-                atomic_fetch_add(&t->frame, 1);
-            }
-        }
+        double e = meter_block(&l->m, il, ir, n);
         if (l->slot >= 0) {
             Slot *t = &g_slots[l->slot];
-            atomic_fetch_add(&t->blocks, 1);
-            float old = atomic_load(&t->peak) * (float)exp(-n / (l->rate * 3));
-            atomic_store(&t->peak, fmaxf(old, peak));
+            atomic_fetch_add(&t->turn, 1);
+            atomic_store(&t->sum, atomic_load(&t->sum) + e);
+            atomic_fetch_add(&t->count, (uint64_t)n);
+            atomic_fetch_add(&t->turn, 1);
             t_seen[t_at % SEEN].link = atomic_load(&l->link); t_seen[t_at % SEEN].slot = l->slot; t_at++;
         }
         for (int c = 0; c < co; c++) { float *o = d->out[0].buf[c], *x = c == 0 ? il : ir; if (o && o != x) memmove(o, x, (size_t)n * sizeof(float)); }
@@ -300,30 +319,14 @@ static tresult p_process(void *s, ProcessData *d) {
     find_partner(l);
     int on = atomic_load(&l->on) >= .5f;
     double trim = atomic_load(&l->trim);
-    // copies first: input and output may be the same memory
-    double step = 1 - exp(-1 / (l->rate * 0.15));
+    follow(l, meter_block(&l->m, il, ir, n), n);
     double want = pow(10, (on ? atomic_load(&l->gain) + trim : 0) / 20);
+    double step = 1 - exp(-1 / (l->rate * (want < l->now ? T_DOWN : T_UP)));
     l->peak *= (float)exp(-n / (l->rate * 3));
     float *ol = d->out[0].buf[0], *orr = co > 1 ? d->out[0].buf[1] : NULL;
     for (int i = 0; i < n; i++) {
-        float a = il[i], b = ir[i];
-        double e;
+        float a = il[i], b = ir[i];                                     // copies first: input and output may be the same memory
         if (isfinite(a) && isfinite(b)) l->peak = fmaxf(l->peak, fmaxf(fabsf(a), fabsf(b)));
-        if (meter_put(&l->m, a, b, &e) && l->bound >= 0) {
-            Slot *t = &g_slots[l->bound];
-            uint32_t f = atomic_load(&t->frame), bl = atomic_load(&t->blocks);
-            uint64_t two = atomic_load(&t->frames);
-            uint32_t x = (uint32_t)two, y = (uint32_t)(two >> 32); float in1, in0; memcpy(&in1, &x, 4); memcpy(&in0, &y, 4);
-            // only while something is playing; neither the tail of a reverb nor a pause counts
-            if (f != l->seenFrame && bl != l->seenBlocks && in1 > 2e-6f && in0 > 2e-6f && e > 1e-9) {
-                l->weight = fmin(l->weight + 1, 40);                      // settles fast, then looks back about 4 s
-                l->ein += (in1 - l->ein) / l->weight; l->eout += (e - l->eout) / l->weight;
-                if (l->weight >= 3) atomic_store(&l->gain, (float)fmin(12, fmax(-36, 10 * log10(l->ein / l->eout))));
-            }
-            l->seenFrame = f; l->seenBlocks = bl;
-            double g = atomic_load(&l->gain) + trim;
-            want = pow(10, (on ? g : 0) / 20);
-        }
         l->now += (want - l->now) * step;
         double g = l->now;
         // never turned up into clipping
@@ -419,7 +422,7 @@ static tresult f_class2(void *s, int32_t i, ClassInfo2 *c) {
     if (f_class(s, i, &a) != kResultOk) return kInvalidArgument;
     memset(c, 0, sizeof *c);
     memcpy(c->cid, a.cid, 16); c->card = a.card; strcpy(c->category, a.category); strcpy(c->name, a.name);
-    strcpy(c->sub, "Fx|Tools"); strcpy(c->vendor, "PlugShelf"); strcpy(c->version, "1.0.0"); strcpy(c->sdk, "VST 3.7");
+    strcpy(c->sub, "Fx|Tools"); strcpy(c->vendor, "PlugShelf"); strcpy(c->version, "1.1.0"); strcpy(c->sdk, "VST 3.7");
     return kResultOk;
 }
 static tresult f_create(void *s, const uint8_t *cid, const uint8_t *iid, void **o) {

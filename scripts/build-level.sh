@@ -16,8 +16,8 @@ cat > "$B/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>local.plugshelf.level</string>
   <key>CFBundleExecutable</key><string>PlugShelf Level</string>
   <key>CFBundlePackageType</key><string>BNDL</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0</string>
-  <key>CFBundleVersion</key><string>1.0.0</string>
+  <key>CFBundleShortVersionString</key><string>1.1.0</string>
+  <key>CFBundleVersion</key><string>1.1.0</string>
   <key>NSHumanReadableCopyright</key><string>PlugShelf</string>
 </dict></plist>
 PLIST

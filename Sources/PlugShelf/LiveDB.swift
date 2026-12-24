@@ -18,16 +18,17 @@ struct LiveModule {
 }
 
 enum LiveDB {
-    static func newestDatabase() -> URL? {
-        let dir = URL(fileURLWithPath: NSHomeDirectory())
+    /// The database of the Live used last. Several versions side by side (12 and 13) each keep their own, and a running Live
+    /// writes to the "-wal" file next to it while the database itself keeps its old date.
+    static func newestDatabase(in folder: URL? = nil) -> URL? {
+        let dir = folder ?? URL(fileURLWithPath: NSHomeDirectory())
             .appendingPathComponent("Library/Application Support/Ableton/Live Database")
         guard let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return nil }
         let dbs = items.filter { $0.lastPathComponent.hasPrefix("Live-plugins-") && $0.pathExtension == "db" }
-        return dbs.max { a, b in
-            let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return da < db
+        func used(_ u: URL) -> Date {
+            [u.path, u.path + "-wal"].compactMap { (try? FileManager.default.attributesOfItem(atPath: $0))?[.modificationDate] as? Date }.max() ?? .distantPast
         }
+        return dbs.max { used($0) < used($1) }
     }
 
     /// Module path -> what Live found in it.
