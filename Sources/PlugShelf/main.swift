@@ -60,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private lazy var hotKey = HotKey { [weak self] in self?.strip.toggle() }
     private lazy var dockKey = HotKey(id: 2) { [weak self] in self?.switchDock() }
     private var dock: Dock!
+    private lazy var analyzer = AnalyzerWindow()
 
     func applicationDidFinishLaunching(_ note: Notification) {
         api.inApp = true
@@ -149,6 +150,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             r["key"] = self.dockKeyOK; r["label"] = HotKey.label(code: "KeyB", mods: ["ctrl", "alt"])
             return r
         }
+        analyzer.host = web
+        analyzer.changed = { [weak self] s in
+            guard let d = try? JSONSerialization.data(withJSONObject: s) else { return }
+            self?.web.evaluateJavaScript("typeof analyzerChanged === 'function' && analyzerChanged(\(String(decoding: d, as: UTF8.self)))")
+        }
+        api.analyzer = { [weak self] b in
+            guard let self else { return ["ok": false] }
+            if let l = b["references"] as? [[String: Any]] {
+                self.analyzer.use(l.compactMap { r in
+                    guard let n = r["name"] as? String, let d = r["db"] as? [Double], d.count == 60 else { return nil }
+                    return AnalyzerReference(name: n, db: d.map(Float.init), own: r["own"] as? Bool ?? false)
+                })
+            }
+            if let on = b["always"] as? Bool { self.analyzer.set(always: on) }
+            if let on = b["open"] as? Bool { on ? self.analyzer.open() : self.analyzer.close() }
+            if b.keys.contains("place") {
+                let p = (b["place"] as? [Double]) ?? []
+                self.analyzer.place(p.count == 4 ? CGRect(x: p[0], y: p[1], width: p[2], height: p[3]) : nil)
+            }
+            var s = self.analyzer.state; s["ok"] = true
+            return s
+        }
+        analyzer.atStart()
         api.showStrip = { [weak self] in self?.strip.toggle() }
         strip.ask = { [weak self] name, text, done in
             guard let web = self?.web else { return done(nil) }
@@ -251,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var dragMonitor: Any?
 
     // closing the window ends the app; the search strip going away does not
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !window.isMiniaturized && !strip.isOpen && !dock.on }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !window.isMiniaturized && !strip.isOpen && !dock.on && !analyzer.isOpen }
 
     // Links to other sites open in the default browser, not in the app window. Only YouTube's player may load, as a frame of the page.
     private static func isPlayer(_ host: String?) -> Bool { ["youtube-nocookie.com", "youtube.com"].contains { host == $0 || host?.hasSuffix("." + $0) == true } }
@@ -346,6 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let win = NSMenu(title: "Window")
         win.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         win.addItem(withTitle: "Search Strip", action: #selector(openStrip), keyEquivalent: "")
+        win.addItem(withTitle: "Live Analyzer", action: #selector(openAnalyzer), keyEquivalent: "")
         win.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         winItem.submenu = win
         main.addItem(winItem)
@@ -355,6 +380,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     @objc func reloadPage() { web.reload() }
     @objc func openStrip() { strip.open() }
+    @objc func openAnalyzer() { analyzer.open() }
 }
 
 let app = NSApplication.shared

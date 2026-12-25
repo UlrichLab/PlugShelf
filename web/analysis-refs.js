@@ -34,7 +34,7 @@ function refRow() {
   const el = $('#sgRefs'), d = SONG.d; if (!el || el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
   const what = d?.what ?? SONG.what, l = refFor(what), can = d?.done && !songRun() && SONG.st.state !== 'error', saved = can && l.find(r => r.run === d.run && r.at === d.at), html = !l.length && !can ? '' : `<h3>References</h3><div>${l.map(r => `<span class="refc${SONG.ref === r.id ? ' on' : ''}" style="--c:${refColor(r)}"><button data-prof="${esc(r.id)}" aria-pressed="${SONG.ref === r.id}" title="${esc(`${SONG.ref === r.id ? 'Hide' : 'Show behind the song and compare with'} “${r.name}” · ${songNum(r.lufs)} LUFS · ${songNum(r.tp)} dBTP`)}"><em></em>${esc(r.name)}</button><button data-refdel="${esc(r.id)}" title="Delete this profile" aria-label="Delete ${esc(r.name)}">×</button></span>`).join('')}
     ${can ? (SONG.naming ? `<input class="field" id="refName" maxlength="80" aria-label="Name of the profile" value="${esc(d.label || 'Reference')}"><button class="btn sm pri" id="refKeep">Save</button><button class="btn sm" id="refNo">Cancel</button>` : saved ? '<span class="hint">Saved as reference</span>' : '<button class="btn sm" id="refSave">Save as reference profile</button>') : ''}</div>`;
-  if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+  if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; azSend(); }
   el.hidden = !html;
 }
 function refSave(name) {

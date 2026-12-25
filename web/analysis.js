@@ -220,6 +220,8 @@ function renderAnalysis() {
     new ResizeObserver(() => { cancelAnimationFrame(sized); sized = requestAnimationFrame(() => { if (S.view === 'analysis' && SONG.wide !== $('#anSong').clientWidth) { SONG.wide = $('#anSong').clientWidth; anSongDraw(); lvDraw(); } }); }).observe($('#anSong'));
   }
   anSongShow();
+  azDraw(); if (!azState) azCall();
+  azSend();
 }
 
 /* ---------- what is playing, live behind the curves ---------- */

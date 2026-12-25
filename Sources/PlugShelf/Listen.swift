@@ -16,30 +16,30 @@ final class Listen {
     // on `work`
     private var measure: Measure?, finished: [String: Any]?, player: AVAudioPlayer?
     // on `io`
-    private var device = AudioObjectID(0), proc: AudioDeviceIOProcID?, tap = AudioObjectID(0), aggregate = AudioObjectID(0)
+    private lazy var wire = Wire(queue: io)
 
     // MARK: Core Audio, small helpers
 
-    private static func address(_ s: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal, _ e: UInt32 = kAudioObjectPropertyElementMain) -> AudioObjectPropertyAddress {
+    static func address(_ s: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal, _ e: UInt32 = kAudioObjectPropertyElementMain) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: s, mScope: scope, mElement: e)
     }
-    private static func list(_ id: AudioObjectID, _ a: AudioObjectPropertyAddress) -> [AudioObjectID] {
+    static func list(_ id: AudioObjectID, _ a: AudioObjectPropertyAddress) -> [AudioObjectID] {
         var a = a, size = UInt32(0)
         guard AudioObjectGetPropertyDataSize(id, &a, 0, nil, &size) == noErr, size > 0 else { return [] }
         var out = [AudioObjectID](repeating: 0, count: Int(size) / 4)
         guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &out) == noErr else { return [] }
         return Array(out.prefix(Int(size) / 4))
     }
-    private static func text(_ id: AudioObjectID, _ a: AudioObjectPropertyAddress) -> String? {
+    static func text(_ id: AudioObjectID, _ a: AudioObjectPropertyAddress) -> String? {
         var a = a, size = UInt32(MemoryLayout<CFString?>.size), s: Unmanaged<CFString>?
         guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &s) == noErr else { return nil }
         return s?.takeRetainedValue() as String?
     }
-    private static func number(_ id: AudioObjectID, _ s: AudioObjectPropertySelector) -> UInt32 {
+    static func number(_ id: AudioObjectID, _ s: AudioObjectPropertySelector) -> UInt32 {
         var a = address(s), size = UInt32(4), v = UInt32(0)
         return AudioObjectGetPropertyData(id, &a, 0, nil, &size, &v) == noErr ? v : 0
     }
-    private static func rate(_ id: AudioObjectID) -> Double {
+    static func rate(_ id: AudioObjectID) -> Double {
         var a = address(kAudioDevicePropertyNominalSampleRate), size = UInt32(8), v = 0.0
         return AudioObjectGetPropertyData(id, &a, 0, nil, &size, &v) == noErr && v >= 8000 ? v : 48000
     }
@@ -50,14 +50,14 @@ final class Listen {
         guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, raw) == noErr else { return 0 }
         return UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self)).reduce(0) { $0 + Int($1.mNumberChannels) }
     }
-    private static let system = AudioObjectID(kAudioObjectSystemObject)
+    static let system = AudioObjectID(kAudioObjectSystemObject)
 
     // MARK: what there is to listen to
 
     /// The channel names of the driver, and the pair to start with: the monitor mix (MON L / MON R) when there is one.
     static func firstPair(_ names: [String]) -> Int { names.indices.first { $0 + 1 < names.count && names[$0].uppercased() == "MON L" && names[$0 + 1].uppercased() == "MON R" } ?? 0 }
 
-    private static func live() -> [AudioObjectID] {
+    static func live() -> [AudioObjectID] {
         guard #available(macOS 14.2, *) else { return [] }
         return list(system, address(kAudioHardwarePropertyProcessObjectList)).filter { (text($0, address(kAudioProcessPropertyBundleID)) ?? "").lowercased().hasPrefix("com.ableton.live") }
     }
@@ -79,7 +79,7 @@ final class Listen {
 
     // MARK: start and stop
 
-    private static let mark = "plugshelf-listen-"
+    static let mark = "plugshelf-listen-"
     private func begin(_ kind: String, _ name: String, _ state: State, held: Bool = false) -> Int {
         work.async { self.player?.stop(); self.player = nil }
         lock.lock(); defer { lock.unlock() }
@@ -104,7 +104,7 @@ final class Listen {
                 guard self.current(n) else { return }
                 let r = Listen.rate(id)
                 self.work.async { self.measure = Measure(rate: r); self.finished = nil }
-                if !self.open(id, n, { all in let a = min(max(0, pair), max(0, all.count - 1)); return (all[a], all[min(a + 1, all.count - 1)]) }) { self.fail(n, "macOS could not open this input. Is another app using it alone?") }
+                if !self.wire.open(id, { all in let a = min(max(0, pair), max(0, all.count - 1)); return (all[a], all[min(a + 1, all.count - 1)]) }, self.into(n)) { self.fail(n, "macOS could not open this input. Is another app using it alone?") }
             }
         }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -153,7 +153,7 @@ final class Listen {
             lock.unlock()
         }
     }
-    private static let tooOld = "Listening to what the Mac plays needs macOS 14.2 or later. Use an input of the sound card or an audio file."
+    static let tooOld = "Listening to what the Mac plays needs macOS 14.2 or later. Use an input of the sound card or an audio file."
     /// The WebKit processes that play for this app's window; other apps (Safari, Mail …) have their own.
     private static func own() -> [AudioObjectID] {
         guard #available(macOS 14.2, *) else { return [] }
@@ -172,62 +172,17 @@ final class Listen {
         io.async { [self] in
             close()
             guard current(n) else { return }
-            // the output device the sound goes to; a mixdown to stereo would lower the level on interfaces with many outputs
-            let out = from.flatMap { $0.lazy.compactMap { Listen.list($0, Listen.address(kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput)).first }.first } ?? Listen.number(Listen.system, kAudioHardwarePropertyDefaultOutputDevice)
-            guard let uid = Listen.text(out, Listen.address(kAudioDevicePropertyDeviceUID)) else { return fail(n, "There is no output device for \(who). Check the audio settings.") }
-            let d = from.map { CATapDescription(processes: $0, deviceUID: uid, stream: 0) } ?? CATapDescription(excludingProcesses: [], deviceUID: uid, stream: 0)
-            d.name = "PlugShelf"; d.uuid = UUID(); d.isPrivate = true; d.muteBehavior = mute ? .mutedWhenTapped : .unmuted
-            var status = AudioHardwareCreateProcessTap(d, &tap)
-            if status != noErr {
-                let m = from.map { CATapDescription(stereoMixdownOfProcesses: $0) } ?? CATapDescription(stereoGlobalTapButExcludeProcesses: []); m.name = "PlugShelf"; m.uuid = d.uuid; m.isPrivate = true; m.muteBehavior = d.muteBehavior
-                status = AudioHardwareCreateProcessTap(m, &tap)
-            }
-            guard status == noErr else { return fail(n, "macOS does not let PlugShelf listen to \(who). Allow it in System Settings › Privacy & Security › Screen & System Audio Recording.") }
-            let set: [String: Any] = [kAudioAggregateDeviceNameKey: "PlugShelf", kAudioAggregateDeviceUIDKey: Listen.mark + UUID().uuidString, kAudioAggregateDeviceMainSubDeviceKey: uid,
-                                      kAudioAggregateDeviceIsPrivateKey: true, kAudioAggregateDeviceIsStackedKey: false, kAudioAggregateDeviceTapAutoStartKey: true,
-                                      kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: uid]],
-                                      kAudioAggregateDeviceTapListKey: [[kAudioSubTapDriftCompensationKey: true, kAudioSubTapUIDKey: d.uuid.uuidString]]]
-            guard AudioHardwareCreateAggregateDevice(set as CFDictionary, &aggregate) == noErr else { return fail(n, "macOS could not connect to the sound of \(who).") }
-            var f = AudioStreamBasicDescription(), size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size), a = Listen.address(kAudioTapPropertyFormat)
-            let known = AudioObjectGetPropertyData(tap, &a, 0, nil, &size, &f) == noErr
-            let channels = known ? max(1, Int(f.mChannelsPerFrame)) : 2, r = Listen.rate(aggregate)
-            work.async { self.measure = Measure(rate: r); self.finished = nil }
-            // an interface with inputs brings those along, in front of the tap
-            if !open(aggregate, n, { all in let i = max(0, all.count - channels); return (all[i], all[min(i + 1, all.count - 1)]) }) { fail(n, "macOS could not connect to the sound of \(who).") } else { lock.lock(); if n == run { ready = true }; lock.unlock() }
+            do { try wire.open(processes: from, mute: mute, ready: { r in work.async { self.measure = Measure(rate: r); self.finished = nil } }, into(n)) } catch Wire.Trouble.noOutput {
+                return fail(n, "There is no output device for \(who). Check the audio settings.")
+            } catch Wire.Trouble.notAllowed {
+                return fail(n, "macOS does not let PlugShelf listen to \(who). Allow it in System Settings › Privacy & Security › Screen & System Audio Recording.")
+            } catch { return fail(n, "macOS could not connect to the sound of \(who).") }
+            lock.lock(); if n == run { ready = true }; lock.unlock()
         }
     }
-
-    /// Splits what the driver delivers into single channels.
-    static func channels(_ list: UnsafePointer<AudioBufferList>) -> [[Float]] {
-        var out: [[Float]] = []
-        for b in UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list)) {
-            let c = Int(b.mNumberChannels)
-            guard c > 0 else { continue }
-            let n = Int(b.mDataByteSize) / 4 / c
-            guard let p = b.mData?.assumingMemoryBound(to: Float.self), n > 0 else { out += [[Float]](repeating: [], count: c); continue }
-            for k in 0..<c { out.append([Float](unsafeUninitializedCapacity: n) { d, m in for i in 0..<n { d[i] = p[i * c + k] }; m = n }) }
-        }
-        return out
-    }
-    private func open(_ id: AudioObjectID, _ n: Int, _ pick: @escaping ([[Float]]) -> ([Float], [Float])) -> Bool {
-        device = id
-        let ok = AudioDeviceCreateIOProcIDWithBlock(&proc, id, io) { [weak self] _, input, _, _, _ in
-            let all = Listen.channels(input)
-            guard !all.isEmpty else { return }
-            let (l, r) = pick(all)
-            guard !l.isEmpty, l.count == r.count else { return }
-            self?.work.async { self?.arrive(l, r, n) }
-        }
-        guard ok == noErr, let proc else { return false }
-        return AudioDeviceStart(id, proc) == noErr
-    }
+    private func into(_ n: Int) -> ([Float], [Float]) -> Void { { [weak self] l, r in self?.work.async { self?.arrive(l, r, n) } } }
     /// On `io`.
-    private func close() {
-        if let proc { AudioDeviceStop(device, proc); AudioDeviceDestroyIOProcID(device, proc) }
-        proc = nil; device = 0
-        if aggregate != 0 { AudioHardwareDestroyAggregateDevice(aggregate); aggregate = 0 }
-        if tap != 0 { if #available(macOS 14.2, *) { AudioHardwareDestroyProcessTap(tap) }; tap = 0 }
-    }
+    private func close() { wire.close() }
 
     /// On `work`: waits for the first sound, measures, and ends by itself after a while of silence.
     func arrive(_ l: [Float], _ r: [Float], _ n: Int) {

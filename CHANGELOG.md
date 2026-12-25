@@ -3,6 +3,15 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.12.0 – 2026-12-25
+
+### Analysis
+- **Live Analyzer:** the Analysis tab now has two halves, Song Analysis and Live Analyzer. The new one shows every frequency of Live’s master in real time, in the normal window and over Live’s browser; **Own window** lets it float over Live. It does not use an FFT: 1920 filters, 192 in every octave, run side by side on the graphics chip. High sounds appear at once, and neighbouring bass notes are two peaks.
+- **Energy and Hold:** the dashed curve shows where the most sound is over time, the solid one the highest level of every frequency. The frequencies that stand out carry their number.
+- **Compare:** put a style, one of your saved references or a snapshot of your own mix behind the curves.
+- **Stereo, M/S or L/R**, stereo width by frequency, loudness (integrated, short, momentary, range), true peak, levels, correlation and a scope. Scroll to zoom, drag to move, point to read frequency, note and level.
+- **Always on:** an option. The analyzer then listens by itself as long as PlugShelf runs and connects again when Live restarts. Without it, it listens only after **Start**. In a pause it calculates nothing. Needs macOS 14.2.
+
 ## 0.11.1 – 2026-12-25
 
 ### Chains

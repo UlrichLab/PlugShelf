@@ -33,6 +33,8 @@ final class API {
     var onTop: ((Bool) -> Void)?
     /// The view over Live's browser (Dock.swift): switches it and says how it stands.
     var dock: (([String: Any]) -> [String: Any])?
+    /// The analyzer window: open, always on, curves to compare with.
+    var analyzer: (([String: Any]) -> [String: Any])?
     /// The shortcut for the search strip: (on, key, modifiers) → nil, or why it cannot be used. `showStrip` opens the strip.
     var setStrip: ((Bool, String, [String]) -> String?)?
     var showStrip: (() -> Void)?
@@ -435,6 +437,12 @@ final class API {
             var label = ""
             DispatchQueue.main.sync { why = setStrip(b["on"] as? Bool ?? false, code, mods); label = HotKey.label(code: code, mods: mods) }
             return .json(["ok": why == nil, "msg": why ?? "", "label": label])
+        case ("GET", "/api/analyzer"), ("POST", "/api/analyzer"):
+            guard let analyzer else { return .json(["ok": false, "msg": "Only in the app"]) }
+            let b = r.method == "POST" ? r.json() : [:]
+            var o: [String: Any] = [:]
+            DispatchQueue.main.sync { o = analyzer(b) }
+            return .json(o)
         case ("GET", "/api/dock"), ("POST", "/api/dock"):
             guard let dock else { return .json(["ok": false, "msg": "Only in the app"]) }
             let b = r.method == "POST" ? r.json() : [:]

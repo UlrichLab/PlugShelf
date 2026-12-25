@@ -1531,6 +1531,7 @@ function confirmDlg(title, text, yes = 'Delete', option = null) {
 function show(v) {
   if (S.view === 'freq' && v !== 'freq') anLeave();
   S.view = v;
+  azFit();
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   for (const id of ['lib', 'chains', 'health', 'setup', 'freq', 'analysis']) $('#v-' + id).hidden = id !== v;
   if (v === 'lib') renderLib();
@@ -2050,6 +2051,7 @@ function onKey(e) {
   if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true }));
   bind();
   try { await loadState(); } catch (e) { showEmpty(`<h3>PlugShelf is not responding</h3><p>${esc(e.message)}</p>`); return; }
+  azSend();
   if (settings().onTop && window.__plugshelfApp) { $('#pin').classList.add('on'); api.post('/api/window', { onTop: true }); }
   watchScan();
   $('#picsToggle').classList.toggle('on', picsOn());

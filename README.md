@@ -30,6 +30,12 @@ mastering and instrument chains as Ableton racks with named macros.
   <a href="docs/screenshots/balance.webp"><img src="docs/screenshots/balance.webp" width="32%" alt="Balance and dynamics of a song against a style"></a>
 </p>
 
+The Live Analyzer, every frequency of Live’s master in real time:
+
+<p>
+  <a href="docs/screenshots/live-analyzer.webp"><img src="docs/screenshots/live-analyzer.webp" width="97%" alt="Live Analyzer with spectrum, comparison, stereo width by frequency, loudness and correlation"></a>
+</p>
+
 The narrow view over Live’s own browser:
 
 <p>
@@ -187,7 +193,12 @@ See and hear where sounds live between 20 Hz and 20 kHz.
 
 ### Analysis (beta)
 
-PlugShelf listens to a song once from start to end and shows how it is built. Differences are not mistakes: they can be the
+**Live Analyzer** shows every frequency of Live’s master in real time. 1920 filters run on the graphics chip instead of an FFT, so high
+sounds appear at once and neighbouring bass notes stay apart. With energy and hold curves, stereo width by frequency, M/S and L/R,
+loudness, true peak, correlation and a scope; put a style or one of your references behind it to compare. It lies in the tab or floats
+over Live in its own window. **Always on** is an option; without it, it listens only between Start and Stop. Needs macOS 14.2.
+
+**Song Analysis** listens to a song once from start to end and shows how it is built. Differences are not mistakes: they can be the
 style of the song, and your ears decide.
 
 **What it listens to**

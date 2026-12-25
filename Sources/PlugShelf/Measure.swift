@@ -20,7 +20,7 @@ final class Measure {
     private var blocks: [Double] = []                                   // mean square, both channels added, per 100 ms
     private(set) var momentaryMax = -70.0, shortMax = -70.0
     // true peak
-    private var tail = [[Float]](repeating: [Float](repeating: 0, count: Measure.taps - 1), count: 2)
+    private var between = [TruePeak(), TruePeak()]
     private var secondPeak: Float = 0
     private(set) var peak: Float = 0
     private(set) var clips = 0
@@ -65,29 +65,6 @@ final class Measure {
         return shelf + [1, -2, 1, 2 * (k * k - 1) / a0, (1 - k / q2 + k * k) / a0]
     }
 
-    // MARK: true peak – 8-fold interpolation, 32 taps
-
-    private static let taps = 32
-    private static let phases: [[Float]] = (1..<8).map { p in
-        let f = Double(p) / 8, centre = taps / 2 - 1
-        let c = (0..<taps).map { j -> Double in
-            let t = Double(j - centre) - f, sinc = t == 0 ? 1 : sin(.pi * t) / (.pi * t), x = (t + Double(taps / 2) + 0.5) / Double(taps + 1)
-            return sinc * (0.35875 - 0.48829 * cos(2 * .pi * x) + 0.14128 * cos(4 * .pi * x) - 0.01168 * cos(6 * .pi * x))
-        }
-        let sum = c.reduce(0, +)
-        return c.map { Float($0 / sum) }
-    }
-    private func truePeak(_ x: [Float], _ ch: Int) -> Float {
-        let line = tail[ch] + x
-        tail[ch] = Array(line.suffix(Measure.taps - 1))
-        var top = vDSP.maximumMagnitude(x), out = [Float](repeating: 0, count: x.count)
-        for p in Measure.phases {
-            vDSP_conv(line, 1, p, 1, &out, 1, vDSP_Length(x.count), vDSP_Length(Measure.taps))
-            top = max(top, vDSP.maximumMagnitude(out))
-        }
-        return top
-    }
-
     // MARK: feeding
 
     /// Both channels, the same number of samples, full scale = 1. Any block size.
@@ -108,7 +85,7 @@ final class Measure {
         frames += n
         var top: Float = 0
         for ch in 0..<2 {
-            let p = truePeak(c[ch], ch)
+            let p = between[ch].feed(c[ch])
             secondPeak = max(secondPeak, p); peak = max(peak, p); top = max(top, p)
             if vDSP.maximumMagnitude(c[ch]) >= 0.9999 { for v in c[ch] { if abs(v) >= 0.9999 { flat[ch] += 1; if flat[ch] == 3 { clips += 1 } } else { flat[ch] = 0 } } } else { flat[ch] = 0 }
         }
