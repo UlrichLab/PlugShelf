@@ -10,9 +10,36 @@
 #   {"op": "kontakt_clear", "prefix": "KP · "}   deletes those tracks again
 #   {"op": "browser", "show": true}                                      is Live's browser open; opens it on request
 #   {"op": "inspect"}                                                    what is on the selected track
+#   {"op": "track_list", "from": 0}                                      every track that has sound, a page at a time
+#   {"op": "track_senders"}                                              the tracks with "PlugShelf Track" on them
+#   {"op": "track_add", "id": ...}, then "track_settle"; "track_remove"  puts it at the end of a track, takes it off again
 #   {"op": "test_track", "action": "create" | "delete", ...}             scratch track for testing
 
-VERSION = "12"
+VERSION = "14"
+
+
+def wake(folder):
+    """Live has just started: open PlugShelf in the background, if the user wants that (the file is written by PlugShelf's Setup)."""
+    import os
+    import shlex
+    import socket
+    try:
+        with open(os.path.join(folder, "start-with-live"), encoding="utf-8") as f:
+            app = f.read().strip()
+    except OSError:
+        return False
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(0.2)
+    try:
+        s.connect(("127.0.0.1", 47900))
+        return False                                  # it runs already
+    except OSError:
+        pass
+    finally:
+        s.close()
+    which = "-a " + shlex.quote(app) if app and os.path.isdir(app) else "-b local.plugshelf.app"
+    os.system("/usr/bin/open -g %s --args --with-live >/dev/null 2>&1 &" % which)
+    return True
 
 # Folder names Live uses for each plugin format in its browser.
 FORMAT_FOLDERS = {
@@ -131,6 +158,16 @@ def handle(cs, cmd):
         return {"ok": True, "msg": "ok"}
     if op == "test_track":
         return test_track(cs, cmd)
+    if op == "track_list":
+        return track_list(cs, int(cmd.get("from", 0)))
+    if op == "track_senders":
+        return {"ok": True, "tracks": track_senders(cs)}
+    if op == "track_add":
+        return track_add(cs, cmd.get("id"))
+    if op == "track_settle":
+        return track_settle(cs, cmd.get("id"))
+    if op == "track_remove":
+        return track_remove(cs, cmd.get("id"))
     if op == "inspect":
         return {"ok": True, "track": track.name, "devices": [describe(d) for d in track.devices]}
     return {"ok": False, "msg": "Unknown command %s" % op}
@@ -405,6 +442,123 @@ def find_user_item(cs, folder, name):
         return None
 
     return walk(cs.application().browser.user_library, 0, not folder)
+
+
+# ---- tracks for the analyzer: "PlugShelf Track", a plugin that passes the sound through and hands the app a copy ------
+
+SENDER = "PlugShelf Track"
+SENDER_KNOB = "PlugShelf Number"
+SENDER_TOP = 9999
+PAGE = 60          # one answer has to fit into one datagram
+
+
+def _sound_tracks(cs):
+    song = cs.song()
+    return [t for t in list(song.tracks) + list(song.return_tracks) if t.has_audio_output]
+
+
+def _track_id(t):
+    return str(t._live_ptr)
+
+
+def _find_track(cs, ident):
+    for t in _sound_tracks(cs):
+        if _track_id(t) == ident:
+            return t
+    return None
+
+
+def _knob(d):
+    for p in d.parameters:
+        if p.name == SENDER_KNOB:
+            return p
+    return None
+
+
+def _senders_on(t):
+    """Only PlugShelf's own plugin: by its name, or by its knob when the user has renamed it."""
+    out = []
+    for i, d in enumerate(t.devices):
+        if d.class_name == "PluginDevice" and (d.name == SENDER or getattr(d, "class_display_name", "") == SENDER) and _knob(d) is not None:
+            out.append((i, d))
+    return out
+
+
+def _row(t, number):
+    return [_track_id(t), t.name[:40], int(t.color or 0), number]
+
+
+def track_list(cs, start):
+    tracks = _sound_tracks(cs)
+    page = tracks[start:start + PAGE]
+    reply = {"ok": True, "tracks": [_row(t, 0) for t in page]}
+    if start + PAGE < len(tracks):
+        reply["more"] = start + PAGE
+    return reply
+
+
+def track_senders(cs):
+    import random
+    out, seen = [], set()
+    for t in _sound_tracks(cs):
+        for i, d in _senders_on(t)[:1]:
+            p = _knob(d)
+            span = (p.max - p.min) or 1.0
+            n = int(round((p.value - p.min) / span * SENDER_TOP))
+            if n == 0 or n in seen:           # a copied track brings its number along: it needs one of its own
+                n = random.choice([k for k in range(1, SENDER_TOP) if k not in seen])
+                p.value = p.min + span * n / SENDER_TOP
+            seen.add(n)
+            out.append(_row(t, n))
+    return out[:PAGE]
+
+
+def track_add(cs, ident):
+    song = cs.song()
+    t = _find_track(cs, ident)
+    if t is None:
+        return {"ok": False, "msg": "This track is no longer there"}
+    if _senders_on(t):
+        return {"ok": True, "msg": "already there"}
+    if getattr(t, "is_frozen", False):
+        return {"ok": False, "msg": "%s is frozen. Unfreeze it first." % t.name}
+    browser = cs.application().browser
+    if getattr(browser, "hotswap_target", None) is not None:      # it would replace the device being swapped
+        return {"ok": False, "msg": "Live is swapping a device. End that first (Q)."}
+    item = find_plugin(cs, SENDER, "VST3", "PlugShelf")
+    if item is None or _norm(item.name) != _norm(SENDER):
+        return {"ok": False, "missing": True, "msg": "Live has not found PlugShelf Track yet. Restart Live once."}
+    cs.sender_back = song.view.selected_track
+    song.view.selected_track = t
+    browser.load_item(item)
+    return {"ok": True, "msg": t.name}
+
+
+def track_settle(cs, ident):
+    """It listens behind everything else, and the user gets the selected track back."""
+    song = cs.song()
+    t = _find_track(cs, ident)
+    if t is not None:
+        for i, d in _senders_on(t)[:1]:
+            if i != len(t.devices) - 1:
+                song.move_device(d, t, len(t.devices))
+    back = getattr(cs, "sender_back", None)
+    cs.sender_back = None
+    if back is not None:
+        try:
+            song.view.selected_track = back
+        except Exception:
+            pass
+    return {"ok": True}
+
+
+def track_remove(cs, ident):
+    t = _find_track(cs, ident)
+    if t is None:
+        return {"ok": False, "msg": "This track is no longer there"}
+    for i, d in reversed(_senders_on(t)):
+        t.delete_device(i)
+    return {"ok": True, "msg": t.name}
 
 
 # ---- for testing: a scratch track, and what is on the selected track ------------------

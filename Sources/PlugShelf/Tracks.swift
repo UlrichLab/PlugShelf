@@ -1,0 +1,157 @@
+import CTracks
+import Foundation
+
+/// The tracks of Live next to its master. macOS hands out only the sum of what Live plays, so a small plugin at the end of a track,
+/// "PlugShelf Track", writes a copy of its sound into shared memory (Sources/CTracks) and changes nothing. The script in Live puts it there.
+final class Tracks {
+    static let plugin = OwnPlugin(name: "PlugShelf Track", title: "PlugShelf Track", effects: 1)
+    static let most = 8                                                 // so many are calculated at once
+    struct Info: Equatable { var id: String, name: String, color: Int, number: Int }
+
+    final class Track {
+        let number: Int, strand = Strand()
+        fileprivate(set) var info: Info
+        fileprivate var place = -1, read: UInt64 = 0, idle = 0.0, searched = Date.distantPast
+        init(_ i: Info) { number = i.number; info = i }
+    }
+    private let work = DispatchQueue(label: "plugshelf.tracks", qos: .utility), care = DispatchQueue(label: "plugshelf.tracks.care", qos: .utility), lock = NSLock()
+    private var _all: [Track] = [], _on: Set<Int> = [], _playing = false
+    private var beat: DispatchSourceTimer?, last = DispatchTime.now(), detail = FilterBank.Detail.high      // on `work`
+    private var turn = 0                                                                                     // on `care`
+    private var watch: DispatchSourceTimer?                                                                  // on `care`
+    /// The list is another one, or sound starts. On any thread.
+    var changed: (() -> Void)?
+
+    var all: [Track] { lock.lock(); defer { lock.unlock() }; return _all }
+    var playing: Bool { lock.lock(); defer { lock.unlock() }; return _playing }
+    /// Only what is shown is calculated.
+    var on: Set<Int> { get { lock.lock(); defer { lock.unlock() }; return _on } set { lock.lock(); _on = newValue; lock.unlock() } }
+
+    func start() {
+        care.async { [self] in
+            guard watch == nil else { return }
+            let t = DispatchSource.makeTimerSource(queue: care)
+            t.schedule(deadline: .now(), repeating: 3, leeway: .milliseconds(500)); t.setEventHandler { [weak self] in self?.now() }; t.resume(); watch = t
+        }
+    }
+    func stop() { care.async { [self] in watch?.cancel(); watch = nil; work.async { [self] in beat?.cancel(); beat = nil; lock.lock(); _playing = false; lock.unlock() } } }
+    func clear() { work.async { [self] in for t in all { t.strand.clear() } } }
+    func use(_ d: FilterBank.Detail) { work.async { [self] in guard d != detail else { return }; detail = d; for t in all where t.strand.rate > 0 { t.strand.begin(t.strand.rate, d) } } }
+
+    // MARK: which tracks
+
+    private static func infos(_ r: [String: Any]) -> [Info]? {
+        guard r["ok"] as? Bool == true, let l = r["tracks"] as? [[Any]] else { return nil }
+        return l.compactMap { x in
+            guard x.count >= 4, let id = x[0] as? String, let n = x[1] as? String, let c = x[2] as? Int, let k = x[3] as? Int else { return nil }
+            return Info(id: id, name: n, color: c, number: k)
+        }
+    }
+    /// Live has to look through all its tracks to answer. With none of ours among them, every twelve seconds is enough: + Track asks by itself.
+    private func now() { turn += 1; if turn % 4 == 1 || !all.isEmpty { ask() } }
+    /// On `care`. No answer (Live is loading something) changes nothing.
+    @discardableResult
+    private func ask() -> [Info]? {
+        guard let l = Tracks.infos(Ableton.send(["op": "track_senders"], timeout: 1)) else { return nil }
+        set(l); return l
+    }
+    func set(_ l: [Info]) {
+        lock.lock()
+        let old = _all
+        _all = l.map { i in if let t = old.first(where: { $0.number == i.number }) { t.info = i; return t }; return Track(i) }
+        let new = old.map(\.number) != _all.map(\.number) || zip(old, l).contains { $0.info != $1 }, any = !_all.isEmpty
+        lock.unlock()
+        work.async { [self] in
+            if any, beat == nil {
+                let t = DispatchSource.makeTimerSource(queue: work); last = .now()
+                t.schedule(deadline: .now(), repeating: .milliseconds(11), leeway: .milliseconds(2)); t.setEventHandler { [weak self] in self?.tick() }; t.resume(); beat = t
+            } else if !any { beat?.cancel(); beat = nil; lock.lock(); _playing = false; lock.unlock() }
+        }
+        if new { changed?() }
+    }
+    /// Every track of the set that has sound, for the menu; nil when Live does not answer.
+    func list(_ done: @escaping ([Info]?, String) -> Void) {
+        care.async {
+            var out: [Info] = [], from = 0
+            while true {
+                var r = Ableton.send(["op": "track_list", "from": from], timeout: 1.5)
+                if from == 0, r["ok"] as? Bool != true, (r["msg"] as? String ?? "").hasPrefix("Unknown command") {      // the script in Live is an older one
+                    _ = Ableton.installScript(); r = Ableton.send(["op": "track_list", "from": from], timeout: 1.5)
+                }
+                guard let l = Tracks.infos(r) else { return done(nil, r["msg"] as? String ?? "Live does not answer") }
+                out += l
+                guard let more = r["more"] as? Int, more > from else { break }
+                from = more
+            }
+            done(out, "")
+        }
+    }
+    /// Puts the plugin at the end of a track; `done` gets nothing, or what went wrong.
+    func add(_ id: String, _ done: @escaping (String?) -> Void) {
+        care.async { [self] in
+            let r = Ableton.send(["op": "track_add", "id": id], timeout: 3)
+            guard r["ok"] as? Bool == true else { return done(r["msg"] as? String ?? "Live does not answer") }
+            for _ in 0..<30 {
+                usleep(200_000)
+                guard let l = ask(), l.contains(where: { $0.id == id }) else { continue }
+                _ = Ableton.send(["op": "track_settle", "id": id], timeout: 1.5)
+                return done(nil)
+            }
+            _ = Ableton.send(["op": "track_settle", "id": id], timeout: 1.5)
+            done("Live did not load PlugShelf Track. Restart Live once so it finds it.")
+        }
+    }
+    func remove(_ id: String, _ done: @escaping (String?) -> Void) {
+        care.async { [self] in
+            let r = Ableton.send(["op": "track_remove", "id": id], timeout: 2)
+            ask(); done(r["ok"] as? Bool == true ? nil : r["msg"] as? String ?? "Live does not answer")
+        }
+    }
+
+    // MARK: sound, on `work`
+
+    private func tick() {
+        let now = DispatchTime.now(), dt = min(0.25, Double(now.uptimeNanoseconds - last.uptimeNanoseconds) / 1e9); last = now
+        guard tracks_open() == 1 else { return }
+        let use = on; var loud = false
+        for t in all where use.contains(t.number) { if step(t, dt) { loud = true } }
+        lock.lock(); let new = loud != _playing; _playing = loud; lock.unlock()
+        if new && loud { changed?() }
+    }
+    /// Reads what has arrived since the last time. True while there is something to see.
+    private func step(_ t: Track, _ dt: Double) -> Bool {
+        var number: UInt32 = 0, rate: UInt32 = 0, written: UInt64 = 0
+        if t.place < 0 || tracks_at(Int32(t.place), &number, &rate, &written) == 0 || Int(number) != t.number {
+            t.place = -1
+            if t.searched.timeIntervalSinceNow < -0.3 {
+                t.searched = Date()
+                // the same number twice (a copied track, until the script has given it a new one): the one that plays
+                var best: UInt64 = 0
+                for i in 0..<tracks_places() where tracks_at(i, &number, &rate, &written) == 1 && Int(number) == t.number && (t.place < 0 || written > best) { t.place = Int(i); best = written }
+                if t.place >= 0 { t.read = best }
+            }
+            if t.place < 0 { rate = 0 } else { _ = tracks_at(Int32(t.place), &number, &rate, &written) }
+        }
+        if rate > 0, Double(rate) != t.strand.rate { t.strand.begin(Double(rate), detail) }
+        guard t.strand.rate > 0 else { return false }
+        var heard = Strand.Heard.asleep
+        if t.place >= 0, written > t.read || written < t.read {
+            if written < t.read || written - t.read > 8192 { t.read = written - min(written, 1024) }      // too late: go on from now
+            t.idle = 0
+            while written > t.read {
+                let n = Int(min(1024, written - t.read))
+                var x = [Float](repeating: 0, count: 2 * n)
+                guard tracks_read(Int32(t.place), t.read, &x, Int32(n)) == 1 else { t.read = written; break }
+                t.read += UInt64(n)
+                heard = t.strand.take(stride(from: 0, to: 2 * n, by: 2).map { x[$0] }, stride(from: 1, to: 2 * n, by: 2).map { x[$0] }, fresh: false)
+            }
+            return heard == .sound || heard == .quiet
+        }
+        // Live stops a plugin that has nothing to do: that is silence as well
+        t.idle += dt
+        guard t.idle > 0.1 else { return true }
+        let n = min(2048, max(1, Int(dt * t.strand.rate))), none = [Float](repeating: 0, count: n)
+        heard = t.strand.take(none, none, fresh: false)
+        return heard == .quiet
+    }
+}

@@ -9,6 +9,7 @@
 
 import importlib
 import json
+import os
 import socket
 
 from _Framework.ControlSurface import ControlSurface
@@ -16,6 +17,7 @@ from _Framework.ControlSurface import ControlSurface
 from . import ops
 
 PORT = 47812
+_woken = False               # once for every start of Live, not for every set
 
 
 class PlugShelf(ControlSurface):
@@ -33,6 +35,17 @@ class PlugShelf(ControlSurface):
         except Exception as e:
             self.log_message("PlugShelf: port %d not available (%s)" % (PORT, e))
             self.show_message("PlugShelf: port %d is in use" % PORT)
+        self._wake()
+
+    def _wake(self):
+        global _woken
+        if _woken:
+            return
+        _woken = True
+        try:
+            ops.wake(os.path.dirname(os.path.abspath(__file__)))
+        except Exception as e:
+            self.log_message("PlugShelf: could not be started (%s)" % e)
 
     def disconnect(self):
         if self._sock is not None:

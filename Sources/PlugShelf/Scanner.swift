@@ -92,8 +92,8 @@ final class Scanner {
         for r in roots {
             for u in findBundles(URL(fileURLWithPath: r)) {
                 let real = u.resolvingSymlinksInPath().path
-                // PlugShelf's own Auto Gain is a part of its racks, not a plugin to pick or clean up
-                if u.lastPathComponent != AutoGain.file, seen.insert(real).inserted { bundles.append(u) }
+                // PlugShelf's own Auto Gain and the one for the analyzer are parts of the app, not plugins to pick or clean up
+                if u.lastPathComponent != AutoGain.file, u.lastPathComponent != Tracks.plugin.file, seen.insert(real).inserted { bundles.append(u) }
             }
         }
         if cancelled { return nil }

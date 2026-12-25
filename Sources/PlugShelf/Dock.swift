@@ -56,6 +56,8 @@ final class Dock: NSObject, NSWindowDelegate {
     /// Live's own browser is wanted for a moment: the panel is gone, a small button on the browser brings it back.
     private(set) var aside = false
     private let eye = Eye()
+    /// Live has said that something in its window came or went: looked at right away, a few times, because its browser takes a moment to stand.
+    private var again = false, heard = Date.distantPast
     /// Another app is in front: the panel is no longer above everything, but lies on Live's window like a part of it, and what covers Live covers it too.
     private var sunk = false, guessed = Date.distantPast, lazy = Date.distantPast
     /// While Live's window is being dragged: a look at its place alone, once per picture on screen.
@@ -67,6 +69,7 @@ final class Dock: NSObject, NSWindowDelegate {
         self.web = web; self.window = window
         place = UserDefaults.standard.data(forKey: "dockPlace").flatMap { try? JSONDecoder().decode(Place.self, from: $0) } ?? Place()
         super.init()
+        eye.told = { [weak self] gone in self?.told(gone) }
         let c = NSWorkspace.shared.notificationCenter
         for n in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didActivateApplicationNotification, NSWorkspace.didTerminateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
             c.addObserver(forName: n, object: nil, queue: .main) { [weak self] e in
@@ -87,19 +90,20 @@ final class Dock: NSObject, NSWindowDelegate {
 
     static var app: NSRunningApplication? {
         let l = lives
-        guard l.count > 1 else { return l.first }
+        guard l.count > 1 else { return l.first?.app }
         // two versions of Live at once: only one of them has the connection, and plugins would land in that one
-        return pick(l.map(\.processIdentifier), answering: owner).flatMap { p in l.first { $0.processIdentifier == p } }
+        return pick(l.map(\.pid), answering: owner).flatMap { p in l.first { $0.pid == p }?.app }
     }
-    /// Going through all running apps costs more than everything else here, so it is done once a second and when an app starts or ends.
-    private static var known: [NSRunningApplication] = [], knownAt = Date.distantPast
+    /// Every question about another app goes through macOS and back, also the one for its number. So it is asked when an app starts or ends, and else now and then.
+    private static var known: [(app: NSRunningApplication, pid: pid_t)] = [], knownAt = Date.distantPast
     private static let lock = NSLock()
-    private static var lives: [NSRunningApplication] {
+    private static var lives: [(app: NSRunningApplication, pid: pid_t)] {
         lock.lock(); defer { lock.unlock() }
-        if knownAt.timeIntervalSinceNow < -1 {
-            known = NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier?.hasPrefix(Dock.live) == true }; knownAt = Date()
+        if knownAt.timeIntervalSinceNow < -10 {
+            known = NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier?.hasPrefix(Dock.live) == true ? ($0, $0.processIdentifier) : nil }; knownAt = Date()
         }
-        return known.filter { !$0.isTerminated }
+        // still there? The kernel answers that by itself
+        return known.filter { $0.pid > 0 && (kill($0.pid, 0) == 0 || errno == EPERM) }
     }
     private static func forget() { lock.lock(); knownAt = .distantPast; lock.unlock() }
     /// The Live whose script answers; asked for only while more than one runs.
@@ -276,7 +280,16 @@ final class Dock: NSObject, NSWindowDelegate {
         look()
     }
 
-    private func look() {
+    /// `gone`: something was closed; else something is new or has the focus. Of no interest while the browser is open: every click says that.
+    static func matters(_ gone: Bool, _ seen: Seen) -> Bool { if case .at = seen { return gone }; return !gone }
+    private func told(_ gone: Bool) {
+        guard on, Dock.matters(gone, seen), heard.timeIntervalSinceNow < -0.03 else { return }
+        heard = Date()
+        for wait in [0, 0.03, 0.08, 0.16] { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.look(fresh: true) } }
+    }
+
+    private func look(fresh: Bool = false) {
+        if fresh && looking { again = true; return }
         guard on, !looking, !dragging, glide == nil else { return }
         Dock.findOwner()
         // once it is there it stays with Live's window, whichever app is in front; it only appears when Live is
@@ -284,9 +297,10 @@ final class Dock: NSObject, NSWindowDelegate {
         looking = true
         let pid = live.processIdentifier, place = place
         let shown = aside ? back : panel
-        eye.look(pid: pid, place: place, panel: CGWindowID(max(0, shown.windowNumber))) { [weak self] r in
+        eye.look(pid: pid, place: place, panel: CGWindowID(max(0, shown.windowNumber)), fresh: fresh) { [weak self] r in
             guard let self else { return }
             self.looking = false
+            if self.again { self.again = false; DispatchQueue.main.async { self.look(fresh: true) } }
             // an answer from before the drag would pull the panel back
             guard self.on, self.glide == nil else { return }
             self.following = r.exact
@@ -413,8 +427,9 @@ private final class Eye {
         return CGRect(dictionaryRepresentation: d)
     }
 
-    func look(pid: pid_t, place: Dock.Place, panel: CGWindowID, done: @escaping (Result) -> Void) {
+    func look(pid: pid_t, place: Dock.Place, panel: CGWindowID, fresh: Bool, done: @escaping (Result) -> Void) {
         queue.async {
+            if fresh { self.tried = .distantPast }
             var r = self.now(pid, place)
             r.onTop = self.above == panel
             DispatchQueue.main.async { done(r) }
@@ -422,7 +437,7 @@ private final class Eye {
     }
 
     private func now(_ pid: pid_t, _ place: Dock.Place) -> Result {
-        if pid != self.pid { self.pid = pid; browser = nil; tried = .distantPast }
+        if pid != self.pid { self.pid = pid; browser = nil; tried = .distantPast; deaf() }
         // all windows on screen, front to back; needs no permission
         let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         var ids: [CGWindowID] = []
@@ -440,6 +455,7 @@ private final class Eye {
         DispatchQueue.main.async { self.lastWindow = main; self.lastID = id }
         if checked.timeIntervalSinceNow < -1 { exact = Dock.trusted; checked = Date() }
         if exact {
+            listen()
             guard let r = area() else { return Result(seen: .closed, exact: true, place: nil) }
             return Result(seen: Dock.covered(r, by: ahead) ? .away : .at(r), exact: true, place: Dock.Place(r, in: main))
         }
@@ -447,6 +463,33 @@ private final class Eye {
         if asked.timeIntervalSinceNow < -0.7 { asked = Date(); open = Ableton.send(["op": "browser"], timeout: 0.4)["open"] as? Bool ?? true }
         let r = place.frame(in: main)
         return Result(seen: !open ? .closed : Dock.covered(r, by: ahead) ? .away : .at(r), exact: false, place: nil)
+    }
+
+    /// Live tells the accessibility interface when something in its window comes, goes or gets the focus. Being told costs nothing while nothing happens,
+    /// so the browser is noticed at once without looking more often. Called on the main thread; true when something is gone.
+    var told: ((Bool) -> Void)?
+    private var ear: AXObserver?, earTried = Date.distantPast
+    private func listen() {
+        guard ear == nil, earTried.timeIntervalSinceNow < -2 else { return }
+        earTried = Date()
+        var o: AXObserver?
+        guard AXObserverCreate(pid, { _, _, name, me in
+            guard let me else { return }
+            Unmanaged<Eye>.fromOpaque(me).takeUnretainedValue().told?(name as String == kAXUIElementDestroyedNotification)
+        }, &o) == .success, let o else { return }
+        let app = AXUIElementCreateApplication(pid), me = Unmanaged.passUnretained(self).toOpaque()
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        // a busy Live does not answer: then once more in two seconds
+        for n in [kAXFocusedUIElementChangedNotification, kAXUIElementDestroyedNotification, kAXCreatedNotification] {
+            let e = AXObserverAddNotification(o, app, n as CFString, me)
+            guard e == .success || e == .notificationAlreadyRegistered || e == .notificationUnsupported else { return }
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .commonModes)
+        ear = o
+    }
+    private func deaf() {
+        if let ear { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(ear), .commonModes) }
+        ear = nil; earTried = .distantPast
     }
 
     /// The whole browser with its search line: one search field is enough, and "Live" uncovers the other.

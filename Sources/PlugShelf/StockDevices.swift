@@ -187,9 +187,10 @@ enum StockDevices {
     private static var cache: [String: (xml: String, header: String)] = [:]
 
     /// The Core Library of the running Live, else of the newest installed Live (a beta only when there is nothing else).
+    /// Live 13 keeps its devices elsewhere and in a new format; it opens racks in the format of Live 12, so then an installed Live 12 is asked.
     static func coreLibrary() -> URL? {
         let rel = "Contents/App-Resources/Core Library"
-        func has(_ app: URL) -> Bool { FileManager.default.fileExists(atPath: app.appendingPathComponent(rel).path) }
+        func has(_ app: URL) -> Bool { FileManager.default.fileExists(atPath: app.appendingPathComponent(rel + "/Devices/Audio Effects").path) }
         if let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier?.hasPrefix("com.ableton.live") == true })?.bundleURL, has(running) {
             return running.appendingPathComponent(rel)
         }

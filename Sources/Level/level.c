@@ -1,10 +1,13 @@
 // PlugShelf Level – two small VST3 effects that keep a rack as loud as what goes into it.
 // "PlugShelf Level In" sits before the first effect and measures. "PlugShelf Level Out" sits behind the last one,
 // measures too and turns the difference back. Both live in the same process, so they share a table.
+// Built with -DTRACK it is another plugin, “PlugShelf Track”: the sound goes through untouched, and a copy goes to the app's analyzer.
 // Written against the published VST3 ABI (C++ vtables, non-COM UID byte order), like Sources/CPlugHost.
 
+#include <errno.h>
 #include <math.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -27,6 +30,11 @@ static const uint8_t IID_IPluginFactory2[16] = UID(0x0007B650, 0xF24B4C0B, 0xA46
 // The two classes. Never change these: racks name the plugins by them.
 static const uint8_t CID_IN[16] = UID(0x504C5547, 0x53484C46, 0x4C45564C, 0x00000001);
 static const uint8_t CID_OUT[16] = UID(0x504C5547, 0x53484C46, 0x4C45564C, 0x00000002);
+#ifdef TRACK
+#include "../CTracks/ring.h"
+static const uint8_t CID_TRACK[16] = UID(0x504C5547, 0x53484C46, 0x54524143, 0x00000001);
+#define MAX_NUMBER 9999.0
+#endif
 
 static int same(const void *a, const uint8_t *b) { return memcmp(a, b, 16) == 0; }
 #define VT(o) (*(void ***)(o))
@@ -116,6 +124,10 @@ typedef struct {
     double inE, outE, heard;                 // Out: running energies, and the seconds heard so far
     double now;                              // Out: the gain in use, as a factor
     float peak;                              // Out: highest level lately, before the gain
+#ifdef TRACK
+    _Atomic uint32_t number;                 // which track; the script in Live reads it
+    RingPlace *place;
+#endif
 } Level;
 
 #define FROM_PROC(p) ((Level *)((char *)(p) - offsetof(Level, vProc)))
@@ -135,6 +147,9 @@ static uint32_t lv_release(Level *l) {
     int n = atomic_fetch_sub(&l->refs, 1) - 1;
     if (n > 0) return (uint32_t)n;
     if (l->slot >= 0) atomic_store(&g_slots[l->slot].used, 0);
+#ifdef TRACK
+    if (l->place) atomic_store(&l->place->pid, 0);
+#endif
     free(l);
     return 0;
 }
@@ -169,6 +184,50 @@ static tresult c_routing(void *s, void *a, void *b) { (void)s; (void)a; (void)b;
 static tresult c_bus(void *s, int32_t m, int32_t d, int32_t i, uint8_t on) { (void)s; (void)d; (void)on; return m == 0 && i == 0 ? kResultOk : kInvalidArgument; }
 static tresult c_active(void *s, uint8_t on) { (void)s; (void)on; return kResultOk; }
 
+#ifdef TRACK
+/* ------------------------------------------------------------- PlugShelf Track */
+
+static Ring *g_ring;
+static pthread_once_t g_once = PTHREAD_ONCE_INIT;
+static void ring_begin(void) { g_ring = ring_open(1); }
+static void number_set(Level *l, uint32_t n) { atomic_store(&l->number, n); if (l->place) atomic_store(&l->place->number, n); }
+/* A place to write to. Those of a Live that was ended by force are taken over. */
+static void place_take(Level *l) {
+    pthread_once(&g_once, ring_begin);
+    for (int i = 0; g_ring && i < RING_PLACES; i++) {
+        RingPlace *p = &g_ring->place[i];
+        uint32_t pid = atomic_load(&p->pid);
+        if (pid && (pid == (uint32_t)getpid() || kill((pid_t)pid, 0) == 0 || errno != ESRCH)) continue;
+        if (!atomic_compare_exchange_strong(&p->pid, &pid, (uint32_t)getpid())) continue;
+        memset(p->sound, 0, sizeof p->sound);                        // and all of it is in memory before sound comes
+        atomic_store(&p->rate, 0); atomic_store(&p->number, 0); atomic_store(&p->written, 0);
+        l->place = p;
+        return;
+    }
+}
+static void place_write(Level *l, const float *a, const float *b, int n) {
+    RingPlace *p = l->place;
+    if (!p) return;
+    uint64_t w = atomic_load_explicit(&p->written, memory_order_relaxed);
+    for (int i = 0; i < n; i++) { uint32_t k = (uint32_t)((w + (uint64_t)i) % RING_FRAMES); p->sound[2 * k] = a[i]; p->sound[2 * k + 1] = b[i]; }
+    atomic_store_explicit(&p->written, w + (uint64_t)n, memory_order_release);
+}
+typedef struct { char tag[4]; uint32_t version, number; } TrackState;
+static tresult c_setState(void *s, void *stream) {
+    TrackState st; int32_t got = 0;
+    if (!stream) return kInvalidArgument;
+    ((tresult (*)(void *, void *, int32_t, int32_t *))VT(stream)[3])(stream, &st, sizeof st, &got);
+    if (got != (int32_t)sizeof st || memcmp(st.tag, "PSTR", 4) != 0 || st.number > MAX_NUMBER) return kResultFalse;
+    number_set((Level *)s, st.number);
+    return kResultOk;
+}
+static tresult c_getState(void *s, void *stream) {
+    if (!stream) return kInvalidArgument;
+    TrackState st = { { 'P', 'S', 'T', 'R' }, 1, atomic_load(&((Level *)s)->number) };
+    int32_t put = 0;
+    return ((tresult (*)(void *, void *, int32_t, int32_t *))VT(stream)[4])(stream, &st, sizeof st, &put);
+}
+#else
 typedef struct { char tag[4]; uint32_t version, link; float on, trim, gain; } State;
 static tresult c_setState(void *s, void *stream) {
     Level *l = (Level *)s;
@@ -190,6 +249,7 @@ static tresult c_getState(void *s, void *stream) {
     int32_t put = 0;
     return ((tresult (*)(void *, void *, int32_t, int32_t *))VT(stream)[4])(stream, &st, sizeof st, &put);
 }
+#endif
 
 /* IAudioProcessor */
 typedef struct { int32_t channels; uint64_t silence; float **buf; } Bus;
@@ -215,6 +275,9 @@ static tresult p_setup(void *s, Setup *u) {
     Level *l = FROM_PROC(s);
     if (!u || u->size != 0 || !(u->rate > 1000)) return kResultFalse;
     l->rate = u->rate;
+#ifdef TRACK
+    if (l->place) atomic_store(&l->place->rate, (uint32_t)lrint(u->rate));
+#endif
     meter_setup(&l->m, u->rate);
     // the gain found so far stays: playing from the start again sounds the same
     l->now = pow(10, (atomic_load(&l->on) >= .5f ? atomic_load(&l->gain) + atomic_load(&l->trim) : 0) / 20);
@@ -225,6 +288,10 @@ static tresult p_processing(void *s, uint8_t on) { (void)s; (void)on; return kRe
 static void set_param(Level *l, uint32_t id, double v) {
     if (!isfinite(v)) return;
     v = fmin(1, fmax(0, v));
+#ifdef TRACK
+    if (id == P_ON) number_set(l, (uint32_t)lrint(v * MAX_NUMBER));
+    return;
+#endif
     if (id == P_ON) atomic_store(&l->on, v >= .5 ? 1.f : 0.f);
     else if (id == P_TRIM) atomic_store(&l->trim, (float)((v * 2 - 1) * TRIM_RANGE));
     else if (id == P_LINK) {
@@ -301,6 +368,11 @@ static tresult p_process(void *s, ProcessData *d) {
     float *il = d->in[0].buf[0], *ir = ci > 1 ? d->in[0].buf[1] : il;
     if (!il || !ir) return kResultOk;
     d->out[0].silence = d->in[0].silence;
+#ifdef TRACK
+    place_write(l, il, ir, n);
+    for (int c = 0; c < co; c++) { float *o = d->out[0].buf[c], *x = c == 0 ? il : ir; if (o && o != x) memmove(o, x, (size_t)n * sizeof(float)); }
+    return kResultOk;
+#endif
 
     if (!l->out) {
         double e = meter_block(&l->m, il, ir, n);
@@ -339,6 +411,28 @@ static tresult p_process(void *s, ProcessData *d) {
 
 /* IEditController */
 typedef struct { uint32_t id; uint16_t title[128], shortTitle[128], units[128]; int32_t steps; double def; int32_t unit, flags; } ParamInfo;
+#ifdef TRACK
+// One value, the number the app tells the tracks apart by. Not hidden: the script in Live has to see it.
+static int32_t e_count(void *s) { (void)s; return 1; }
+static tresult e_info(void *s, int32_t i, ParamInfo *p) {
+    (void)s;
+    if (!p || i != 0) return kInvalidArgument;
+    memset(p, 0, sizeof *p);
+    p->id = P_ON; p->flags = 1; put16(p->title, "PlugShelf Number"); put16(p->shortTitle, "Number");
+    return kResultOk;
+}
+static double e_plain(void *s, uint32_t id, double v) { (void)s; (void)id; return rint(v * MAX_NUMBER); }
+static double e_norm(void *s, uint32_t id, double p) { (void)s; (void)id; return p / MAX_NUMBER; }
+static tresult e_text(void *s, uint32_t id, double v, uint16_t *o) { char b[32]; snprintf(b, sizeof b, "%.0f", e_plain(s, id, v)); put16(o, b); return kResultOk; }
+static tresult e_value(void *s, uint32_t id, uint16_t *t, double *v) {
+    char b[32]; int i = 0;
+    for (; t[i] && i < 31; i++) b[i] = t[i] < 128 ? (char)t[i] : ' ';
+    b[i] = 0; *v = fmin(1, fmax(0, e_norm(s, id, atof(b))));
+    return kResultOk;
+}
+static double e_get(void *s, uint32_t id) { return id == P_ON ? atomic_load(&FROM_CTRL(s)->number) / MAX_NUMBER : 0; }
+static tresult e_set(void *s, uint32_t id, double v) { if (id != P_ON) return kInvalidArgument; set_param(FROM_CTRL(s), id, v); return kResultOk; }
+#else
 static int32_t e_count(void *s) { return FROM_CTRL(s)->out ? 3 : 1; }
 static tresult e_info(void *s, int32_t i, ParamInfo *p) {
     Level *l = FROM_CTRL(s);
@@ -377,6 +471,7 @@ static double e_get(void *s, uint32_t id) {
     return id == P_ON ? atomic_load(&l->on) : id == P_TRIM ? e_norm(s, id, atomic_load(&l->trim)) : id == P_LINK ? atomic_load(&l->link) / MAX_LINK : 0;
 }
 static tresult e_set(void *s, uint32_t id, double v) { if (id != P_ON && id != P_TRIM && id != P_LINK) return kInvalidArgument; set_param(FROM_CTRL(s), id, v); return kResultOk; }
+#endif
 static void *e_view(void *s, const char *n) { (void)s; (void)n; return NULL; }       // Live shows the two knobs itself
 
 static void *vComp[] = { c_qi, c_add, c_rel, ok1, ok0, c_ctrlId, c_ioMode, c_busCount, c_busInfo, c_routing, c_bus, c_active, c_setState, c_getState };
@@ -390,6 +485,9 @@ static Level *level_new(int out) {
     atomic_store(&l->refs, 1);
     l->out = out; l->channels = 2; l->now = 1; l->bound = l->cand = -1; l->slot = out ? -1 : slot_take();
     atomic_store(&l->on, 1.f);
+#ifdef TRACK
+    place_take(l); number_set(l, 1 + arc4random_uniform((uint32_t)MAX_NUMBER));
+#endif
     return l;
 }
 
@@ -408,6 +506,17 @@ static tresult f_info(void *s, FactoryInfo *i) {
     strcpy(i->vendor, "PlugShelf"); strcpy(i->url, "https://github.com/UlrichLab/PlugShelf"); i->flags = 16;      // names are Unicode
     return kResultOk;
 }
+#ifdef TRACK
+static int32_t f_count(void *s) { (void)s; return 1; }
+static tresult f_class(void *s, int32_t i, ClassInfo *c) {
+    (void)s;
+    if (i != 0) return kInvalidArgument;
+    memset(c, 0, sizeof *c);
+    memcpy(c->cid, CID_TRACK, 16); c->card = 0x7FFFFFFF;
+    strcpy(c->category, "Audio Module Class"); strcpy(c->name, "PlugShelf Track");
+    return kResultOk;
+}
+#else
 static int32_t f_count(void *s) { (void)s; return 2; }
 static tresult f_class(void *s, int32_t i, ClassInfo *c) {
     (void)s;
@@ -417,6 +526,7 @@ static tresult f_class(void *s, int32_t i, ClassInfo *c) {
     strcpy(c->category, "Audio Module Class"); strcpy(c->name, i ? "PlugShelf Level Out" : "PlugShelf Level In");
     return kResultOk;
 }
+#endif
 static tresult f_class2(void *s, int32_t i, ClassInfo2 *c) {
     ClassInfo a;
     if (f_class(s, i, &a) != kResultOk) return kInvalidArgument;
@@ -429,8 +539,13 @@ static tresult f_create(void *s, const uint8_t *cid, const uint8_t *iid, void **
     (void)s;
     if (!cid || !iid || !o) return kInvalidArgument;
     *o = NULL;
+#ifdef TRACK
+    int out = 1;                                                       // no place in the table of Auto Gain
+    if (!same(cid, CID_TRACK)) return kNoInterface;
+#else
     int out = same(cid, CID_OUT);
     if (!out && !same(cid, CID_IN)) return kNoInterface;
+#endif
     Level *l = level_new(out);
     if (!l) return kResultFalse;
     tresult r = lv_qi(l, iid, o);

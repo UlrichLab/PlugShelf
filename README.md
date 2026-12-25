@@ -33,7 +33,8 @@ mastering and instrument chains as Ableton racks with named macros.
 The Live Analyzer, every frequency of Live’s master in real time:
 
 <p>
-  <a href="docs/screenshots/live-analyzer.webp"><img src="docs/screenshots/live-analyzer.webp" width="97%" alt="Live Analyzer with spectrum, comparison, stereo width by frequency, loudness and correlation"></a>
+  <a href="docs/screenshots/live-analyzer.webp"><img src="docs/screenshots/live-analyzer.webp" width="97%" alt="Live Analyzer with spectrum, comparison, stereo width by frequency, levels, polar meter and loudness"></a>
+  <a href="docs/screenshots/live-analyzer-tracks.webp"><img src="docs/screenshots/live-analyzer-tracks.webp" width="97%" alt="Kick and bass over each other, with the range where they overlap and the list of tracks"></a>
 </p>
 
 The narrow view over Live’s own browser:
@@ -84,6 +85,7 @@ xattr -dr com.apple.quarantine /Applications/PlugShelf.app
 3. In Live, open **Settings → Link, Tempo & MIDI** and select **PlugShelf** as a Control Surface.
    Leave Input and Output set to **None**.
 4. Return to PlugShelf and choose **Test connection**. The indicator should turn green.
+5. Optional: **Start PlugShelf together with Live** in the same box opens it in the background with Live.
 
 The small Python control-surface script runs inside Ableton Live's own environment. Users do not install or
 configure Python themselves.
@@ -195,8 +197,14 @@ See and hear where sounds live between 20 Hz and 20 kHz.
 
 **Live Analyzer** shows every frequency of Live’s master in real time. 1920 filters run on the graphics chip instead of an FFT, so high
 sounds appear at once and neighbouring bass notes stay apart. With energy and hold curves, stereo width by frequency, M/S and L/R,
-loudness, true peak, correlation and a scope; put a style or one of your references behind it to compare. It lies in the tab or floats
-over Live in its own window. **Always on** is an option; without it, it listens only between Start and Stop. Needs macOS 14.2.
+loudness with its spread and a target, true peak, correlation, a scope and a polar meter; put a style or one of your references behind it to compare.
+**Layout** shows or hides every part, and the gaps between them can be dragged. It lies in the tab or floats over Live in its own
+window, and listens while you see it. Needs macOS 14.2.
+
+**Kick and bass over each other** – **+ Track** lays single tracks of Live into the picture, transparent and in their own colours, and
+marks the range where they are in each other's way. For this PlugShelf puts a small plugin of its own, *PlugShelf Track*, at the end
+of the track; the sound goes through unchanged. It is installed with the first track, then Live has to be restarted once.
+In the list below, every track can be shown, looked at alone, moved up or down and smoothed.
 
 **Song Analysis** listens to a song once from start to end and shows how it is built. Differences are not mistakes: they can be the
 style of the song, and your ears decide.

@@ -10,12 +10,15 @@ let package = Package(
             path: "Sources/CPlugHost",
             linkerSettings: [.linkedFramework("CoreFoundation")]
         ),
+        .target(name: "CTracks", path: "Sources/CTracks"),
         .executableTarget(
             name: "PlugShelf",
-            dependencies: ["CPlugHost"],
+            dependencies: ["CPlugHost", "CTracks"],
             path: "Sources/PlugShelf",
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
-        .testTarget(name: "PlugShelfTests", dependencies: ["PlugShelf"], path: "Tests/PlugShelfTests"),
+        // the real plugin code inside the tests, played like a host does
+        .target(name: "TrackProbe", path: "Tests/TrackProbe"),
+        .testTarget(name: "PlugShelfTests", dependencies: ["PlugShelf", "TrackProbe"], path: "Tests/PlugShelfTests"),
     ]
 )

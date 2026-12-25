@@ -3,6 +3,29 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.13.0 – 2026-12-25
+
+### Analysis
+- **Tracks over each other:** **+ Track** under the Live Analyzer lays single tracks of Live, such as kick and bass, transparently over each other, each in its own colour from Live. Where two of them are strong at the same frequency a red line appears, and the range is written below in Hz. Live’s master stays as a thin line.
+- **A list under the picture:** the master and your tracks with level and loudness. Show or hide each one, look at one alone, move its curve up or down in the picture, take it off again. **Smooth** makes each curve as calm as you like, up to an octave. Up to eight tracks at once.
+- **PlugShelf Track:** a small plugin that comes with the app and is installed with the first track; Live has to be restarted once then. PlugShelf puts it at the end of the track you choose. The sound goes through unchanged and without delay.
+- **Loudness at a glance:** momentary, short term, integrated and range as bars with large numbers. Beside the first two stands how often every loudness came up, counted a hundred times a second in steps of a tenth of an LU. Above the target, −14 LUFS at the start, it turns red. The scale fits the music; target and scale are behind the three dots.
+- **Finer meters:** the stereo picture has 240 ranges instead of 60, a dashed edge for the average, and names the place and width of a frequency under the mouse. Red there means one thing: a bass that is too wide. Levels show true peak and RMS for each side. Balance joins correlation, both with their number and where they have been in the last three seconds. The scope draws four times as much sound.
+- **Polar meter:** how much sound comes from every direction of the stereo picture, from −48 dB in the middle of the circle to 0 dB at its edge. Up is the middle, left and right are the sides, below is what cancels out in mono. A pale line keeps the highest peaks since Clear. Switch it on in **Layout**.
+- **Your own layout:** **Layout** shows or hides every part, from the frequencies to the track list. Drag the gaps between the parts to make them wider or narrower, double-click one to put it back. In a narrow view, levels and loudness lie below the curves.
+- **Lighter:** numbers, scope and loudness shapes are drawn by the graphics chip as well, and the calculating is left to the efficient cores, so more is left for your instruments. Docked over Live's browser, PlugShelf also needs less while the analyzer is closed.
+- **Cleaner curves:** lines are equally thick everywhere, and the dashes of Energy keep their length on steep flanks instead of blurring.
+- **It simply listens:** no Start, no Stop. The Live Analyzer runs while you see it and stops when you go to another tab. **Keep listening in other tabs** is behind the three dots.
+
+### Chains
+- **With Live 13 running**, chains with Ableton’s own devices can now be built too, as long as Live 12 is installed as well: PlugShelf takes the devices from there.
+
+### Setup
+- **Starts with Live:** if you like, Live opens PlugShelf in the background. The switch is in Setup, under Ableton Live. Nothing extra runs for it: the script that is in Live anyway does it.
+
+### Design
+- **Over Live’s browser at once:** PlugShelf used to appear up to half a second after ⌥⌘B. Now Live says when its browser opens, so PlugShelf no longer waits for its next look.
+
 ## 0.12.0 – 2026-12-25
 
 ### Analysis

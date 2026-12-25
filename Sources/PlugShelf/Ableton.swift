@@ -90,7 +90,23 @@ enum Ableton {
             "target": target.path,
             "installed": installed,
             "current": current,
+            "start": startsWithLive,
         ]
+    }
+
+    /// Whether the script opens PlugShelf when Live starts: a file next to it, with the place of the app.
+    static let startFile = "start-with-live"
+    static var startsWithLive: Bool { scriptTarget().map { FileManager.default.fileExists(atPath: $0.appendingPathComponent(startFile).path) } ?? false }
+    static func setStartsWithLive(_ on: Bool) -> [String: Any] {
+        guard let target = scriptTarget() else { return ["ok": false, "msg": "No Ableton User Library found"] }
+        let file = target.appendingPathComponent(startFile)
+        do {
+            if on {
+                if scriptStatus()["current"] as? Bool != true { let r = installScript(); guard r["ok"] as? Bool == true else { return r } }
+                try Bundle.main.bundlePath.write(to: file, atomically: true, encoding: .utf8)
+            } else if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+            return ["ok": true, "start": on]
+        } catch { return ["ok": false, "msg": "Could not save it: \(error.localizedDescription)"] }
     }
 
     static func installScript() -> [String: Any] {

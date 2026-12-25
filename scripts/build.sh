@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="0.12.0"
+VERSION="0.13.0"
 OUT="build/PlugShelf.app"
 # Assemble and sign outside the project folder: when it lives in iCloud Drive, the File Provider
 # stamps Finder info onto a fresh bundle, and codesign refuses to sign it ("detritus not allowed").
@@ -24,7 +24,7 @@ mkdir -p "$APP/Contents/Resources/ableton"
 cp -R ableton/PlugShelf "$APP/Contents/Resources/ableton/PlugShelf"
 find "$APP/Contents/Resources" -name "__pycache__" -prune -exec rm -rf {} +
 
-./scripts/build-level.sh "$APP/Contents/Resources"      # Auto Gain, copied to the plug-in folder with the first rack
+./scripts/build-level.sh "$APP/Contents/Resources"      # Auto Gain and PlugShelf Track, copied to the plug-in folder when first used
 
 ICONSET="build/PlugShelf.iconset"
 rm -rf "$ICONSET"

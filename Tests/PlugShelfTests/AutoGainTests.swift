@@ -14,10 +14,10 @@ final class AutoGainTests: XCTestCase {
         XCTAssertEqual(setxattr(file.path, "com.apple.quarantine", value, value.count, 0, 0), 0)
         let copy = dir.appendingPathComponent("b.vst3")
         try fm.copyItem(at: dir.appendingPathComponent("a.vst3"), to: copy)
-        XCTAssertTrue(AutoGain.marked(copy))
-        AutoGain.unmark(copy)
-        XCTAssertFalse(AutoGain.marked(copy))
-        XCTAssertTrue(AutoGain.marked(dir.appendingPathComponent("a.vst3")), "only the copy")
+        XCTAssertTrue(OwnPlugin.marked(copy))
+        OwnPlugin.unmark(copy)
+        XCTAssertFalse(OwnPlugin.marked(copy))
+        XCTAssertTrue(OwnPlugin.marked(dir.appendingPathComponent("a.vst3")), "only the copy")
     }
 
     private func device(_ inst: Bool = false) -> RackWriter.Device { RackWriter.Device(cid: [UInt8](repeating: 7, count: 16), processorState: "", controllerState: "", params: [], instrument: inst) }

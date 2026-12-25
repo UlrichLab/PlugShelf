@@ -8,34 +8,36 @@ import Metal
 final class Analyzer {
     enum Source: String { case live, mac }
     enum State: Equatable { case off, closed, waiting, playing, quiet, trouble(String) }
-    struct Levels { var peak: [Float] = [0, 0], held: [Float] = [0, 0], rms: [Double] = [0, 0], truePeak: Float = 0, momentary = -70.0, short = -70.0, integrated: Double?, range: Double?, correlation = 0.0 }
-    static let points = 1024
+    struct Levels { var peak: [Float] = [0, 0], held: [Float] = [0, 0], rms: [Double] = [0, 0], truePeak: Float = 0, momentary = -70.0, short = -70.0, integrated: Double?, span: ClosedRange<Double>?, correlation = 0.0, moments: [Float] = [], shorts: [Float] = [], tops: [Float] = [0, 0], balance = 0.0, ways = (corr: SIMD2<Double>.zero, side: SIMD2<Double>.zero)
+        var range: Double? { span.map { $0.upperBound - $0.lowerBound } } }
 
-    let curves = Curves()
+    let strand = Strand(), tracks = Tracks()
+    var curves: Curves { strand.curves }
     /// Called on any thread when sound arrives after a pause, or the state changes.
     var changed: (() -> Void)?
-    private let io = DispatchQueue(label: "plugshelf.analyzer.io", qos: .userInteractive), care = DispatchQueue(label: "plugshelf.analyzer.care", qos: .utility), work = DispatchQueue(label: "plugshelf.analyzer", qos: .userInteractive)
+    // `io` only takes the sound over and must be in time; the calculating is left to the efficient cores: the fast ones belong to Live
+    private let io = DispatchQueue(label: "plugshelf.analyzer.io", qos: .userInteractive), care = DispatchQueue(label: "plugshelf.analyzer.care", qos: .utility), work = DispatchQueue(label: "plugshelf.analyzer", qos: .utility)
     private lazy var wire = Wire(queue: io)
     private let lock = NSLock()
     // under the lock
-    private var _state = State.off, _levels = Levels(), scope = [SIMD2<Float>](repeating: .zero, count: Analyzer.points), at = 0, arrived = Date.distantPast, _autoClear = true, _detail = FilterBank.Detail.high
+    private var _state = State.off, arrived = Date.distantPast, _autoClear = true, _detail = FilterBank.Detail.high
     // on `care`: asking Live takes a moment, and the sound must not wait for it
     private var source = Source.live, processes: [AudioObjectID]?, output = AudioObjectID(0), speed = 0.0, watch: DispatchSourceTimer?
     // on `work`
-    private var bank: FilterBank?, loud: Loudness?
     private var detail = FilterBank.Detail.high { didSet { lock.lock(); _detail = detail; lock.unlock() } }
-    private var rate = 0.0, waiting: [Float] = [], silence = 100.0
-    static let sleep = 3.0
+    private var rate = 0.0
 
     var detailNow: FilterBank.Detail { lock.lock(); defer { lock.unlock() }; return _detail }
     var state: State { lock.lock(); defer { lock.unlock() }; return _state }
-    var levels: Levels { lock.lock(); defer { lock.unlock() }; return _levels }
+    var levels: Levels { strand.levels }
+    /// Something moves in the picture.
+    var moving: Bool { state == .playing || tracks.playing }
     var autoClear: Bool { get { lock.lock(); defer { lock.unlock() }; return _autoClear } set { lock.lock(); _autoClear = newValue; lock.unlock() } }
-    /// The last moments, left and right, oldest first.
-    var trace: [SIMD2<Float>] { lock.lock(); defer { lock.unlock() }; return Array(scope[at...] + scope[..<at]) }
+    var trace: [SIMD2<Float>] { strand.trace }
     private func set(_ s: State) { lock.lock(); let new = s != _state; _state = s; lock.unlock(); if new { changed?() } }
 
     func start(_ s: Source) {
+        tracks.start()
         care.async { [self] in
             source = s; disconnect(); look()
             guard watch == nil else { return }
@@ -43,9 +45,9 @@ final class Analyzer {
             t.schedule(deadline: .now() + 2, repeating: 2, leeway: .milliseconds(300)); t.setEventHandler { [weak self] in self?.look() }; t.resume(); watch = t
         }
     }
-    func stop() { care.async { [self] in watch?.cancel(); watch = nil; disconnect(); set(.off) } }
-    func clear() { curves.clear(); work.async { [self] in loud?.clear(); lock.lock(); _levels.integrated = nil; _levels.range = nil; _levels.truePeak = 0; _levels.held = [0, 0]; lock.unlock() } }
-    func use(_ d: FilterBank.Detail) { work.async { [self] in guard d != detail else { return }; detail = d; if rate > 0 { begin(rate) } } }
+    func stop() { tracks.stop(); care.async { [self] in watch?.cancel(); watch = nil; disconnect(); set(.off) } }
+    func clear() { tracks.clear(); work.async { [self] in strand.clear() } }
+    func use(_ d: FilterBank.Detail) { tracks.use(d); work.async { [self] in guard d != detail else { return }; detail = d; if rate > 0 { begin(rate) } } }
     /// Sound from somewhere else than Core Audio, for the tests.
     func feed(rate r: Double, _ l: [Float], _ rr: [Float]) { work.sync { if r != rate { begin(r) }; take(l, rr) } }
 
@@ -81,33 +83,16 @@ final class Analyzer {
     // MARK: sound, on `work`
 
     private func begin(_ r: Double) {
-        rate = r; waiting = []; loud = Loudness(rate: r); bank = FilterBank(rate: r, detail: detail); curves.clear()
-        if bank == nil { set(.trouble("This Mac has no graphics chip that can run the analyzer.")) }
+        rate = r
+        if !strand.begin(r, detail) { set(.trouble("This Mac has no graphics chip that can run the analyzer.")) }
     }
     private func take(_ a: [Float], _ b: [Float]) {
-        guard let bank, let loud, !a.isEmpty else { return }
-        let l = a.allSatisfy(\.isFinite) ? a : a.map { $0.isFinite ? $0 : 0 }, r = b.allSatisfy(\.isFinite) ? b : b.map { $0.isFinite ? $0 : 0 }
-        let top = max(vDSP.maximumMagnitude(l), vDSP.maximumMagnitude(r)), dt = Double(l.count) / rate, sound = top > 0.0001                // −80 dBFS
-        let slept = silence > Analyzer.sleep
-        silence = sound ? 0 : silence + dt
         lock.lock(); arrived = Date(); let auto = _autoClear; lock.unlock()
-        if !sound && slept { if state == .playing { set(.quiet) }; return }
-        if sound && slept && auto { curves.clear(); loud.clear() }
-        loud.feed(l, r)
-        lock.lock()
-        for i in l.indices { scope[at] = SIMD2(l[i], r[i]); at = (at + 1) % Analyzer.points }
-        _levels = Levels(peak: loud.peak, held: loud.held, rms: loud.rms, truePeak: loud.truePeak, momentary: loud.momentary, short: loud.short, integrated: loud.integrated, range: loud.range, correlation: loud.correlation)
-        lock.unlock()
-        if sound { set(.playing) }
-        waiting.reserveCapacity(waiting.count + 2 * l.count)
-        for i in l.indices { waiting.append(l[i]); waiting.append(r[i]) }
-        // about 90 times a second, however big the pieces of the sound card are
-        let part = min(FilterBank.longest, Int(rate / 90)), count = silence < 0.4
-        var i = 0
-        while waiting.count / 2 - i >= part {
-            waiting.withUnsafeBufferPointer { p in _ = bank.feed(p.baseAddress! + 2 * i, part) { [curves, rate] o, n in curves.take(o, seconds: Double(n) / rate, count: count) } }
-            i += part
+        let fresh = strand.asleep
+        switch strand.take(a, b, fresh: auto) {
+        case .sound: if fresh && auto { tracks.clear() }; set(.playing)
+        case .quiet, .broken: break
+        case .asleep: if state == .playing { set(.quiet) }
         }
-        waiting.removeFirst(2 * i)
     }
 }

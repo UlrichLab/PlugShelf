@@ -949,6 +949,7 @@ async function renderSetup() {
         <li>Test the connection</li>
       </ol>
       <div class="btns"><button class="btn${st.installed && st.current ? '' : ' pri'}" id="install">${!st.installed ? 'Install script' : st.current ? 'Reinstall script' : 'Update script'}</button><button class="btn" id="testLive">Test connection</button></div>
+      ${window.__plugshelfApp ? `<label class="check" style="margin-top:12px"><input type="checkbox" id="withLive" ${st.start ? 'checked' : ''}> Start PlugShelf together with Live, in the background</label>` : ''}
       ${autoGainBox()}
       <p class="hint" style="padding:10px 0 0">${st.target ? `Target: <span class="code">${esc(st.target)}</span>` : 'No User Library found – is Ableton Live installed?'}</p>
       ${S.daw.msg && !S.daw.ok ? `<p class="hint" style="padding:4px 0 0">Live says: ${esc(S.daw.msg)}</p>` : ''}
@@ -1999,9 +2000,19 @@ function bindPages() {
       saveUser(); rebuild(); renderSetup();
     }
   });
-  $('#setup').addEventListener('change', e => {
+  $('#setup').addEventListener('change', async e => {
     if (e.target.id === 'remoteOn') { api.post('/api/remote', { enabled: e.target.checked }).then(r => { S.remote = r; renderSetup(); }); }
     if (e.target.id === 'picsOn') { settings().pics = e.target.checked; saveUser(); $('#picsToggle').classList.toggle('on', picsOn()); }
+    if (e.target.id === 'withLive') {
+      const on = e.target.checked;
+      try {
+        const r = await api.post('/api/ableton/start', { on });
+        toast(r.ok ? on ? 'From the next start of Live on, PlugShelf comes along.' : 'PlugShelf no longer starts with Live.' : r.msg, r.ok ? 'ok' : 'err');
+        S.script = await api.get('/api/ableton');
+      } catch { toast('PlugShelf could not save this.', 'err'); }
+      renderSetup();
+      return;
+    }
     if (e.target.id === 'showAAX') {
       settings().showAAX = e.target.checked;
       if (!e.target.checked) S.f.formats.delete('AAX');

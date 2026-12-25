@@ -85,13 +85,14 @@ file; a push alone does not notify anyone.
 | User interface | `web/` |
 | Chain roles, categories, and templates | `web/chain-*.js`, `web/chains.js` |
 | Chains found by description, saved chains, parallel paths | `web/chain-find.js`, `web/mychains.js`, `web/chain-parallel.js`, `web/chain-paths.js` |
-| Auto Gain (two small VST3 effects) | `AutoGain.swift`, `Sources/Level/`, `scripts/build-level.sh` |
+| Auto Gain (two small VST3 effects) | `AutoGain.swift`, `OwnPlugin.swift`, `Sources/Level/`, `scripts/build-level.sh` |
 | Search strip over Live | `Strip.swift`, `web/strip.js` |
 | Narrow view over Live’s browser, its Accessibility window | `Dock.swift`, `TrustGuide.swift`, `web/dock.js`, `dock-chains.js`, `dock-analysis.js` |
 | What a chain is for: its line and its main use (every new chain needs an entry) | `web/chain-aim.js`, `web/chain-uses.js` |
 | Freq Charts: frequency data, map, quiz, sounds | `web/analysis-data.js`, `analysis.js`, `analysis-sound.js`, `analysis-worker.js`, `web/sounds/` |
 | Analysis: measuring (loudness, spectrum, stage, key, tempo, sources) | `Measure.swift`, `Stage.swift`, `Tonal.swift`, `Listen.swift` |
-| Live Analyzer: filters on the graphics chip, sound from Live, picture, buttons and window, place in the page | `FilterBank.swift`, `Loudness.swift`, `Wire.swift`, `Analyzer.swift`, `AnalyzerView.swift`, `AnalyzerWindow.swift`, `web/analyzer.js` |
+| Live Analyzer: filters on the graphics chip, sound from Live, picture, buttons and window, place in the page | `Strand.swift`, `FilterBank.swift`, `Loudness.swift`, `Wire.swift`, `Analyzer.swift`, `AnalyzerView.swift`, `AnalyzerWindow.swift`, `web/analyzer.js` |
+| Live Analyzer, single tracks: plugin (`level.c` built with `-DTRACK`), shared memory, engine, list; tests play the real plugin | `Sources/Level/`, `Sources/CTracks/`, `Tracks.swift`, `OwnPlugin.swift`, `AnalyzerList.swift`, `ableton/PlugShelf/ops.py`, `Tests/TrackProbe/` |
 | Analysis: page, live picture, goals and rack, references, YouTube | `web/analysis-song.js`, `analysis-live.js`, `analysis-goal.js`, `analysis-refs.js`, `analysis-video.js` |
 | Genre of every chain | `web/chain-genres.js` |
 | Replacements for missing plugins, by kind | `web/chain-standins.js` |

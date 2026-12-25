@@ -1,6 +1,7 @@
 import Accelerate
 import Foundation
 import Metal
+import simd
 
 /// The spectrum without an FFT: 1920 filters side by side, 192 in every octave, each as narrow as its place needs. All of them run on the
 /// graphics chip, sample by sample, so there is no window that has to fill up first: a high sound is there after about a millisecond.
@@ -117,45 +118,54 @@ final class FilterBank {
 final class Curves {
     enum Part: Int, CaseIterable { case all, left, right, middle, side }
     private let lock = NSLock(), n = FilterBank.count
-    private var now: [[Float]], top: [[Float]], ll: [Double], rr: [Double], lr: [Double], time = 0.0
-    private var fast: [SIMD3<Float>]
+    // side by side as in `FilterBank.Out`, so that a filter is one step: ll, rr, lr, together, left, right, middle, side
+    private var now: [SIMD8<Float>], top: [SIMD8<Float>], sum: [SIMD4<Double>], fast: [SIMD4<Float>], time = 0.0
     /// Seconds until the picture has fallen by about 4 dB.
     var fall = 0.15
 
     init() {
-        now = Part.allCases.map { _ in [Float](repeating: 0, count: FilterBank.count) }; top = now
-        ll = [Double](repeating: 0, count: FilterBank.count); rr = ll; lr = ll
-        fast = [SIMD3<Float>](repeating: .zero, count: FilterBank.count)
+        now = [SIMD8<Float>](repeating: .zero, count: FilterBank.count); top = now
+        sum = [SIMD4<Double>](repeating: .zero, count: FilterBank.count); fast = [SIMD4<Float>](repeating: .zero, count: FilterBank.count)
     }
     func clear() {
         lock.lock(); defer { lock.unlock() }
-        for i in top.indices { top[i] = [Float](repeating: 0, count: n) }
-        ll = [Double](repeating: 0, count: n); rr = ll; lr = ll; time = 0
+        for i in 0..<n { top[i] = .zero; sum[i] = .zero }
+        time = 0
     }
     /// `count`: whether this stretch belongs to the average (a pause does not).
     func take(_ o: UnsafeBufferPointer<FilterBank.Out>, seconds dt: Double, count: Bool) {
+        guard o.count == n, let base = o.baseAddress else { return }
         lock.lock(); defer { lock.unlock() }
-        let keep = Float(exp(-dt / fall)), slow = Float(1 - exp(-dt / 0.2))
-        for (p, path) in [\FilterBank.Out.all, \.l, \.r, \.m, \.s].enumerated() {
-            now[p].withUnsafeMutableBufferPointer { a in top[p].withUnsafeMutableBufferPointer { b in
-                for i in 0..<o.count { let v = o[i][keyPath: path]; a[i] = max(v, a[i] * keep); if count && v > b[i] { b[i] = v } }
-            } }
+        let keep = Float(exp(-dt / fall)), slow = Float(1 - exp(-dt / 0.2)), n = n
+        base.withMemoryRebound(to: SIMD8<Float>.self, capacity: n) { x in
+            now.withUnsafeMutableBufferPointer { a in for i in 0..<n { a[i] = simd_max(x[i], a[i] * keep) } }
+            fast.withUnsafeMutableBufferPointer { f in for i in 0..<n { f[i] += (x[i].lowHalf - f[i]) * slow } }
+            guard count else { return }
+            top.withUnsafeMutableBufferPointer { b in for i in 0..<n { b[i] = simd_max(x[i], b[i]) } }
+            sum.withUnsafeMutableBufferPointer { s in for i in 0..<n { s[i] += simd_double(x[i].lowHalf) * dt } }
         }
-        for i in 0..<o.count { let v = SIMD3(o[i].ll, o[i].rr, o[i].lr); fast[i] += (v - fast[i]) * slow }
-        guard count else { return }
-        time += dt
-        for i in 0..<o.count { ll[i] += Double(o[i].ll) * dt; rr[i] += Double(o[i].rr) * dt; lr[i] += Double(o[i].lr) * dt }
+        if count { time += dt }
     }
     var seconds: Double { lock.lock(); defer { lock.unlock() }; return time }
-    func live(_ p: Part) -> [Float] { lock.lock(); defer { lock.unlock() }; return now[p.rawValue] }
-    func hold(_ p: Part) -> [Float] { lock.lock(); defer { lock.unlock() }; return top[p.rawValue] }
+    /// Every eighth number, from the one that belongs to `p` on.
+    private func column(_ x: [SIMD8<Float>], _ p: Part) -> [Float] {
+        [Float](unsafeUninitializedCapacity: n) { o, used in
+            x.withUnsafeBytes { vDSP_mmov($0.bindMemory(to: Float.self).baseAddress! + 3 + p.rawValue, o.baseAddress!, 1, vDSP_Length(n), 8, 1) }
+            used = n
+        }
+    }
+    func live(_ p: Part) -> [Float] { lock.lock(); defer { lock.unlock() }; return column(now, p) }
+    func hold(_ p: Part) -> [Float] { lock.lock(); defer { lock.unlock() }; return column(top, p) }
     func energy(_ p: Part) -> [Float] {
         lock.lock(); defer { lock.unlock() }
         guard time > 0 else { return [Float](repeating: 0, count: n) }
-        return (0..<n).map { i in
-            let h = (ll[i] + rr[i]) / 2
-            switch p { case .all: return Float(h / time); case .left: return Float(ll[i] / time); case .right: return Float(rr[i] / time)
-            case .middle: return Float(max(0, h + lr[i]) / 2 / time); case .side: return Float(max(0, h - lr[i]) / 2 / time) }
+        let t = 1 / time
+        switch p {
+        case .all: return sum.map { Float(($0.x + $0.y) / 2 * t) }
+        case .left: return sum.map { Float($0.x * t) }
+        case .right: return sum.map { Float($0.y * t) }
+        case .middle: return sum.map { Float(max(0, ($0.x + $0.y) / 2 + $0.z) / 2 * t) }
+        case .side: return sum.map { Float(max(0, ($0.x + $0.y) / 2 - $0.z) / 2 * t) }
         }
     }
     /// Where the sound stands in `rows` ranges from low to high: −1 left … 1 right, how wide (0 mono … 1 nothing in the middle), how strong.
@@ -163,8 +173,9 @@ final class Curves {
         lock.lock(); defer { lock.unlock() }
         let per = n / rows
         return (0..<rows).map { r in
-            var a = 0.0, b = 0.0, c = 0.0
-            for i in r * per..<(r + 1) * per { if average { a += ll[i]; b += rr[i]; c += lr[i] } else { a += Double(fast[i].x); b += Double(fast[i].y); c += Double(fast[i].z) } }
+            var v = SIMD4<Double>.zero
+            for i in r * per..<(r + 1) * per { v += average ? sum[i] : simd_double(fast[i]) }
+            let a = v.x, b = v.y, c = v.z
             let s = a + b
             guard s > 0 else { return (0, 0, 0) }
             // taken by itself, a sound that is only panned is not wide: what is left after turning it back to the middle
@@ -175,11 +186,14 @@ final class Curves {
     /// Powers as dB, on request averaged over a part of an octave.
     static func db(_ p: [Float], smooth: Double = 0) -> [Float] {
         var x = p
-        let half = Int(smooth * Double(FilterBank.perOctave) / 2)
-        if half > 0 {
+        // three times over a narrower part: as wide in all, but round. Once would turn every tone into a block with steps at its sides
+        let half = Int((smooth * Double(FilterBank.perOctave) / 2 / 3.0.squareRoot()).rounded())
+        if smooth > 0, half > 0 {
             var sum = [Double](repeating: 0, count: p.count + 1)
-            for i in p.indices { sum[i + 1] = sum[i] + Double(p[i]) }
-            for i in p.indices { let a = max(0, i - half), b = min(p.count, i + half + 1); x[i] = Float((sum[b] - sum[a]) / Double(b - a)) }
+            for _ in 0..<3 {
+                for i in x.indices { sum[i + 1] = sum[i] + Double(x[i]) }
+                for i in x.indices { let a = max(0, i - half), b = min(x.count, i + half + 1); x[i] = Float(max(0, sum[b] - sum[a]) / Double(b - a)) }
+            }
         }
         return vDSP.add(multiplication: (vForce.log10(vDSP.clip(x, to: 1e-15...1e9)), 10), 0)
     }

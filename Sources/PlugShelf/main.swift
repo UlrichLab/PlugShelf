@@ -126,7 +126,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window.contentView = web
         window.setFrameAutosaveName("PlugShelfMain")
         if !window.setFrameUsingName("PlugShelfMain") { window.center() }
-        window.makeKeyAndOrderFront(nil)
+        // opened by Live: nothing comes to the front. Over Live's browser it appears by itself, else the Dock icon shows the window
+        let quiet = CommandLine.arguments.contains("--with-live")
+        if !quiet { window.makeKeyAndOrderFront(nil) }
 
         api.tell = { [weak self] js in DispatchQueue.main.async { self?.web.evaluateJavaScript(js) } }
         api.onTop = { [weak self] on in self?.window.level = on ? .floating : .normal }
@@ -200,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             }
         }
         loadPage()
+        guard !quiet else { return }
         NSApp.activate(ignoringOtherApps: true)
         // like other apps: what macOS has to allow is said right at the start
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { TrustGuide.shared.atStart() }

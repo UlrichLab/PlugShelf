@@ -285,6 +285,8 @@ final class API {
             return .json(Ableton.scriptStatus())
         case ("POST", "/api/ableton/install"):
             return .json(Ableton.installScript())
+        case ("POST", "/api/ableton/start"):
+            return .json(Ableton.setStartsWithLive(r.json()["on"] as? Bool ?? false))
         case ("GET", "/api/listen/sources"):
             return .json(listen.sources())
         case ("GET", "/api/listen"):

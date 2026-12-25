@@ -42,5 +42,212 @@ final class AnalyzerTests: XCTestCase {
         v.look.sides = .ms; v.reference = nil; try keep("ms")
         v.look.sides = .both; v.look.rainbow = false; v.setFrameSize(NSSize(width: 600, height: 300)); try keep("small")
         v.look.rainbow = true; v.setFrameSize(NSSize(width: 456, height: 590)); try keep("narrow")
+        // kick and bass over each other
+        func play(_ s: Strand, _ f: (Double) -> Double) { s.begin(48000, .high); for k in 0..<250 { let x = (0..<480).map { (i: Int) -> Float in Float(f(Double(k * 480 + i) / 48000)) }; _ = s.take(x, x, fresh: false) } }
+        let kick = Strand(), bass = Strand()
+        play(kick) { t in let u = t.truncatingRemainder(dividingBy: 0.5), p = 2 * Double.pi * (50 * u + 6 * (1 - exp(-u * 40))); return 0.7 * exp(-u * 9) * sin(p) + 0.1 * exp(-u * 300) * sin(2 * .pi * 3000 * u) }
+        play(bass) { t in (1...12).reduce(0) { $0 + 0.35 / Double($1) * sin(2 * .pi * 55 * Double($1) * t) } }
+        usleep(200_000)
+        let red = SIMD4<Float>(1, 0.42, 0.38, 1), blue = SIMD4<Float>(0.36, 0.72, 1, 1)
+        v.layers = [AnalyzerLayer(number: 1, name: "Kick", tint: red, strand: kick, offset: 0), AnalyzerLayer(number: 2, name: "Bass", tint: blue, strand: bass, offset: 0)]
+        try keep("tracks-narrow"); v.setFrameSize(NSSize(width: 1380, height: 640)); try keep("tracks")
+        let o = v.overlaps; XCTAssertFalse(o.isEmpty); XCTAssertTrue(o[0].0 < 55 && o[0].1 > 50, "both are strong around 50 Hz: \(o)")
+        XCTAssertFalse(o.contains { $0.1 > 1000 }, "\(o)")
+        for i in v.layers.indices { v.layers[i].smooth = 0.33 }; try keep("tracks-smooth"); XCTAssertEqual(v.overlaps.map(\.0), o.map(\.0), "smooth curves meet where the others do")
+        v.layers = []; try keep("wide"); v.look.smooth = 0.33; try keep("smooth"); v.look.smooth = 0; v.look.polar = true; try keep("polar"); v.look.scope = false; v.look.levelsWide = 200; try keep("polar-alone"); v.look = AnalyzerLook()
+        let l = AnalyzerList { _ in }, tint = { (t: SIMD4<Float>) in NSColor(red: CGFloat(t.x), green: CGFloat(t.y), blue: CGFloat(t.z), alpha: 1) }
+        l.put([.init(number: 0, name: "Master", tint: .white, on: true, solo: false, offset: 0), .init(number: 1, name: "Kick", tint: tint(red), on: true, solo: false, offset: 0, smooth: 0.33), .init(number: 2, name: "Bass with a rather long name", tint: tint(blue), on: false, solo: true, offset: -3)])
+        l.levels { $0 == 0 ? a.levels : $0 == 1 ? kick.levels : bass.levels }; l.idle("Overlap  42–61 Hz", true)
+        for (w, n) in [(1368.0, "list"), (560, "list-middle"), (444, "list-narrow")] {
+            l.frame = CGRect(x: 0, y: 0, width: w, height: l.height); l.layoutSubtreeIfNeeded()
+            let r = try XCTUnwrap(l.bitmapImageRepForCachingDisplay(in: l.bounds)); l.cacheDisplay(in: l.bounds, to: r)
+            if let d = env["PLUGSHELF_PICTURE"] { try r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: d + "/" + n + ".png")) }
+        }
+    }
+    /// The buttons themselves, pressed as with the mouse.
+    func testShowSoloAndSmoothInTheList() throws {
+        guard AnalyzerRenderer() != nil else { throw XCTSkip("No graphics chip here") }
+        let name = "plugshelf.test.\(getpid())", store = UserDefaults(suiteName: name)!, a = Analyzer(), w = AnalyzerWindow(store: store, engine: a); defer { store.removePersistentDomain(forName: name) }
+        a.tracks.set([.init(id: "a", name: "Kick", color: 0xFF3636, number: 1), .init(id: "b", name: "Bass", color: 0x5480E4, number: 2)])
+        let box = try XCTUnwrap(w.make()); box.frame = CGRect(x: 0, y: 0, width: 1200, height: 600); box.layoutSubtreeIfNeeded()
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        let view = try XCTUnwrap(all(box).first { $0 is AnalyzerView } as? AnalyzerView)
+        func press(_ l: String) throws { try XCTUnwrap(all(box).first { $0 is NSButton && $0.accessibilityLabel() == l } as? NSButton, l).performClick(nil) }
+        func seen(_ master: Bool, _ l: [String], _ heard: Set<Int>, _ line: UInt = #line) { XCTAssertEqual(view.master, master, line: line); XCTAssertEqual(view.layers.map(\.name), l, line: line); XCTAssertEqual(a.tracks.on, heard, line: line) }
+        seen(true, ["Kick", "Bass"], [1, 2])
+        try press("Show Kick"); seen(true, ["Bass"], [2]); try press("Show the master"); seen(false, ["Bass"], [2])
+        try press("Only Kick"); seen(false, ["Kick"], [1, 2]); try press("Only the master"); seen(true, ["Kick"], [1, 2])
+        try press("Only the master"); try press("Only Kick"); seen(false, ["Bass"], [2])                  // as it was before
+        try press("Only Bass"); try press("Show Kick"); seen(false, ["Bass"], [2])                         // a field ends the solo first
+        try press("Show Kick"); try press("Show the master"); seen(true, ["Kick", "Bass"], [1, 2])
+        // each line is as smooth as its own field says
+        func field(_ l: String) throws -> AnalyzerList.Slide { try XCTUnwrap(all(box).first { $0.accessibilityLabel() == "Smoothing of " + l } as? AnalyzerList.Slide) }
+        for _ in 0..<4 { _ = try field("Kick").accessibilityPerformIncrement() }; _ = try field("the master").accessibilityPerformIncrement()
+        XCTAssertEqual(view.layers.map(\.smooth), [0.2, 0]); XCTAssertEqual(view.look.smooth, 0.05); XCTAssertEqual(try field("Kick").text, "Smooth 20 %")
+        XCTAssertEqual(AnalyzerWindow.heard(Array(1...10), hidden: [10], solo: [10]), [10, 1, 2, 3, 4, 5, 6, 7])
+    }
+    func testDirectionsOfThePolarMeter() {
+        func at(_ l: Float, _ r: Float) -> (Int, Float) { var p = Polar(); p.take([SIMD2(l, r)], seconds: 0); let i = p.now.indices.max { p.now[$0] < p.now[$1] }!; return (i, p.now[i]) }
+        let q = Polar.count / 4
+        XCTAssertEqual(at(0.5, 0.5).0, 0); XCTAssertEqual(at(-0.5, -0.5).0, 0, "upside down it is the same place"); XCTAssertEqual(at(0.5, 0).0, q, "left"); XCTAssertEqual(at(0, 0.5).0, 3 * q, "right"); XCTAssertEqual(at(0.5, -0.5).0, 2 * q, "against each other")
+        XCTAssertEqual(at(0.25, 0).1, 0.0625, "its power")
+        var p = Polar(); p.take([SIMD2(1, 1)], seconds: 0); p.take([.zero], seconds: 0.3); XCTAssertEqual(p.now[0], exp(-1), accuracy: 0.001); XCTAssertEqual(p.top[0], 1)
+        // nearly mono: the picture is narrow, although single samples lie everywhere
+        var m = Polar(); m.take((0..<4000).map { let t = Float($0) / 4000 * 2 * .pi, a = 0.5 * sin(t * 7), b = 0.05 * sin(t * 11 + 1); return SIMD2(a + b, a - b) }, seconds: 0)
+        let s = Polar.shape(m.now); XCTAssertGreaterThan(s[0], s[2 * q] + 0.25); XCTAssertGreaterThan(s[0], s[q] + 0.15)
+        p.clear(); XCTAssertEqual(p.top.max(), 0)
+    }
+    func testSmoothingKeepsThePowerAndIsRound() {
+        var x = [Float](repeating: 0, count: FilterBank.count); x[900] = 1
+        let d = Curves.db(x, smooth: 1.0 / 3).map { pow(10, $0 / 10) }
+        XCTAssertEqual(d.reduce(0, +), 1, accuracy: 0.01); XCTAssertEqual(d.indices.max { d[$0] < d[$1] }, 900); XCTAssertEqual(d[890], d[910], accuracy: 1e-4)
+        XCTAssertGreaterThan(d[900], d[885]); XCTAssertGreaterThan(d[885], d[870]); XCTAssertGreaterThan(d[870], d[855])
+        XCTAssertEqual(Curves.db([Float](repeating: 0.01, count: 1920), smooth: 1).map { abs($0 + 20) }.max()!, 0, accuracy: 0.01)
+    }
+    func testOverlap() {
+        let n = FilterBank.count, quiet = [Float](repeating: -90, count: n)
+        func hill(_ at: Double, _ top: Float) -> [Float] { let c = FilterBank.band(at); return (0..<n).map { top - Float(abs(Double($0) - c)) * 0.3 } }
+        XCTAssertEqual(Overlap.of([hill(50, -10)]).max(), 0, "one alone is in nobody's way")
+        XCTAssertEqual(Overlap.of([hill(50, -10), quiet]).max()!, 1, accuracy: 1)
+        XCTAssertEqual(Overlap.of([hill(50, -10), hill(2000, -10)]).max(), 0)
+        let o = Overlap.of([hill(60, -10), hill(70, -12)]), r = Overlap.ranges(o)
+        XCTAssertEqual(r.count, 1); XCTAssertLessThan(r[0].0, 66); XCTAssertGreaterThan(r[0].1, 62)
+        XCTAssertGreaterThan(Overlap.of([hill(60, -10), hill(60, -14)])[Int(FilterBank.band(60))], Overlap.of([hill(60, -10), hill(60, -20)])[Int(FilterBank.band(60))])
+    }
+    func testSettingsOfAnOlderVersionStay() {
+        let old = Data(#"{"sides":"ms","energy":false,"hold":true,"peaks":true,"rainbow":true,"stereo":true,"meters":true,"scope":true,"onTop":false,"autoClear":true,"detail":"ultra","slope":1.5,"fall":0.15,"smooth":0,"range":60,"reference":"Rock","source":"live"}"#.utf8)
+        let l = AnalyzerLook.read(old)
+        XCTAssertEqual(l.sides, .ms); XCTAssertEqual(l.detail, "ultra"); XCTAssertEqual(l.reference, "Rock"); XCTAssertFalse(l.onTop); XCTAssertEqual(l.target, -14); XCTAssertTrue(l.list)
+        XCTAssertEqual(AnalyzerLook.read(nil), AnalyzerLook()); XCTAssertEqual(AnalyzerLook.read(Data("x".utf8)), AnalyzerLook())
+    }
+    func testSpreadOfTheLoudness() {
+        let m = Loudness(rate: 48000), tone = { (g: Double) in (0..<4800).map { (i: Int) -> Float in Float(g * sin(2 * .pi * 1000 * Double(i) / 48000)) } }
+        for _ in 0..<200 { let x = tone(0.1); m.feed(x, x) }; for _ in 0..<100 { let x = tone(0.4); m.feed(x, x) }
+        // two loudnesses, two peaks: −20 LUFS twice as often as −8
+        let s = m.spread(short: false); XCTAssertEqual(s.count, 600); XCTAssertEqual(s.firstIndex(of: s.max()!)!, 400, accuracy: 2)
+        XCTAssertEqual(s[518...522].max()!, 0.5, accuracy: 0.1); XCTAssertEqual(s[460], 0, accuracy: 0.05)
+        XCTAssertEqual(m.span!.upperBound, -8, accuracy: 0.3); XCTAssertEqual(m.span!.lowerBound, -20, accuracy: 0.3); XCTAssertEqual(m.range!, 12, accuracy: 0.4)
+    }
+    /// The curves keep their room; what does not fit gets narrower first and then goes.
+    func testPanes() {
+        var l = AnalyzerLook(); l.stereo = true; l.meters = true; l.loudness = true
+        let sum = { (p: AnalyzerPanes, w: CGFloat) in p.plot + p.list.reduce(0) { $0 + $1.wide } + 6 * CGFloat(p.list.count + 2) }
+        for w in stride(from: CGFloat(480), through: 2400, by: 60) {
+            let p = AnalyzerPanes(w, 600, l); XCTAssertEqual(sum(p, w), w, accuracy: 0.01, "\(w)"); if !p.list.isEmpty { XCTAssertGreaterThanOrEqual(p.plot, 299.9) }
+            for x in p.list { XCTAssertGreaterThanOrEqual(x.wide, AnalyzerPanes.least(x.pane) - 0.01) }
+        }
+        XCTAssertEqual(AnalyzerPanes(1400, 600, l).list.map(\.pane), [.stereo, .levels, .loud]); XCTAssertEqual(AnalyzerPanes(1400, 600, l).list.last!.wide, 270)
+        let low = AnalyzerPanes(456, 590, l); XCTAssertTrue(low.below); XCTAssertEqual(low.list.map(\.pane), [.levels, .loud]); XCTAssertEqual(low.list.reduce(0) { $0 + $1.wide }, 456 - 18, accuracy: 0.01)
+        XCTAssertTrue(AnalyzerPanes(456, 300, l).list.isEmpty)
+        l.plot = false; let p = AnalyzerPanes(900, 600, l); XCTAssertEqual(p.plot, 0); XCTAssertEqual(p.list.reduce(0) { $0 + $1.wide }, 900 - 24, accuracy: 0.01)
+        l.stereo = false; l.meters = false; l.corr = false; l.scope = false; l.loudness = false; XCTAssertGreaterThan(AnalyzerPanes(900, 600, l).plot, 800, "never nothing at all")
+        // borders
+        let d = AnalyzerLook(), size = CGSize(width: 1400, height: 600)
+        XCTAssertEqual(AnalyzerView.moved(nil, .stereo, by: -40, in: size, d).stereoWide, 158); XCTAssertEqual(AnalyzerView.moved(nil, .stereo, by: 500, in: size, d).stereoWide, 80)
+        let m = AnalyzerView.moved(.levels, .loud, by: 30, in: size, d); XCTAssertEqual(m.levelsWide, 178); XCTAssertEqual(m.loudWide, 240)
+        XCTAssertEqual(AnalyzerPanes(1400, 600, AnalyzerView.moved(nil, .stereo, by: -5000, in: size, d)).plot, 300, accuracy: 0.01)
+        XCTAssertEqual(AnalyzerView.standard(.levels, .loud, m), d)
+    }
+    /// The border between two parts, moved with the mouse; a double-click puts it back.
+    func testDraggingABorder() throws {
+        guard let painter = AnalyzerRenderer() else { throw XCTSkip("No graphics chip here") }
+        let v = AnalyzerView(Analyzer(), painter), w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 600), styleMask: .borderless, backing: .buffered, defer: true)
+        w.isReleasedWhenClosed = false; w.contentView = v; v.setFrameSize(NSSize(width: 1400, height: 600))
+        var saved: AnalyzerLook?; v.resized = { saved = $0; v.look = $0 }
+        func mouse(_ k: NSEvent.EventType, _ x: CGFloat, _ clicks: Int = 1) { let e = NSEvent.mouseEvent(with: k, location: NSPoint(x: x, y: 300), modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!
+            switch k { case .leftMouseDown: v.mouseDown(with: e); case .leftMouseDragged: v.mouseDragged(with: e); default: v.mouseUp(with: e) } }
+        let gap = 1400 - 6 - 270 - 3.0
+        mouse(.leftMouseDown, gap); mouse(.leftMouseDragged, gap - 20); mouse(.leftMouseDragged, gap - 50); XCTAssertNil(saved, "kept when the button is let go"); mouse(.leftMouseUp, gap - 50)
+        // the levels beside it can give 32 points, then it stops
+        XCTAssertEqual(saved?.loudWide ?? 0, 302, accuracy: 0.5); XCTAssertEqual(saved?.levelsWide ?? 0, 116, accuracy: 0.5)
+        mouse(.leftMouseDown, 1400 - 6 - CGFloat(v.look.loudWide) - 3, 2); XCTAssertEqual(v.look.loudWide, 270); XCTAssertEqual(v.look.levelsWide, 148)
+        // in the curves nothing is moved
+        saved = nil; mouse(.leftMouseDown, 300); mouse(.leftMouseDragged, 340); mouse(.leftMouseUp, 340); XCTAssertNil(saved)
+        for (_, k) in AnalyzerWindow.parts { v.look[keyPath: k] = false }; XCTAssertNotNil(v.picture(1)); for (_, k) in AnalyzerWindow.parts { v.look[keyPath: k] = true; XCTAssertNotNil(v.picture(1)); v.look[keyPath: k] = false }
+        v.look.loudness = true; v.look.plot = false; v.setFrameSize(NSSize(width: 700, height: 600)); XCTAssertNotNil(v.picture(1))
+    }
+    /// What a second of music costs, in milliseconds of one core: measuring, and drawing it as on the screen. Only on request: PLUGSHELF_COST=8, for so many seconds of music.
+    func testCost() throws {
+        guard let long = ProcessInfo.processInfo.environment["PLUGSHELF_COST"].flatMap(Int.init), let painter = AnalyzerRenderer() else { throw XCTSkip("only on request") }
+        // the time depends on the core and its clock; the number of instructions does not
+        func used() -> (ms: Double, work: Double) {
+            var r = rusage_info_v4(); _ = withUnsafeMutablePointer(to: &r) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) } }
+            var u = rusage(); getrusage(RUSAGE_SELF, &u)
+            return (Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) * 1000 + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1000, Double(r.ri_instructions) / 1e6)
+        }
+        func say(_ what: String, _ a: (ms: Double, work: Double), _ b: (ms: Double, work: Double)) { print(String(format: "COST %@ %.1f ms, %.0f million instructions per second", what, (b.ms - a.ms) / Double(long), (b.work - a.work) / Double(long))); fflush(stdout) }
+        let a = Analyzer(), v = AnalyzerView(a, painter); v.look.sides = .lr; if ProcessInfo.processInfo.environment["PLUGSHELF_ALL"] != nil { v.look.polar = true; v.look.smooth = 0.33 }; v.setFrameSize(NSSize(width: 1422, height: 590)); a.strand.begin(48000, .high)
+        var g = SystemRandomNumberGenerator(), at = 0
+        func sound(_ n: Int) -> ([Float], [Float]) { let r = (0..<n).map { i -> (Float, Float) in let t = Double(at + i) / 48000, s = 0.3 * sin(2 * .pi * 55 * t) * exp(-(t * 2).truncatingRemainder(dividingBy: 1) * 4); let x = Float(s), n1 = Float.random(in: -0.05...0.05, using: &g), n2 = Float.random(in: -0.05...0.05, using: &g); return (x + n1, x + n2) }; at += n; return (r.map(\.0), r.map(\.1)) }
+        let parts = (0..<(long * 94)).map { _ in sound(512) }
+        for p in parts.prefix(200) { _ = a.strand.take(p.0, p.1, fresh: false); usleep(2000) }
+        var last = used(); for p in parts { _ = a.strand.take(p.0, p.1, fresh: false); usleep(1000) }; usleep(50_000)
+        say("measuring", last, used())
+        last = used(); v.rehearse(60 * long) { usleep(4000) }; say("drawing", last, used())
+    }
+    /// The numbers under the mouse, in the curves and in the stereo picture; words are kept whole, digits one by one.
+    func testNumbersUnderTheMouse() throws {
+        XCTAssertEqual(Letters.parts("−15.4 LUFS C♯2 +3"), ["−", "1", "5", ".", "4", " ", "LUFS", " ", "C♯", "2", " ", "+", "3"])
+        guard let painter = AnalyzerRenderer() else { throw XCTSkip("No graphics chip here") }
+        let l = painter.letters; var n = 0
+        l.write(2) { XCTAssertGreaterThan(l.put("−15.4", CGPoint(x: 10, y: 10), .systemFont(ofSize: 11), SIMD4(1, 1, 1, 1)), 20); n = l.vertices.count }
+        XCTAssertEqual(n, 30); let store = l.store; l.write(2) { l.put("−15.4", .zero, .systemFont(ofSize: 11), SIMD4(1, 1, 1, 1)) }; XCTAssertTrue(store === l.store)
+        // more words than fit: a new store, and everything asked for last is there
+        let abc = "abcdefghijklmnopqrstuvwxyz".map(String.init)
+        for k in 0..<900 {
+            let word: String = "WWWWWWWWWWWWWW" + abc[k % 26] + abc[k / 26 % 26] + abc[k / 676]
+            l.write(2) { l.put(word, .zero, .systemFont(ofSize: 20), SIMD4(1, 1, 1, 1)) }; XCTAssertEqual(l.vertices.count, 6)
+        }
+        let a = Analyzer(), v = AnalyzerView(a, painter), w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 520), styleMask: .borderless, backing: .buffered, defer: true)
+        w.isReleasedWhenClosed = false; w.contentView = v; v.setFrameSize(NSSize(width: 1100, height: 520)); v.look.sides = .lr
+        let x: [Float] = (0..<96000).map { (i: Int) -> Float in let p = 2 * Double.pi * 440 * Double(i) / 48000; return Float(0.2 * sin(p)) }
+        a.feed(rate: 48000, x, x.map { $0 * 0.5 }); usleep(200_000)
+        let left: [Float] = (0..<96000).map { (i: Int) -> Float in let t = 2 * Double.pi * Double(i) / 48000; return Float(0.2 * sin(70 * t) + 0.05 * sin(900 * t) + 0.04 * sin(4000 * t)) }
+        let right: [Float] = (0..<96000).map { (i: Int) -> Float in let t = 2 * Double.pi * Double(i) / 48000; return Float(0.2 * cos(70 * t) + 0.05 * sin(900 * t) + 0.04 * cos(4000 * t)) }
+        if let d = ProcessInfo.processInfo.environment["PLUGSHELF_PICTURE"] { let b = Analyzer(), u = AnalyzerView(b, painter); u.setFrameSize(NSSize(width: 1100, height: 520)); b.feed(rate: 48000, left, right); usleep(200_000); try u.picture()?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: d + "/bass.png")) }
+        let places: [(String, CGPoint)] = [("curves", CGPoint(x: 260, y: 300)), ("side", CGPoint(x: 604, y: 280))]
+        for (k, at) in places {
+            v.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: at, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
+            let p = v.picture(); XCTAssertNotNil(p); XCTAssertGreaterThan(l.vertices.count, 200)
+            if let d = ProcessInfo.processInfo.environment["PLUGSHELF_PICTURE"] { try p?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: d + "/mouse-\(k).png")) }
+        }
+    }
+    /// What cannot be a new peak is left out; that must never change the result.
+    func testTruePeakLeavesOutNothing() {
+        var g = SystemRandomNumberGenerator(), quick = TruePeak(), whole = TruePeak(), top: Float = 0, all: Float = 0
+        XCTAssertGreaterThan(TruePeak.most, 1.5); XCTAssertLessThan(TruePeak.most, 5)
+        for k in 0..<400 {
+            let loud = Float.random(in: 0.01...1, using: &g), n = [1, 63, 64, 65, 512, 777][k % 6], x = (0..<n).map { i in loud * (k % 3 == 0 ? Float.random(in: -1...1, using: &g) : Float(sin(Double(i) * Double.random(in: 1.5...1.6, using: &g) + 0.7))) }
+            top = max(top, quick.feed(x, above: top)); all = max(all, whole.feed(x))
+            XCTAssertEqual(top, all, accuracy: 1e-6)
+        }
+    }
+    /// Red in the stereo picture: a wide bass, and nothing else.
+    func testOnlyAWideBassWarns() {
+        let row = { (hz: Double) in Int(FilterBank.band(hz) / 1920 * Double(AnalyzerView.rows)) }
+        XCTAssertEqual(AnalyzerView.warns(row(60), 0.05), 0, "in the middle"); XCTAssertEqual(AnalyzerView.warns(row(60), 0.6), 1)
+        XCTAssertEqual(AnalyzerView.warns(row(140), 1), 0.5, accuracy: 0.1); XCTAssertEqual(AnalyzerView.warns(row(300), 1), 0); XCTAssertEqual(AnalyzerView.warns(row(8000), 1), 0)
+    }
+    func testWayAlongACurve() {
+        var s = AnalyzerScale(); s.box = CGRect(x: 0, y: 0, width: AnalyzerScale.whole, height: 800); s.range = 80
+        let flat = AnalyzerRenderer.way([Float](repeating: -40, count: 1920), s, 0); XCTAssertEqual(flat[0], 0); XCTAssertEqual(flat[1919], 1919, accuracy: 0.5)
+        let step = AnalyzerRenderer.way((0..<1920).map { $0 < 900 ? -40 : -10 }, s, 0); XCTAssertEqual(step[900] - step[899], 300, accuracy: 0.5, "30 dB are 300 points")
+        XCTAssertEqual(AnalyzerRenderer.way((0..<1920).map { $0 < 900 ? -90 : -200 }, s, 0)[1919], 1919, accuracy: 0.5, "what is below the picture has no length")
+    }
+    func testScaleOfTheLoudness() {
+        var s = LoudScale.start(-14, "fit"); XCTAssertEqual(s, LoudScale(hi: -5, lo: -29))
+        func one(_ v: Double) -> [Float] { var h = [Float](repeating: 0, count: 600); h[Int((v + 60) * 10)] = 1; return h }
+        s.grow([one(-20)]); XCTAssertEqual(s, LoudScale(hi: -5, lo: -29)); s.grow([one(-3)]); XCTAssertEqual(s.hi, -2); s.grow([one(-40)]); XCTAssertEqual(s.lo, -41); s.grow([]); XCTAssertEqual(s, LoudScale(hi: -2, lo: -41))
+        XCTAssertEqual(LoudScale.start(0, "whole"), LoudScale(hi: 0, lo: -60)); XCTAssertEqual(LoudScale.start(-9, "near"), LoudScale(hi: -3, lo: -21))
+    }
+    func testBalance() {
+        let m = Loudness(rate: 48000), x = (0..<480).map { (i: Int) -> Float in Float(0.5 * sin(2 * .pi * 1000 * Double(i) / 48000)) }
+        for _ in 0..<400 { m.feed(x, x.map { $0 * 0.5 }) }
+        XCTAssertEqual(m.balance, -0.6, accuracy: 0.01); XCTAssertEqual(m.ways.side.x, -0.6, accuracy: 0.02); XCTAssertEqual(m.correlation, 1, accuracy: 0.001)
+        XCTAssertEqual(20 * log10(m.tops[0]), -6.02, accuracy: 0.05); XCTAssertEqual(20 * log10(m.tops[1]), -12.04, accuracy: 0.05)
+    }
+    func testColoursOfTracksCanBeToldApart() {
+        let c = AnalyzerWindow.colours([0xFF3636, 0xFF3A30, 0x101010, 0x5480E4])
+        for i in c.indices { XCTAssertGreaterThan(max(c[i].redComponent, c[i].greenComponent, c[i].blueComponent), 0.75); for k in 0..<i { XCTAssertGreaterThan(abs(c[i].redComponent - c[k].redComponent) + abs(c[i].greenComponent - c[k].greenComponent) + abs(c[i].blueComponent - c[k].blueComponent), 0.4) } }
     }
 }

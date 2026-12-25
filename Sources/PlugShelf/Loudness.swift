@@ -13,16 +13,25 @@ struct TruePeak {
         let sum = c.reduce(0, +)
         return c.map { Float($0 / sum) }
     }
-    private var tail = [Float](repeating: 0, count: TruePeak.taps - 1)
+    /// So many times higher than the samples around it a point between them can be at the very most.
+    static let most = phases.map { vDSP.sumOfMagnitudes($0) }.max()! * 1.0001
+    private static let part = 64
+    private var line = [Float](repeating: 0, count: TruePeak.taps - 1), out = [Float](repeating: 0, count: TruePeak.part)
 
-    mutating func feed(_ x: [Float]) -> Float {
-        let line = tail + x
-        tail = Array(line.suffix(TruePeak.taps - 1))
-        var top = vDSP.maximumMagnitude(x), out = [Float](repeating: 0, count: x.count)
-        for p in TruePeak.phases {
-            vDSP_conv(line, 1, p, 1, &out, 1, vDSP_Length(x.count), vDSP_Length(TruePeak.taps))
-            top = max(top, vDSP.maximumMagnitude(out))
-        }
+    /// The highest point of `x`. Only what is higher than `above` matters: where the samples are too low for that, nothing has to be worked out.
+    mutating func feed(_ x: [Float], above: Float = 0) -> Float {
+        let old = TruePeak.taps - 1, n = x.count
+        line.append(contentsOf: x)
+        var top = vDSP.maximumMagnitude(x)
+        line.withUnsafeBufferPointer { l in out.withUnsafeMutableBufferPointer { o in
+            for i in stride(from: 0, to: n, by: TruePeak.part) {
+                let m = min(TruePeak.part, n - i), from = l.baseAddress! + i; var near: Float = 0, high: Float = 0
+                vDSP_maxmgv(from, 1, &near, vDSP_Length(m + old))
+                guard near * TruePeak.most > max(top, above) else { continue }
+                for p in TruePeak.phases { vDSP_conv(from, 1, p, 1, o.baseAddress!, 1, vDSP_Length(m), vDSP_Length(TruePeak.taps)); vDSP_maxmgv(o.baseAddress!, 1, &high, vDSP_Length(m)); top = max(top, high) }
+            }
+        } }
+        line.removeFirst(n)
         return top
     }
 }
@@ -40,8 +49,14 @@ final class Loudness {
 
     let rate: Double
     private var weight: [vDSP.Biquad<Double>], tp = [TruePeak(), TruePeak()]
-    private var part = 0.0, frames = 0, last: [Double] = [], blocks = 0, moment = Count(), shorts = Count()
-    private(set) var truePeak: Float = 0, peak: [Float] = [0, 0], held: [Float] = [0, 0], rms: [Double] = [0, 0], correlation = 0.0
+    private var part = 0.0, frames = 0, last: [Double] = [], moment = Count(), shorts = Count()
+    // a hundred times a second, only for the picture: the values that count stay on the blocks of the standard
+    private var tenths: [Double] = [], many = [[Float]](repeating: [Float](repeating: 0, count: 600), count: 2)
+    private(set) var blocks = 0
+    private var hops = 0, way: [SIMD2<Double>] = []
+    /// −1 all left … 1 all right; and where correlation and balance have been in the last three seconds.
+    private(set) var balance = 0.0, ways = (corr: SIMD2<Double>.zero, side: SIMD2<Double>.zero)
+    private(set) var truePeak: Float = 0, peak: [Float] = [0, 0], held: [Float] = [0, 0], tops: [Float] = [0, 0], rms: [Double] = [0, 0], correlation = 0.0
     private var sums = SIMD3<Double>.zero, age = [0.0, 0.0]
 
     init(rate: Double) {
@@ -49,13 +64,13 @@ final class Loudness {
         let k = Measure.weighting(rate)
         weight = (0..<2).map { _ in vDSP.Biquad(coefficients: k, channelCount: 1, sectionCount: 2, ofType: Double.self)! }
     }
-    func clear() { moment = Count(); shorts = Count(); truePeak = 0; held = [0, 0]; blocks = 0; last = [] }
+    func clear() { moment = Count(); shorts = Count(); truePeak = 0; held = [0, 0]; tops = [0, 0]; blocks = 0; last = []; way = []; ways = (.zero, .zero); tenths = []; many = many.map { _ in [Float](repeating: 0, count: 600) } }
 
     func feed(_ l: [Float], _ r: [Float]) {
         let x = [l, r], n = l.count, dt = Double(n) / rate
         guard n > 0, r.count == n else { return }
         for c in 0..<2 {
-            let t = tp[c].feed(x[c]); truePeak = max(truePeak, t)
+            let t = tp[c].feed(x[c], above: tops[c]); truePeak = max(truePeak, t); tops[c] = max(tops[c], t)
             peak[c] = max(vDSP.maximumMagnitude(x[c]), peak[c] * Float(pow(10, -20 * dt / 20)))      // 20 dB a second
             age[c] += dt
             if peak[c] >= held[c] { held[c] = peak[c]; age[c] = 0 } else if age[c] > 2 { held[c] = peak[c] }
@@ -64,28 +79,47 @@ final class Loudness {
         sums += (now - sums) * k
         rms = [sums.x.squareRoot(), sums.y.squareRoot()]
         correlation = sums.x > 1e-10 && sums.y > 1e-10 ? max(-1, min(1, sums.z / (sums.x * sums.y).squareRoot())) : 0
-        let y = (0..<2).map { weight[$0].apply(input: vDSP.floatToDouble(x[$0])) }, length = Int(rate / 10)
+        balance = sums.x + sums.y > 1e-10 ? (sums.y - sums.x) / (sums.x + sums.y) : 0
+        let y = (0..<2).map { weight[$0].apply(input: vDSP.floatToDouble(x[$0])) }, length = Int(rate / 100)
         var i = 0
         while i < n {
             let m = min(n - i, length - frames)
             for ch in y { part += vDSP.sumOfSquares(ch[i..<i + m]) }
             frames += m; i += m
             guard frames == length else { continue }
-            last.append(part / Double(length)); part = 0; frames = 0; blocks += 1
+            tenths.append(part / Double(length)); part = 0; frames = 0; hops += 1
+            if tenths.count > 300 { tenths.removeFirst() }
+            if tenths.count >= 40 { mark(0, momentary) }; if tenths.count >= 300 { mark(1, short) }
+            guard hops % 10 == 0 else { continue }
+            if sums.x + sums.y > 1e-9 { way.append(SIMD2(correlation, balance)); if way.count > 30 { way.removeFirst() } }
+            if let a = way.first { let lo = way.reduce(a) { pointwiseMin($0, $1) }, hi = way.reduce(a) { pointwiseMax($0, $1) }; ways = (SIMD2(lo.x, hi.x), SIMD2(lo.y, hi.y)) }
+            last.append(tenths.suffix(10).reduce(0, +) / 10); blocks += 1
             if last.count > 30 { last.removeFirst() }
             if blocks >= 4 { moment.add(mean(4)) }
             if blocks >= 30 { shorts.add(mean(30)) }
         }
     }
     private func mean(_ n: Int) -> Double { let l = last.suffix(n); return l.isEmpty ? 0 : l.reduce(0, +) / Double(l.count) }
-    var momentary: Double { Loudness.lufs(mean(4)) }
-    var short: Double { Loudness.lufs(mean(30)) }
+    private func mark(_ k: Int, _ v: Double) { let i = Int((v + 60) * 10); if v >= -60, i < 600 { many[k][i] += 1 } }
+    private func lately(_ n: Int) -> Double { let l = tenths.suffix(n); return l.isEmpty ? 0 : l.reduce(0, +) / Double(l.count) }
+    var momentary: Double { Loudness.lufs(lately(40)) }
+    var short: Double { Loudness.lufs(lately(300)) }
     var integrated: Double? { moment.gate(10).flatMap { moment.mean(from: $0) }.map(Loudness.lufs) }
-    var range: Double? {
+    var range: Double? { span.map { $0.upperBound - $0.lowerBound } }
+    /// The loudness range as it lies on the scale: from the quietest tenth to the loudest twentieth.
+    var span: ClosedRange<Double>? {
         guard let g = shorts.gate(20) else { return nil }
         let n = shorts.hits[g...].reduce(0, +)
         guard n > 1 else { return nil }
         func at(_ p: Double) -> Double { var left = Int((Double(n - 1) * p).rounded()); for i in g..<900 { left -= shorts.hits[i]; if left < 0 { return Double(i) } }; return 899 }
-        return (at(0.95) - at(0.10)) / 10
+        let a = at(0.10), b = at(0.95)
+        return a / 10 - 70...max(a, b) / 10 - 70
+    }
+    /// How often every loudness came up, in steps of a tenth of an LU from −60 to 0, the edges softened by as much; the most frequent is 1.
+    func spread(short: Bool) -> [Float] {
+        let h = many[short ? 1 : 0], k: [Float] = [0.02, 0.07, 0.16, 0.25, 0.25, 0.16, 0.07, 0.02]
+        guard h.contains(where: { $0 > 0 }) else { return [] }
+        let pad = [Float](repeating: 0, count: 4), s = vDSP.convolve(pad + h + pad, withKernel: k).prefix(600), top = s.max() ?? 1
+        return s.map { $0 / max(top, 1e-9) }
     }
 }

@@ -100,4 +100,10 @@ final class DockTests: XCTestCase {
         XCTAssertTrue(Dock.covered(r, by: [CGRect(x: 400, y: 300, width: 700, height: 500)]))
         XCTAssertFalse(Dock.covered(r, by: [CGRect(x: 580, y: 300, width: 700, height: 500)]))
     }
+    /// While the browser is open only something closing can matter, and the other way round: a click in Live must not cost anything.
+    func testWhatLiveSaysIsOnlyLookedAtWhenItCanMatter() {
+        let open = Dock.Seen.at(CGRect(x: 0, y: 0, width: 300, height: 600))
+        XCTAssertTrue(Dock.matters(true, open)); XCTAssertFalse(Dock.matters(false, open))
+        XCTAssertTrue(Dock.matters(false, .closed)); XCTAssertFalse(Dock.matters(true, .closed)); XCTAssertTrue(Dock.matters(false, .away))
+    }
 }
