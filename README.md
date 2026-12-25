@@ -30,6 +30,14 @@ mastering and instrument chains as Ableton racks with named macros.
   <a href="docs/screenshots/balance.webp"><img src="docs/screenshots/balance.webp" width="32%" alt="Balance and dynamics of a song against a style"></a>
 </p>
 
+The narrow view over Live’s own browser:
+
+<p>
+  <a href="docs/screenshots/over-live-library.webp"><img src="docs/screenshots/over-live-library.webp" width="32%" alt="Plugin library over Live’s browser, one tile enlarged"></a>
+  <a href="docs/screenshots/over-live-chains.webp"><img src="docs/screenshots/over-live-chains.webp" width="32%" alt="Chains over Live’s browser, one opened with its plugins"></a>
+  <a href="docs/screenshots/over-live-analysis.webp"><img src="docs/screenshots/over-live-analysis.webp" width="32%" alt="Song analysis over Live’s browser, what stands out comes first"></a>
+</p>
+
 ## Download and install (for users)
 
 **You do not need Swift, Xcode, Python, Node.js, Homebrew, or any other developer tool.**
@@ -83,6 +91,11 @@ configure Python themselves.
 - **Load into Live** – a click (or a double-click, if you prefer) puts the plugin on the selected track. PlugShelf
   picks a format that runs on your Mac and that Live accepts: VST3 first, no Intel-only plugins on Apple Silicon,
   nothing that Live's own scan rejected.
+- **Over Live’s browser** – the button *In Live* (or ⌃⌥B) puts a narrow PlugShelf exactly over Live’s own browser. It follows
+  Live’s window, stays there when another app is in front, and leaves with it. Library, Chains and Analysis all work in it:
+  point at the three dots of a tile or at a chain to read what it does. *Live* hides PlugShelf for a moment, the button at the
+  top right brings the normal window back. For the exact place, PlugShelf asks for Accessibility at its first start
+  (since macOS 27.3 only for Ableton Live, not for the whole Mac); without that, drag its edges once.
 - **Search strip** – a shortcut (⌃⌥P, can be changed) opens a slim search over Live: type, press Return, and the plugin
   or chain is on the selected track. Setup decides what it offers: plugins, Live’s devices, chains, favourites, a collection …
 - **Pictures** – opens each plugin briefly in the background and takes a picture of its window. A plugin that crashes
@@ -96,7 +109,7 @@ configure Python themselves.
 
 ### Chains
 
-- **More than 700 templates** in 16 genres and 17 categories: vocals, drums, bass, percussion, sends, mix bus,
+- **More than 800 templates** in 16 genres and 17 categories: vocals, drums, bass, percussion, sends, mix bus,
   mastering, sound design, experimental and more. Each explains what every module is for and how to set it.
 - **Genre, purpose, collection** – three choices that work together, e.g. Techno, Drums and Stock Plugins. Chains without
   a documented style are under *All-round*.
@@ -106,6 +119,8 @@ configure Python themselves.
   missing on the other Mac are replaced by the closest kind.
 - **Two views** – *Chain* shows one chain with its plugins and macros; *List* shows all of them, sorted by what they are
   made for (lead vocal, kick, mix bus …), with the plugins each one would load on your Mac.
+- **By name or by purpose** – over Live’s browser every chain says what it does to the sound, and the list can be sorted by that: clean
+  up, level, punch, glue, tone, warmth, dirt, space, width, pitch, loudness, sound design.
 - **Find and collect** – filter the list by hardware, origin, genre, *fully covered by your plugins* or *with starting
   values*, mark favourites and put chains into your own lists.
 - **Famous Chains** – more than 200 chains after well-known records, engineers and mastering rooms, with the original

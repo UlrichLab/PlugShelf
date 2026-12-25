@@ -26,7 +26,8 @@ final class HotKey {
         codes[code] != nil && (mods.contains { ["ctrl", "alt", "cmd"].contains($0) } || code.range(of: #"^F\d+$"#, options: .regularExpression) != nil)
     }
 
-    init(fire: @escaping () -> Void) { self.fire = fire }
+    private let id: UInt32
+    init(id: UInt32 = 1, fire: @escaping () -> Void) { self.id = id; self.fire = fire }
 
     func set(code: String, mods: [String]) -> Bool {
         clear()
@@ -36,12 +37,14 @@ final class HotKey {
             InstallEventHandler(GetEventDispatcherTarget(), { _, event, me in
                 var id = EventHotKeyID()
                 guard let me, GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr, id.signature == HotKey.tag else { return OSStatus(eventNotHandledErr) }
-                Unmanaged<HotKey>.fromOpaque(me).takeUnretainedValue().fire()
+                let key = Unmanaged<HotKey>.fromOpaque(me).takeUnretainedValue()
+                guard key.id == id.id else { return OSStatus(eventNotHandledErr) }
+                key.fire()
                 return noErr
             }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
         }
         let flags = HotKey.mods.filter { mods.contains($0.name) }.reduce(0) { $0 | $1.flag }
-        return RegisterEventHotKey(UInt32(key), UInt32(flags), EventHotKeyID(signature: HotKey.tag, id: 1), GetEventDispatcherTarget(), 0, &ref) == noErr
+        return RegisterEventHotKey(UInt32(key), UInt32(flags), EventHotKeyID(signature: HotKey.tag, id: id), GetEventDispatcherTarget(), 0, &ref) == noErr
     }
     func clear() { if let ref { UnregisterEventHotKey(ref) }; ref = nil }
     deinit { clear(); if let handler { RemoveEventHandler(handler) } }
@@ -75,7 +78,7 @@ final class Strip: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTable
     }
     private final class Row: NSTableRowView {
         override func drawSelection(in dirtyRect: NSRect) {
-            NSColor(red: 1, green: 0.6, blue: 0.24, alpha: 0.24).setFill()
+            NSColor(red: 1, green: 0.682, blue: 0.329, alpha: 0.24).setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1), xRadius: 7, yRadius: 7).fill()
         }
         override var isEmphasized: Bool { get { true } set {} }
@@ -213,7 +216,7 @@ final class Strip: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTable
 
         let back = NSView()
         back.wantsLayer = true
-        back.layer?.backgroundColor = NSColor(red: 0.085, green: 0.09, blue: 0.105, alpha: 0.985).cgColor
+        back.layer?.backgroundColor = NSColor(red: 0.106, green: 0.106, blue: 0.106, alpha: 0.985).cgColor
         back.layer?.cornerRadius = 13
         back.layer?.borderWidth = 1
         back.layer?.borderColor = NSColor(white: 1, alpha: 0.14).cgColor
@@ -262,7 +265,7 @@ final class Strip: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTable
         let title = NSTextField(labelWithString: h.title), sub = NSTextField(labelWithString: h.sub), tag = NSTextField(labelWithString: h.tag)
         title.font = .systemFont(ofSize: 13, weight: .semibold); title.textColor = NSColor(white: 0.95, alpha: 1)
         sub.font = .systemFont(ofSize: 11); sub.textColor = NSColor(white: 0.6, alpha: 1)
-        tag.font = .systemFont(ofSize: 10.5, weight: .medium); tag.textColor = h.tag == "Chain" ? NSColor(red: 1, green: 0.6, blue: 0.24, alpha: 1) : NSColor(white: 0.5, alpha: 1)
+        tag.font = .systemFont(ofSize: 10.5, weight: .medium); tag.textColor = h.tag == "Chain" ? NSColor(red: 1, green: 0.682, blue: 0.329, alpha: 1) : NSColor(white: 0.5, alpha: 1)
         for x in [title, sub] { x.lineBreakMode = .byTruncatingTail; x.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
         for x in [title, sub, tag] { x.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(x) }
         NSLayoutConstraint.activate([

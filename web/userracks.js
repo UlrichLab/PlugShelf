@@ -68,7 +68,8 @@ async function renderUserRackInfo(d, id) {
 $('#grid').addEventListener('click', e => {
   const c = e.target.closest('[data-urack]');
   if (!c) return;
-  if (!settings().dblLoad) return loadUserRack(c.dataset.urack);
+  if (docked() && e.detail > 1) return;
+  if (!dblOn()) return loadUserRack(c.dataset.urack);
   // double-click mode: one click selects and shows what is inside, a double-click loads
   $$('#grid [data-urack].sel').forEach(x => x.classList.remove('sel'));
   c.classList.add('sel');
@@ -77,7 +78,7 @@ $('#grid').addEventListener('click', e => {
 });
 $('#grid').addEventListener('dblclick', e => {
   const c = e.target.closest('[data-urack]');
-  if (c && settings().dblLoad) loadUserRack(c.dataset.urack);
+  if (c && dblOn()) loadUserRack(c.dataset.urack);
 });
 $('#drawer').addEventListener('click', e => {
   const b = e.target.closest('[data-urload]');

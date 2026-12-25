@@ -2,6 +2,24 @@ import XCTest
 @testable import PlugShelf
 
 final class AutoGainTests: XCTestCase {
+    /// In a downloaded app every file is marked; the copy for Live must not be.
+    func testDownloadMarkIsTakenOffThePlugin() throws {
+        let fm = FileManager.default, dir = fm.temporaryDirectory.appendingPathComponent("plugshelf-mark-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: dir) }
+        let inside = dir.appendingPathComponent("a.vst3/Contents/MacOS")
+        try fm.createDirectory(at: inside, withIntermediateDirectories: true)
+        let file = inside.appendingPathComponent("x")
+        try Data("x".utf8).write(to: file)
+        let value = Array("0081;00000000;Safari;".utf8)
+        XCTAssertEqual(setxattr(file.path, "com.apple.quarantine", value, value.count, 0, 0), 0)
+        let copy = dir.appendingPathComponent("b.vst3")
+        try fm.copyItem(at: dir.appendingPathComponent("a.vst3"), to: copy)
+        XCTAssertTrue(AutoGain.marked(copy))
+        AutoGain.unmark(copy)
+        XCTAssertFalse(AutoGain.marked(copy))
+        XCTAssertTrue(AutoGain.marked(dir.appendingPathComponent("a.vst3")), "only the copy")
+    }
+
     private func device(_ inst: Bool = false) -> RackWriter.Device { RackWriter.Device(cid: [UInt8](repeating: 7, count: 16), processorState: "", controllerState: "", params: [], instrument: inst) }
 
     func testPairSitsAroundTheEffects() {

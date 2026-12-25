@@ -8,10 +8,11 @@
 #   {"op": "load_core", "root": "drums", "name": "Percussion Core Kit"}  a preset from Live's own library
 #   {"op": "kontakt_block", "tracks": ["KP · Lib - Instr", ...]}  MIDI tracks with Kontakt 8, for the preset builder
 #   {"op": "kontakt_clear", "prefix": "KP · "}   deletes those tracks again
+#   {"op": "browser", "show": true}                                      is Live's browser open; opens it on request
 #   {"op": "inspect"}                                                    what is on the selected track
 #   {"op": "test_track", "action": "create" | "delete", ...}             scratch track for testing
 
-VERSION = "11"
+VERSION = "12"
 
 # Folder names Live uses for each plugin format in its browser.
 FORMAT_FOLDERS = {
@@ -38,7 +39,8 @@ def handle(cs, cmd):
     op = cmd.get("op")
     app = cs.application()
     if op == "ping":
-        return {"ok": True, "msg": "Live %d.%d" % (app.get_major_version(), app.get_minor_version()), "version": VERSION}
+        import os
+        return {"ok": True, "pid": os.getpid(), "msg": "Live %d.%d" % (app.get_major_version(), app.get_minor_version()), "version": VERSION}
     if op == "reindex":
         cs.index = None
         return {"ok": True, "msg": "index cleared"}
@@ -121,6 +123,10 @@ def handle(cs, cmd):
         return kontakt_block(cs, cmd.get("tracks", []))
     if op == "kontakt_clear":
         return kontakt_clear(cs, cmd.get("prefix", "KP · "))
+    if op == "browser":
+        if cmd.get("show") and not app.view.is_view_visible("Browser"):
+            app.view.show_view("Browser")
+        return {"ok": True, "open": bool(app.view.is_view_visible("Browser"))}
     if op == "rescan_browser":
         return {"ok": True, "msg": "ok"}
     if op == "test_track":

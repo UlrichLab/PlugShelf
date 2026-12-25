@@ -1054,7 +1054,8 @@ function bindChains() {
   });
   // pointing at a macro marks its module, pointing at a module marks its macros
   el.addEventListener('mouseover', e => {
-    const i = e.target.closest('[data-mod]')?.dataset.mod ?? e.target.closest('.cslot')?.dataset.i;
+    const i = e.target.closest('[data-mod]')?.dataset.mod ?? e.target.closest('.cslot')?.dataset.i ?? e.target.closest('[data-dcmod]')?.dataset.dcmod ?? $('.dcmod.on', el)?.dataset.dcmod;
+    $$('.dcmod', el).forEach(x => x.classList.toggle('hl', !!e.target.closest('[data-mod]') && x.dataset.dcmod === i));
     $$('.cslot', el).forEach(x => x.classList.toggle('hl', !!e.target.closest('[data-mod]') && x.dataset.i === i));
     $$('[data-mod]', el).forEach(x => x.classList.toggle('hl', x.dataset.mod === i));
   });

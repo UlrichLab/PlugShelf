@@ -222,13 +222,14 @@ function songBody(whole = true) {
   } else if (st.state === 'waiting') { lvReset(); lvDraw(); }
   if (st.state === 'waiting' || (st.state === 'running' && !d)) { el.innerHTML = `<div class="sgmsg"><b>${SONG.src === 'live' ? 'Press play in Live' : SONG.src === 'yt' ? 'The video is about to start' : 'Waiting for sound'}</b><p>${esc(st.msg || 'The measurement starts with the first sound and ends by itself after six seconds of silence.')}</p></div>`; return; }
   if (st.state === 'error') { el.innerHTML = `<div class="sgmsg err"><b>That did not work</b><p>${esc(st.msg)}</p></div>`; return; }
+  if (!d && docked()) { el.innerHTML = ''; return; }
   if (!d) { el.innerHTML = `<div class="sgmsg"><b>Nothing measured yet</b><p>${SONG.who === 'ref' ? 'Choose where the reference plays and press Start. It is measured once from beginning to end.' : 'Choose where your song plays and press Start. Under “Compare with” choose where it should go: techno is built differently than jazz. For a single element, solo its track and choose under “What is it?” what is playing.'}</p></div>`; return; }
   if (whole || !$('#sgLoud')) {
     el.innerHTML = `<div class="tiles sgtiles" id="sgTiles"></div><p class="sgmeans" id="sgMeans" hidden></p>
-      <div class="sgcols" id="sgOver"><div id="sgLine" hidden><span></span></div><div><h3>Loudness over time <span id="sgLegend"><i style="--c:#45e08a"></i>Short-term LUFS <i style="--c:#ff9a3c"></i>True peak <i style="--c:#eceef1"></i>Whole song${songNegativeSeconds(d.correlations || []).count ? ' <i style="--c:#c19dff"></i>Out of phase' : ''}</span></h3><svg id="sgLoud"></svg>
+      <div class="sgcols" id="sgOver"><div id="sgLine" hidden><span></span></div><div><h3>Loudness over time <span id="sgLegend"><i style="--c:#45e08a"></i>Short-term LUFS <i style="--c:#ffae54"></i>True peak <i style="--c:#eceef1"></i>Whole song${songNegativeSeconds(d.correlations || []).count ? ' <i style="--c:#c19dff"></i>Out of phase' : ''}</span></h3><svg id="sgLoud"></svg>
       <h3>Every range over time <span>bright = loud</span></h3><canvas id="sgGrid"></canvas>
       <h3>Presence over time <span>2–6 kHz against the middle, compared with the song’s average</span></h3><svg id="sgPres"></svg></div></div>
-      <h3>Balance <span><i style="--c:#ff9a3c"></i>${esc(d.label || 'This song')} <i style="--c:${refNow(d.what) ? refColor(refNow(d.what)) : '#45e08a'}"></i>${esc(songVs(d))}${SONG.last && SONG.last.what === d.what && !refNow(d.what) ? ' <i style="--c:#8b93a0"></i>Measured before' : ''} <i style="--c:rgba(255,154,60,.4);height:8px;vertical-align:0"></i>Dynamics</span></h3><svg id="sgBal"></svg><p class="hint" id="sgDynHint"></p>
+      <h3>Balance <span><i style="--c:#ffae54"></i>${esc(d.label || 'This song')} <i style="--c:${refNow(d.what) ? refColor(refNow(d.what)) : '#45e08a'}"></i>${esc(songVs(d))}${SONG.last && SONG.last.what === d.what && !refNow(d.what) ? ' <i style="--c:#8b93a0"></i>Measured before' : ''} <i style="--c:rgba(255,174,84,.4);height:8px;vertical-align:0"></i>Dynamics</span></h3><svg id="sgBal"></svg><p class="hint" id="sgDynHint"></p>
       <div id="sgZones"></div><div id="sgFind"></div>`;
     songList();
   }
@@ -321,7 +322,7 @@ function anSongDraw() {
   const w = a.clientWidth, L = 44, R = 14, pw = w - L - R, n = d.done ? Math.max(d.shorts.length, 5) : Math.max(d.total || 0, d.shorts.length, 30), x = i => L + pw * i / n;
   const every = [5, 10, 15, 30, 60, 120, 300, 600].find(s => pw / (n / s) > 52) || 900, times = (h, label) => { let o = ''; for (let s = 0; s <= n; s += every) o += `<line x1="${x(s)}" x2="${x(s)}" y1="6" y2="${h}" class="g"/>${label ? `<text x="${x(s)}" y="${h + 13}" class="ax">${songTime(s)}</text>` : ''}`; return o; };
   // loudness and true peak
-  { const h = 176, top = 6, b = h - 20, y = v => top + (b - top) * Math.max(0, Math.min(1, (3 - v) / 48)); let o = times(b, true);
+  { const h = docked() ? 130 : 176, top = 6, b = h - 20, y = v => top + (b - top) * Math.max(0, Math.min(1, (3 - v) / 48)); let o = times(b, true);
     for (const v of [0, -10, -20, -30, -40]) o += `<line x1="${L}" x2="${w - R}" y1="${y(v)}" y2="${y(v)}" class="g big"/><text x="${L - 7}" y="${y(v) + 3}" class="ay">${v ? '−' + -v : 0}</text>`;
     if (d.done && d.lraLow !== undefined) o += `<rect x="${L}" width="${pw}" y="${y(d.lraHigh)}" height="${Math.max(1, y(d.lraLow) - y(d.lraHigh))}" class="lra"/>`;
     SONG.x = s => L + pw * s / n; SONG.s = px => (px - L) / pw * n;
@@ -338,10 +339,10 @@ function anSongDraw() {
     });
     a.setAttribute('viewBox', `0 0 ${w} ${h}`); a.style.height = h + 'px'; a.innerHTML = o + '<g class="hx"></g>'; }
   // the picture over time: one column a second, four rows an octave
-  { const c = $('#sgGrid'), k = devicePixelRatio || 1, h = 132; c.style.height = h + 'px'; c.width = Math.round(w * k); c.height = h * k;
+  { const c = $('#sgGrid'), k = devicePixelRatio || 1, h = docked() ? 96 : 132; c.style.height = h + 'px'; c.width = Math.round(w * k); c.height = h * k;
     const g = c.getContext('2d'); g.scale(k, k);
     const rows = d.grid[0]?.length || 40, pink = i => 3.01 * Math.log2(20 * 2 ** ((i + .5) / 4) / 1000), all = d.grid.flatMap(col => col.map((v, i) => v + pink(i))).filter(v => v > -100).sort((p, q) => p - q), hiV = all[Math.floor(all.length * .98)] ?? -20, cw = pw / n, rh = h / rows;
-    g.fillStyle = '#0d0e11'; g.fillRect(L, 0, pw, h);
+    g.fillStyle = '#111'; g.fillRect(L, 0, pw, h);
     d.grid.forEach((col, s) => col.forEach((v, i) => { const q = Math.max(0, Math.min(1, 1 - (hiV - v - pink(i)) / 34)); if (q > .02) { g.fillStyle = `hsl(${28 + 16 * q} ${70 + 25 * q}% ${6 + 58 * q * q}%)`; g.fillRect(L + s * cw, h - (i + 1) * rh, Math.ceil(cw * k) / k, rh + .5); } }));
     g.font = '10px ui-monospace, Menlo, monospace'; g.textAlign = 'right';
     for (const f of [50, 200, 1000, 5000]) { const y = h - Math.log2(f / 20) * 4 * rh; g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(L, y, pw, 1); g.fillStyle = '#6f7680'; g.fillText(anShort(f), L - 7, y + 3); } }
@@ -362,7 +363,7 @@ function songMark(sec) {
   $('#lvTitle').textContent = songRun() ? 'Live spectrum' : on ? `Spectrum at ${songTime(sec)}` : 'Spectrum of the whole song';
 }
 function songBalance() {
-  const d = SONG.d, el = $('#sgBal'), w = el.clientWidth, h = Math.max(230, Math.min(330, w * .3));
+  const d = SONG.d, el = $('#sgBal'), w = el.clientWidth, h = Math.max(docked() ? 180 : 230, Math.min(330, w * .3));
   const sp = songSpread(d);
   // Expand in 6 dB steps after measurement. Keep the live scale steady.
   // What the codec cut away at the top is not compared, so it does not stretch the scale either.
@@ -423,7 +424,7 @@ function songList() {
         <p>${esc(f.why)}</p><p class="mv"><b>${f.kind === 'range' ? 'To get closer:' : 'First try:'}</b> ${esc(f.move)}${f.tip ? ` ${esc(f.tip)}` : ''}</p>
         ${f.parts.length ? `<p class="hint">Look here first: ${f.parts.map(i => esc(i.name.toLowerCase())).join(', ')}.</p>` : ''}
         ${p.length ? `<div class="fr"><span>Plugins</span><div>${p.map(x => `<button class="btn sm" data-loadp="${esc(x.key)}" title="Load ${esc(x.name)} onto the selected track in Live">${esc(x.name)}</button>`).join('')}</div></div>` : ''}
-        ${c.length ? `<div class="fr"><span>Chains</span><div>${c.map(r => `<div class="fch"><b>${esc(r.t.name)}</b><small>${r.ch.slots.map(slotPlugin).map(esc).join(' › ')}</small><button class="btn sm" data-loadc="${r.n}">Load in Live</button><button class="btn sm" data-openc="${r.n}">Open</button></div>`).join('')}</div></div>` : ''}</article>`; }).join('')}
+        ${c.length ? `<div class="fr"><span>Chains</span><div>${c.map(r => `<div class="fch"><b>${esc(r.t.name)}</b><small>${r.ch.slots.map(slotPlugin).map(esc).join(' › ')}</small><button class="btn sm" data-loadc="${r.n}">${docked() ? "Load" : "Load in Live"}</button><button class="btn sm" data-openc="${r.n}">Open</button></div>`).join('')}</div></div>` : ''}</article>`; }).join('')}
     ${rackBox()}${mix ? goalBox() : ''}
     ${mix ? '<p class="hint">For the single elements: solo a track in Live, choose what it is at the top and measure again. Resonances can only be told apart there.</p>' : ''}`;
 }
@@ -432,12 +433,27 @@ function songList() {
 
 function songHear(zone, hz, up) {
   if (AN.quiz) anQuizEnd();
+  if (docked()) {
+    // over Live's browser the range is heard on the spot; a second click ends it
+    const id = `${zone}|${hz || ''}`, again = AnPlay.on && SONG.hear === id;
+    if (again) { SONG.hear = null; anPlay(false); return songHearMark(); }
+    AN.zone = zone; AN.only = false; AN.off = false; AN.eq = { hz: hz || anZone(zone).ex, gain: up === false ? -14 : 9, q: 1.4 };
+    SONG.hear = id; anApply();
+    return AnPlay.on ? songHearMark() : anPlay().then(songHearMark);
+  }
   show('freq');
   AN.zone = zone; AN.only = false; AN.off = false; AN.eq = { hz: hz || anZone(zone).ex, gain: up === false ? -14 : 9, q: 1.4 };
   $('.anmap').scrollIntoView({ behavior: 'smooth', block: 'start' });
   anPlayNow();
 }
 /** Brings the picture a tile talks about into view, if it is not on screen. */
+/** The range heard in the narrow view ends with its page. */
+function songQuiet() { if (SONG.hear) { SONG.hear = null; if (AnPlay.on) anPlay(false); songHearMark(); } }
+function songHearMark() {
+  const on = AnPlay.on && docked() ? SONG.hear : null;
+  $$('#sgBody [data-hearfind]').forEach(b => { const f = SONG.found.find(x => x.id === +b.dataset.hearfind); b.textContent = f && on === `${f.zone.id}|${f.hz}` ? '■ Stop' : docked() ? '▶ Hear' : 'Hear this range'; });
+  $$('#sgBody [data-hearzone]').forEach(b => b.classList.toggle('on', on === `${b.dataset.hearzone}|`));
+}
 function songSee() {
   const el = $({ loudness: '#sgLoud', true: '#sgLoud', loudnessrange: '#sgLoud', now: '#sgLoud', presence: '#lvSpec', stereo: '#lvStage', correlation: '#sgLoud', low: '#lvStage' }[SONG.focus] || '#x');
   if (!el) return;
@@ -482,7 +498,7 @@ function bindSong() {
     if (t.id === 'rkOpen') return rackOpen();
     if (d.loadp) return loadFam(S.famBy.get(d.loadp));
     if (d.loadc) return loadChainRow(row());
-    if (d.openc) { const r = row(); return show('chains'), openChainRow(r); }
+    if (d.openc) { const r = row(); return docked() ? dockOpenChain(r) : (show('chains'), openChainRow(r)); }
     if (d.hearzone) return songHear(d.hearzone);
     if (d.hearfind) { const f = SONG.found.find(x => x.id === +d.hearfind); return songHear(f.zone.id, f.hz, f.kind === 'res' ? true : f.up); }
     if (d.find) { pick(+d.find); if (t.matches('g')) $(`.find[data-find="${d.find}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }

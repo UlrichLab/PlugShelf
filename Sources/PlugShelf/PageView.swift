@@ -7,6 +7,9 @@ import WebKit
 final class PageView: WKWebView {
     var dropped: ((URL?) -> Void)?
 
+    /// Over Live's browser the panel is not the key window; the first click already counts.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         dropped?(PageView.song(in: sender.draggingPasteboard))
         return super.performDragOperation(sender)

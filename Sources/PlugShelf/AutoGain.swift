@@ -24,8 +24,17 @@ enum AutoGain {
     static func status() -> (installed: Bool, current: Bool, ready: Bool) {
         guard let have = binary(target) else { return (false, false, false) }
         let known = LiveDB.load()?[LiveDB.standard(target.path)]
-        return (true, source.flatMap(binary) == have, (known?.entries.count ?? 0) >= 2)
+        return (true, source.flatMap(binary) == have && !marked(target), (known?.entries.count ?? 0) >= 2)
     }
+
+    /// A downloaded app carries macOS's "from the internet" mark on every file, and a copy keeps it. The user has allowed the app,
+    /// but Live would be stopped from opening the plugin that came with it: so this one plugin, and nothing else, loses the mark.
+    private static let mark = "com.apple.quarantine"
+    private static func files(_ bundle: URL) -> [String] {
+        [bundle.path] + (FileManager.default.enumerator(atPath: bundle.path)?.compactMap { ($0 as? String).map { bundle.path + "/" + $0 } } ?? [])
+    }
+    static func marked(_ bundle: URL) -> Bool { files(bundle).contains { getxattr($0, mark, nil, 0, 0, XATTR_NOFOLLOW) >= 0 } }
+    static func unmark(_ bundle: URL) { for f in files(bundle) { removexattr(f, mark, XATTR_NOFOLLOW) } }
 
     static func install() -> [String: Any] {
         guard let source else { return ["ok": false, "msg": "Auto Gain is missing in this copy of PlugShelf"] }
@@ -36,6 +45,10 @@ enum AutoGain {
             let new = target.deletingLastPathComponent().appendingPathComponent(".plugshelf-level-new")
             try? fm.removeItem(at: new)
             try fm.copyItem(at: source, to: new)
+            unmark(new)
+            // a new date, so that Live looks at it again even if it could not open it before
+            try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: new.appendingPathComponent("Contents/MacOS/PlugShelf Level").path)
+            try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: new.path)
             if fm.fileExists(atPath: target.path) { _ = try fm.replaceItemAt(target, withItemAt: new) } else { try fm.moveItem(at: new, to: target) }
             return ["ok": true, "msg": "Auto Gain is installed. Restart Live once so it finds it."]
         } catch {

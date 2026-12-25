@@ -116,7 +116,7 @@ function lvCanvas(id, h) { const c = $(id); if (!c || !c.clientWidth) return nul
 function lvDraw() {
   const box = $('#sgLive');
   if (!box || box.hidden) return;
-  const h = Math.max(260, Math.min(360, box.clientWidth * .27));
+  const h = Math.max(docked() ? 180 : 260, Math.min(360, box.clientWidth * .27));
   lvSpectrum(h);
   if (LV.waterfall) lvWaterfall(h);
   else lvStage(h);
@@ -126,9 +126,9 @@ function lvSpectrum(h) {
   const c = lvCanvas('#lvSpec', h); if (!c) return;
   const [g, w] = c, L = 34, R = 122, top = 10, bot = h - 22, pw = w - L - R, y = v => top + (bot - top) * Math.max(0, Math.min(1, -v / 66)), x = f => L + pw * Math.log2(f / 20) / 10;
   g.lineWidth = 1; g.textAlign = 'right';
-  for (let v = 0; v >= -66; v -= 6) { g.fillStyle = v % 12 ? 'rgba(255,255,255,.045)' : 'rgba(255,255,255,.12)'; g.fillRect(L, Math.round(y(v)), pw, 1); if (!(v % 12)) { g.fillStyle = '#aab0b9'; g.fillText(v ? '−' + -v : '0', L - 6, y(v) + 3); } }
+  for (let v = 0; v >= -66; v -= 6) { g.fillStyle = v % 12 ? 'rgba(255,255,255,.045)' : 'rgba(255,255,255,.12)'; g.fillRect(L, Math.round(y(v)), pw, 1); if (!(v % 12)) { g.fillStyle = '#b8b8b8'; g.fillText(v ? '−' + -v : '0', L - 6, y(v) + 3); } }
   g.textAlign = 'center';
-  for (const f of [20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 20000]) { const big = /^[125]0*$/.test(f); g.fillStyle = big ? 'rgba(255,255,255,.12)' : 'rgba(255,255,255,.045)'; g.fillRect(Math.round(x(f)), top, 1, bot - top); if (big) { g.fillStyle = '#aab0b9'; g.fillText(anShort(f), x(f), bot + 14); } }
+  for (const f of [20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 20000]) { const big = /^[125]0*$/.test(f); g.fillStyle = big ? 'rgba(255,255,255,.12)' : 'rgba(255,255,255,.045)'; g.fillRect(Math.round(x(f)), top, 1, bot - top); if (big) { g.fillStyle = '#b8b8b8'; g.fillText(anShort(f), x(f), bot + 14); } }
   const bw = pw / LV_B, gap = bw > 9 ? 2.5 : 1.5;
   if (LV.avg) for (let b = 0; b < LV_B; b++) {
     const a = y(lvDb(LV.avg[b])), p = y(Math.max(LV.hold[b], lvDb(LV.avg[b]))), l = L + b * bw + gap / 2;
@@ -142,9 +142,9 @@ function lvSpectrum(h) {
     if (up !== null && ref) { g.fillStyle = g.strokeStyle = refColor(ref); g.beginPath(); g.moveTo(x(lvHz(0)), bot); for (let b = 0; b < LV_B; b++) { const f = lvHz(b); g.lineTo(x(f), y(t(f) + lvDb(LV_K[b]) + up)); } g.lineTo(x(lvHz(LV_B - 1)), bot); g.globalAlpha = .2; g.fill(); g.globalAlpha = 1; }
     if (up !== null) { g.strokeStyle = ref ? refColor(ref) : 'rgba(255,255,255,.55)'; g.setLineDash([5, 5]); g.beginPath(); for (let b = 0; b < LV_B; b++) { const f = lvHz(b); g.lineTo(x(f), y(t(f) + lvDb(LV_K[b]) + up)); } g.stroke(); g.setLineDash([]); } }
   const lit = { presence: [2000, 6000], low: [20, 120] }[SONG.focus];
-  if (lit) { g.fillStyle = 'rgba(20,22,26,.72)'; g.fillRect(L, top, x(lit[0]) - L, bot - top); g.fillRect(x(lit[1]), top, L + pw - x(lit[1]), bot - top); g.strokeStyle = '#ffb870'; g.lineWidth = 1.5; g.strokeRect(x(lit[0]), top, x(lit[1]) - x(lit[0]), bot - top); g.lineWidth = 1; }
+  if (lit) { g.fillStyle = 'rgba(27,27,27,.72)'; g.fillRect(L, top, x(lit[0]) - L, bot - top); g.fillRect(x(lit[1]), top, L + pw - x(lit[1]), bot - top); g.strokeStyle = '#ffc583'; g.lineWidth = 1.5; g.strokeRect(x(lit[0]), top, x(lit[1]) - x(lit[0]), bot - top); g.lineWidth = 1; }
   // the two levels of the whole signal
-  const mx = w - R + 34, col = (X, v, c1, name, over) => { g.fillStyle = '#0d0e11'; g.fillRect(X, top, 30, bot - top); g.fillStyle = over ? '#ff6b6b' : c1; g.fillRect(X, y(v), 30, bot - y(v)); g.textAlign = 'center'; g.fillStyle = '#aab0b9'; g.fillText(name, X + 15, bot + 14); g.fillStyle = '#eceef1'; g.font = '700 11px ui-monospace, Menlo, monospace'; g.fillText(v <= -66 ? '–' : v.toFixed(1).replace('-', '−'), X + 15, Math.max(top + 10, y(v) - 5) + (y(v) < top + 14 ? 14 : 0)); g.font = '10px ui-monospace, Menlo, monospace'; };
+  const mx = w - R + 34, col = (X, v, c1, name, over) => { g.fillStyle = '#111'; g.fillRect(X, top, 30, bot - top); g.fillStyle = over ? '#ff6b6b' : c1; g.fillRect(X, y(v), 30, bot - y(v)); g.textAlign = 'center'; g.fillStyle = '#b8b8b8'; g.fillText(name, X + 15, bot + 14); g.fillStyle = '#eceef1'; g.font = '700 11px ui-monospace, Menlo, monospace'; g.fillText(v <= -66 ? '–' : v.toFixed(1).replace('-', '−'), X + 15, Math.max(top + 10, y(v) - 5) + (y(v) < top + 14 ? 14 : 0)); g.font = '10px ui-monospace, Menlo, monospace'; };
   const dim = on => { g.globalAlpha = !SONG.focus || on ? 1 : .3; }, F = SONG.focus;
   dim(F === 'loudness' || F === 'now'); col(mx, LV.m ?? -70, '#17804a', 'LUFS'); dim(F === 'true'); col(mx + 44, LV.p ?? -120, '#7dffb0', 'TP', LV.p > goalPeak() + .05); g.globalAlpha = 1;
   // the lines of where the song is going
@@ -221,7 +221,7 @@ function lvStage(h) {
   g.lineWidth = 1;
   const row = LV.past, live = SONG.st.state === 'running', per = live ? .25 : 1, age = i => (live ? (row[0] ? (row[0].t - row[i].t) : i * per) : i * per) / LV_DEPTH;
   for (let i = row.length - 1; i >= 0; i--) { const z0 = Math.min(1, age(i)), z1 = Math.min(1, z0 + per / LV_DEPTH); if (z1 <= z0) continue;
-    row[i].row.forEach((v, p) => { if (v < .05) return; const a = (p - 6.5) / 6.5, b = (p - 5.5) / 6.5; g.fillStyle = `rgba(255,154,60,${(v * v * .5 * (1 - z0 * .75)).toFixed(3)})`; g.beginPath(); g.moveTo(X(a, z0), Y(0, z0)); g.lineTo(X(b, z0), Y(0, z0)); g.lineTo(X(b, z1), Y(0, z1)); g.lineTo(X(a, z1), Y(0, z1)); g.fill(); }); }
+    row[i].row.forEach((v, p) => { if (v < .05) return; const a = (p - 6.5) / 6.5, b = (p - 5.5) / 6.5; g.fillStyle = `rgba(255,174,84,${(v * v * .5 * (1 - z0 * .75)).toFixed(3)})`; g.beginPath(); g.moveTo(X(a, z0), Y(0, z0)); g.lineTo(X(b, z0), Y(0, z0)); g.lineTo(X(b, z1), Y(0, z1)); g.lineTo(X(a, z1), Y(0, z1)); g.fill(); }); }
   const line = (x0, z0, x1, z1, a) => { g.strokeStyle = `rgba(255,255,255,${a})`; g.beginPath(); g.moveTo(X(x0, z0), Y(0, z0)); g.lineTo(X(x1, z1), Y(0, z1)); g.stroke(); };
   for (const x of [-1, -.5, 0, .5, 1]) line(x, 0, x, 1, x ? .13 : .3);
   g.textAlign = 'left';
@@ -235,8 +235,8 @@ function lvStage(h) {
   const low = SONG.focus === 'low', see = el => (low && el.lo > 0 ? .15 : 1);
   for (const [e, z] of ghosts.reverse()) if (z > 0) for (const el of e) lvShape(g, el, z, X, Y, half * s(z), (1 - z * .8) * .24 * el.l * see(el), false);
   [...now].sort((a, b) => a.l - b.l).forEach(el => lvShape(g, el, 0, X, Y, half, (.35 + .6 * el.l) * see(el), true));
-  if (low || /stereo|corr/.test(SONG.focus)) { g.strokeStyle = '#ffb870'; g.lineWidth = 2; g.beginPath(); g.moveTo(cx, Y(0, 0)); g.lineTo(cx, Y(low ? .28 : 1, 0)); g.stroke(); if (!low) { g.beginPath(); g.moveTo(X(-1, 0), Y(0, 0)); g.lineTo(X(1, 0), Y(0, 0)); g.stroke(); } g.lineWidth = 1; }
-  g.textAlign = 'center'; g.fillStyle = '#aab0b9'; g.fillText('Left', X(-1, 0), h - 12); g.fillText('Middle', cx, h - 12); g.fillText('Right', X(1, 0), h - 12);
+  if (low || /stereo|corr/.test(SONG.focus)) { g.strokeStyle = '#ffc583'; g.lineWidth = 2; g.beginPath(); g.moveTo(cx, Y(0, 0)); g.lineTo(cx, Y(low ? .28 : 1, 0)); g.stroke(); if (!low) { g.beginPath(); g.moveTo(X(-1, 0), Y(0, 0)); g.lineTo(X(1, 0), Y(0, 0)); g.stroke(); } g.lineWidth = 1; }
+  g.textAlign = 'center'; g.fillStyle = '#b8b8b8'; g.fillText('Left', X(-1, 0), h - 12); g.fillText('Middle', cx, h - 12); g.fillText('Right', X(1, 0), h - 12);
 }
 /** One sound: mirrored around its place, as wide as it is loud, running out into a point at both ends. */
 function lvShape(g, el, z, X, Y, half, alpha, glow) {

@@ -87,6 +87,8 @@ file; a push alone does not notify anyone.
 | Chains found by description, saved chains, parallel paths | `web/chain-find.js`, `web/mychains.js`, `web/chain-parallel.js`, `web/chain-paths.js` |
 | Auto Gain (two small VST3 effects) | `AutoGain.swift`, `Sources/Level/`, `scripts/build-level.sh` |
 | Search strip over Live | `Strip.swift`, `web/strip.js` |
+| Narrow view over Live’s browser, its Accessibility window | `Dock.swift`, `TrustGuide.swift`, `web/dock.js`, `dock-chains.js`, `dock-analysis.js` |
+| What a chain is for: its line and its main use (every new chain needs an entry) | `web/chain-aim.js`, `web/chain-uses.js` |
 | Freq Charts: frequency data, map, quiz, sounds | `web/analysis-data.js`, `analysis.js`, `analysis-sound.js`, `analysis-worker.js`, `web/sounds/` |
 | Analysis: measuring (loudness, spectrum, stage, key, tempo, sources) | `Measure.swift`, `Stage.swift`, `Tonal.swift`, `Listen.swift` |
 | Analysis: page, live picture, goals and rack, references, YouTube | `web/analysis-song.js`, `analysis-live.js`, `analysis-goal.js`, `analysis-refs.js`, `analysis-video.js` |

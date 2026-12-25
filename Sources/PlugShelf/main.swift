@@ -58,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var web: WKWebView!
     let strip = Strip()
     private lazy var hotKey = HotKey { [weak self] in self?.strip.toggle() }
+    private lazy var dockKey = HotKey(id: 2) { [weak self] in self?.switchDock() }
+    private var dock: Dock!
 
     func applicationDidFinishLaunching(_ note: Notification) {
         api.inApp = true
@@ -82,6 +84,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
               e.preventDefault();
             });
             """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        // over Live the keyboard belongs to Live until a text field is in use
+        config.userContentController.addUserScript(WKUserScript(source: """
+            (() => {
+              const text = t => t && t.matches && t.matches('textarea, select, [contenteditable], input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button])');
+              const say = m => window.webkit.messageHandlers.win.postMessage(m);
+              let click = 0, typing = false;
+              const start = () => { typing = true; say('type'); };
+              // a view that comes on screen gets the focus from macOS: without a click of the user it goes back at once
+              document.addEventListener('focusin', e => {
+                if (!text(e.target)) return;
+                if (typing || Date.now() - click < 1000) start(); else if (document.body.classList.contains('docked')) e.target.blur();
+              });
+              document.addEventListener('mousedown', e => { click = Date.now(); if (text(e.target)) start(); }, true);
+              document.addEventListener('focusout', e => { if (text(e.target)) setTimeout(() => { if (!text(document.activeElement)) { typing = false; say('typed'); } }, 0); });
+            })();
+            """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.userContentController.add(self, name: "win")
         // a video in the Analysis tab starts with the Start button of the page around it
         config.mediaTypesRequiringUserActionForPlayback = []
@@ -102,7 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(red: 0.07, green: 0.075, blue: 0.085, alpha: 1)
+        window.backgroundColor = NSColor(red: 0.106, green: 0.106, blue: 0.106, alpha: 1)
         window.minSize = NSSize(width: 820, height: 520)
         window.contentView = web
         window.setFrameAutosaveName("PlugShelfMain")
@@ -116,6 +134,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             if !on { self.hotKey.clear(); return nil }
             guard HotKey.allowed(code: code, mods: mods) else { return "Use a letter, number or F-key together with ⌃, ⌥ or ⌘." }
             return self.hotKey.set(code: code, mods: mods) ? nil : "Another app already uses this shortcut."
+        }
+        dock = Dock(web: web, window: window)
+        dock.changed = { [weak self] on in self?.web.evaluateJavaScript("typeof dockChanged === 'function' && dockChanged(\(on))") }
+        api.dock = { [weak self] b in
+            guard let self else { return ["ok": false] }
+            if let key = b["key"] as? Bool {
+                if key { self.dockKeyOK = self.dockKey.set(code: "KeyB", mods: ["ctrl", "alt"]) } else { self.dockKey.clear(); self.dockKeyOK = false }
+            }
+            if b["ask"] as? Bool == true { TrustGuide.shared.show() }
+            if let on = b["on"] as? Bool { self.dock.set(on, front: b["front"] as? Bool ?? false) }
+            if let aside = b["aside"] as? Bool { self.dock.stepAside(aside) }
+            var r = self.dock.state
+            r["key"] = self.dockKeyOK; r["label"] = HotKey.label(code: "KeyB", mods: ["ctrl", "alt"])
+            return r
         }
         api.showStrip = { [weak self] in self?.strip.toggle() }
         strip.ask = { [weak self] name, text, done in
@@ -145,12 +177,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
         loadPage()
         NSApp.activate(ignoringOtherApps: true)
+        // like other apps: what macOS has to allow is said right at the start
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { TrustGuide.shared.atStart() }
     }
 
     /// A chain file from the Finder. Before the page is ready it waits in the app; the page asks for it when it starts.
     func application(_ application: NSApplication, open urls: [URL]) {
         api.open(chainFiles: urls)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    private var dockKeyOK = false
+    /// The shortcut asks the page, which remembers the choice and tells the app.
+    private func switchDock() {
+        if dock.aside { return dock.stepAside(false) }
+        web.evaluateJavaScript("typeof setDock === 'function' && setDock(!dockOn())")
+    }
+    func applicationDidBecomeActive(_ note: Notification) { dock?.cameForward() }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if dock.on && dock.inPanel { dock.cameForward() } else { window.makeKeyAndOrderFront(nil) }
+        return false
     }
 
     private func loadPage() { web.load(URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)/")!)) }
@@ -184,6 +230,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == "win", let what = message.body as? String else { return }
+        if what == "type" || what == "typed" { dock?.typing(what == "type"); return }
+        guard web.window === window else { return }
         if what == "zoom" { window.zoom(nil); return }
         // the message arrives after the click, so follow the mouse ourselves until the button goes up
         guard NSEvent.pressedMouseButtons & 1 == 1, dragMonitor == nil else { return }
@@ -203,7 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var dragMonitor: Any?
 
     // closing the window ends the app; the search strip going away does not
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !window.isMiniaturized && !strip.isOpen }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !window.isMiniaturized && !strip.isOpen && !dock.on }
 
     // Links to other sites open in the default browser, not in the app window. Only YouTube's player may load, as a frame of the page.
     private static func isPlayer(_ host: String?) -> Bool { ["youtube-nocookie.com", "youtube.com"].contains { host == $0 || host?.hasSuffix("." + $0) == true } }

@@ -9,7 +9,7 @@ const ORIGINS = [
   ['', 'Any origin'], ['people', 'Engineers, artists & songs'], ['doc', 'Documented only'], ['ua', 'UA Console presets'], ['stock', 'Live devices only'], ['uad', 'Made of UAD plugins'], ['own', 'PlugShelf templates'],
 ];
 
-const chainListOn = () => S.view === 'chains' && settings().chainView === 'list';
+const chainListOn = () => S.view === 'chains' && (settings().chainView === 'list' || docked());
 const chainFavs = () => settings().chainFavs || [];
 const chainRecent = () => settings().chainRecent || [];
 /** The user's own lists: { id, name, group: a source id or '' for the top, chains: [key] } */
@@ -120,7 +120,7 @@ function chainIndex() {
       order: CHAIN_SOURCES.indexOf(group) * 100 + Math.max(0, Object.keys(group.subs).indexOf(src.split('.')[1])),
       set: t.slots.some(s => s.set), devices: CHAIN_DEVICES.filter(([, re]) => t.slots.some(s => re.test(s.label))).map(d => d[0]),
       people: proof === 'ua' || (t.also || []).includes('famous'), uad: t.rubric === 'uad',
-      hay: [t.name, t.desc, t.src, group.name, sourceName(src), CHAIN_PROOF[proof][0], ...genres.map(g => g.name), t.paths ? 'parallel side by side' : '', ...ch.slots.flatMap(s => [s.label, CHAIN_ROLES[s.role]?.name, slotPlugin(s)])].join(' ').toLowerCase(),
+      hay: [t.name, t.desc, aimBare(t) ? chainAim(t) : '', t.src, group.name, sourceName(src), CHAIN_PROOF[proof][0], ...genres.map(g => g.name), t.paths ? 'parallel side by side' : '', ...ch.slots.flatMap(s => [s.label, CHAIN_ROLES[s.role]?.name, slotPlugin(s)])].join(' ').toLowerCase(),
     };
   });
   return CL.index;
@@ -136,6 +136,8 @@ function chainFilter() {
   return chainIndex().filter(r => words.every(w => r.hay.includes(w)) && inGenre(r.t, CL.genre) && inOrigin(r, CL.origin)
     && (!CL.device || r.devices.includes(CL.device)) && (!CL.full || r.ok === r.state.length) && (!CL.set || r.set));
 }
+/** Over Live's browser the list can be read by what the chains are for instead of by their names. */
+const byUse = () => docked() && settings().chainBy === 'use';
 function chainRows(list) {
   const rows = list.filter(r => inSource(r, CL.src)), rec = chainRecent();
   const name = (a, b) => a.t.name.localeCompare(b.t.name, 'en', { numeric: true });
@@ -145,6 +147,7 @@ function chainRows(list) {
     ready: (a, b) => b.ok / b.state.length - a.ok / a.state.length || name(a, b),
     proof: (a, b) => Object.keys(CHAIN_PROOF).indexOf(a.proof) - Object.keys(CHAIN_PROOF).indexOf(b.proof) || name(a, b),
   }[CL.sort];
+  if (byUse()) { const at = r => CHAIN_USES.findIndex(u => u[0] === chainUse(r.t)); return rows.sort((a, b) => at(a) - at(b) || a.order - b.order || name(a, b)); }
   return rows.sort(CL.src === '*rec' && CL.sort === 'src' ? (a, b) => rec.indexOf(a.key) - rec.indexOf(b.key) : (a, b) => by(a, b) * CL.dir);
 }
 
@@ -174,12 +177,16 @@ function renderChainList() {
   const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
   const dev = CHAIN_DEVICES.map(([d]) => [d, chainIndex().filter(r => r.devices.includes(d)).length]).filter(d => d[1]);
   const any = CL.q || CL.genre || CL.origin || CL.device || CL.full || CL.set;
-  $('#clBar').innerHTML = `<select id="clDevice" title="Shows only chains built around this piece of hardware, e.g. an 1176 or a Pultec." class="${CL.device ? 'on' : ''}">${opt('', 'Any hardware', CL.device)}${dev.map(([d, c]) => opt(d, `${d} (${c})`, CL.device)).join('')}</select>
+  // over Live's browser there is no tree on the left, so its entries are a menu
+  const srcs = docked() ? `<select id="clSource" aria-label="Signal source" class="${CL.src ? 'on' : ''}">${opt('', `All chains (${n('')})`, CL.src)}${opt('*fav', `Favourites (${n('*fav')})`, CL.src)}${opt('*rec', `Recently used (${n('*rec')})`, CL.src)}${chainLists().map(l => opt(`*l:${l.id}`, `${l.name} (${n(`*l:${l.id}`)})`, CL.src)).join('')}
+    ${CHAIN_SOURCES.map(g => `<optgroup label="${esc(g.name)}">${opt(g.id, `${g.name} (${n(g.id)})`, CL.src)}${Object.entries(g.subs).map(([k, v]) => opt(`${g.id}.${k}`, `${v} (${n(`${g.id}.${k}`)})`, CL.src)).join('')}</optgroup>`).join('')}</select>` : '';
+  const flt = `<select id="clDevice" title="Shows only chains built around this piece of hardware, e.g. an 1176 or a Pultec." class="${CL.device ? 'on' : ''}">${opt('', 'Any hardware', CL.device)}${dev.map(([d, c]) => opt(d, `${d} (${c})`, CL.device)).join('')}</select>
     <select id="clOrigin" title="Where a chain comes from: known engineers and songs, UA Console presets, or PlugShelf’s own templates." class="${CL.origin ? 'on' : ''}">${ORIGINS.map(([v, l]) => opt(v, l, CL.origin)).join('')}</select>
     <select id="clGenre" title="Shows only chains made for this style. All-round: chains that fit any style." class="${CL.genre ? 'on' : ''}">${opt('', 'All genres', CL.genre)}${CHAIN_RUBRICS.filter(r => r.group === 'genre').map(r => opt(r.id, r.name, CL.genre)).join('')}${opt('any', 'All-round', CL.genre)}</select>
     <button class="cchip${CL.full ? ' on' : ''}" data-clflag="full" aria-pressed="${CL.full}" title="Shows only chains you can load in full: you have a fitting plugin for every module, no stand-ins.">Complete</button>
     <button class="cchip${CL.set ? ' on' : ''}" data-clflag="set" aria-pressed="${CL.set}" title="Shows only chains that come with starting values such as threshold, ratio or attack, so you do not start from zero.">With settings</button>
-    ${any ? '<button class="link" data-clreset title="Clears the search and all filters. The selection on the left stays.">Reset</button>' : ''}`;
+    ${docked() ? `<button class="cchip" data-clreset ${any ? '' : 'disabled'} title="Clears the search and all filters">Reset</button>` : any ? '<button class="link" data-clreset title="Clears the search and all filters. The selection on the left stays.">Reset</button>' : ''}`;
+  $('#clBar').innerHTML = docked() ? dockChainBar(srcs, flt) : flt;
 
   CL.rows = chainRows(list);
   const head = (id, name, tip) => `<button data-clsort="${id}" class="c-${id}${CL.sort === id ? ' on' : ''}" title="${esc(tip)}">${name}${CL.sort === id ? (CL.dir > 0 ? ' ↑' : ' ↓') : ''}</button>`;
@@ -188,17 +195,19 @@ function renderChainList() {
   const favs = new Set(chainFavs());
   $('#clRows').innerHTML = CL.rows.map((r, i) => {
     let h = '';
-    if (CL.sort === 'src' && CL.src !== '*rec' && r.src !== last) {
+    if (byUse()) { const u = chainUse(r.t); if (u !== last) { last = u; h = `<h5>${esc(useName(u))}</h5>`; } }
+    else if (CL.sort === 'src' && CL.src !== '*rec' && r.src !== last) {
       last = r.src;
       const g = CHAIN_SOURCES.find(x => x.id === r.src.split('.')[0]).name, s = sourceName(r.src);
-      h = `<h5>${esc(g)}${s !== g ? ` · ${esc(s)}` : ''}</h5>`;
+      // over Live's browser the menu above has said it already
+      if (!docked() || CL.src !== r.src) h = `<h5>${docked() && CL.src === r.src.split('.')[0] && s !== g ? esc(s) : esc(g) + (s !== g ? ` · ${esc(s)}` : '')}</h5>`;
     }
     const all = r.ok === r.state.length;
-    return `${h}<div class="clrow" role="option" data-i="${i}" aria-selected="false">
+    return `${h}<div class="clrow" role="option" data-i="${i}" aria-selected="false"${docked() ? ' data-tip="chain"' : ''}>
       <button class="star${favs.has(r.key) ? ' on' : ''}" data-clfav title="Favourite (F)">${STAR}</button>
-      <b title="${esc(r.t.name)}">${esc(r.t.name)}</b>
-      <span class="path">${pathLine(r.ch, (s, k) => `<span class="${r.state[k]}" title="${esc(slotWhy(s, r.state[k]))}">${esc(slotPlugin(s))}</span>`)}</span>
-      <span class="rdy${all ? ' all' : ''}">${r.ok}/${r.state.length}</span>
+      <b${docked() ? '' : ` title="${esc(r.t.name)}"`}>${esc(byUse() ? chainAim(r.t).replace(/\.$/, '') : r.t.name)}</b>
+      ${docked() ? `<span class="path aim">${byUse() ? dockNameLine(r) : esc(chainAim(r.t))}</span>` : `<span class="path">${pathLine(r.ch, (s, k) => `<span class="${r.state[k]}" title="${esc(slotWhy(s, r.state[k]))}">${esc(slotPlugin(s))}</span>`)}</span>`}
+      ${docked() ? dockRowEnd(r) : `<span class="rdy${all ? ' all' : ''}">${r.ok}/${r.state.length}</span>`}
       <span class="prf ${r.proof}" title="${esc(CHAIN_PROOF[r.proof][1])}">${esc(CHAIN_PROOF[r.proof][0])}</span></div>`;
   }).join('') || `<div class="empty"><h3>${listOf(CL.src)?.chains.length === 0 ? 'Empty list' : 'No chain found'}</h3><p>${CL.src === '*fav' && !chainFavs().length ? 'Mark chains with the star or the F key.' : listOf(CL.src)?.chains.length === 0 ? 'This list is still empty. Go to any chain and press L, or right-click it, to add it here.' : CL.src === '*rec' && !chainRecent().length ? 'Chains you load or open show up here.' : 'Try fewer words, or reset the filters.'}</p>${CL.src && list.length ? `<button class="btn" data-clsrc="">Show ${list.length} in all chains</button>` : ''}</div>`;
   const at = CL.rows.findIndex(r => r.key === CL.sel);
@@ -234,6 +243,7 @@ function fixedPresets(r) {
 }
 
 function renderChainDetail() {
+  if (docked()) return dockShowDetail();
   const el = $('#clDetail'), r = selectedChain();
   if (!el) return;
   if (!r) { el.innerHTML = ''; return; }
@@ -334,6 +344,8 @@ async function openChainRow(r) {
   setChainView('chain');
 }
 function setChainView(v) {
+  // one chain with its dice needs the window
+  if (docked()) { if (v === 'list') return; settings().chainView = v; return setDock(false); }
   settings().chainView = v;
   saveUser();
   $('#chains').innerHTML = '';
@@ -346,7 +358,7 @@ function chainSearch(q) { CL.q = q; $('#clRows').scrollTop = 0; CL.sel = null; r
 /** The search field on top belongs to the list while it is open. */
 function syncSearch() {
   const on = chainListOn(), q = $('#q'), v = on ? CL.q : S.f.q || '';
-  q.placeholder = on ? 'Search chains, engineers, plugins, hardware' : 'Search plugins, makers, categories';
+  q.placeholder = on ? 'Search chains, engineers, plugins, hardware' : docked() ? dockHint() : 'Search plugins, makers, categories';
   if (q.value !== v && document.activeElement !== q) { q.value = v; }
   $('#qClear').hidden = !q.value;
 }
@@ -360,25 +372,25 @@ function chainListKey(e, inField, inSearch) {
   const at = CL.rows.findIndex(r => r.key === CL.sel), r = CL.rows[at];
   if (!r) return;
   const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 12, PageUp: -12 }[e.key];
-  if (step) { e.preventDefault(); return selectChain(Math.max(0, Math.min(CL.rows.length - 1, at + step))); }
+  if (step) { e.preventDefault(); const to = Math.max(0, Math.min(CL.rows.length - 1, at + step)); if (CL.open) { CL.open = CL.rows[to].key; CL.mod = 0; } return selectChain(to); }
   if (e.key === 'Enter' && !e.repeat) { e.preventDefault(); return loadChainRow(r); }
   if (inSearch) return;
   if (e.key === ' ') { e.preventDefault(); if (!e.repeat) openChainRow(r); }
   if (e.key === 'f' || e.key === 'F') { e.preventDefault(); toggleChainFav(r); }
-  if (e.key === 'l' || e.key === 'L') { e.preventDefault(); const b = $('#clDetail [data-cltolist]').getBoundingClientRect(); menu(b.left, b.bottom + 4, listItems(r)); }
+  if (e.key === 'l' || e.key === 'L') { e.preventDefault(); const b = ($('#chains [data-cltolist]') || $('#clRows .clrow.on')).getBoundingClientRect(); menu(b.left, b.bottom + 4, listItems(r)); }
 }
 
 let tipFor = null, tipTimer = 0;
 function hideTip() { clearTimeout(tipTimer); tipFor = null; $('#clTip')?.remove(); }
 function showTip(t) {
-  if (!t.isConnected || !t.dataset.tip || !$('#menu').hidden || !$('#modal').hidden) return;
+  if (!t.isConnected || !t.dataset.tip || t.matches('.clrow.open') || !$('#menu').hidden || !$('#modal').hidden) return;
   const b = document.createElement('div'), r = t.getBoundingClientRect();
   b.id = 'clTip';
   b.setAttribute('role', 'tooltip');
-  b.textContent = t.dataset.tip;
+  if (t.dataset.tip === 'chain') b.innerHTML = dockChainTip(CL.rows[+t.dataset.i]); else b.textContent = t.dataset.tip;
   document.body.append(b);
   b.style.left = Math.max(8, Math.min(r.left, innerWidth - b.offsetWidth - 8)) + 'px';
-  b.style.top = (r.bottom + 7 + b.offsetHeight > innerHeight ? r.top - b.offsetHeight - 7 : r.bottom + 7) + 'px';
+  b.style.top = Math.max(8, r.bottom + 7 + b.offsetHeight > innerHeight ? r.top - b.offsetHeight - 7 : r.bottom + 7) + 'px';
 }
 
 (function bindChainList() {
@@ -389,7 +401,9 @@ function showTip(t) {
     if (!chainListOn()) return;
     t?.blur();                                   // the keys go on working on the list
     if ('clfav' in d) { const r = row ? CL.rows[+row.dataset.i] : selectedChain(); return r && toggleChainFav(r); }
-    if (row) return selectChain(+row.dataset.i);
+    if ('dcload' in d) { selectChain(+row.dataset.i, false); return loadChainRow(CL.rows[+row.dataset.i]); }
+    if ('dcmore' in d) return;
+    if (row) return !docked() ? selectChain(+row.dataset.i) : e.detail > 1 ? undefined : dockToggle(+row.dataset.i);
     if (!t) return;
     const top = () => { $('#clRows').scrollTop = 0; renderChainList(); };
     if ('cladd' in d) return newChainList(d.cladd);
@@ -428,7 +442,7 @@ function showTip(t) {
   el.addEventListener('mouseleave', hideTip);
   el.addEventListener('mousedown', hideTip);
   el.addEventListener('scroll', hideTip, true);
-  el.addEventListener('dblclick', e => { const row = e.target.closest('.clrow'); if (row && !e.target.closest('button')) openChainRow(CL.rows[+row.dataset.i]); });
+  el.addEventListener('dblclick', e => { const row = e.target.closest('.clrow'); if (row && !e.target.closest('button')) (docked() ? loadChainRow : openChainRow)(CL.rows[+row.dataset.i]); });
   el.addEventListener('change', e => {
     const k = { clDevice: 'device', clOrigin: 'origin', clGenre: 'genre' }[e.target.id];
     if (!k) return;

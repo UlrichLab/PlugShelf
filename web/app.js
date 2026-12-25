@@ -261,13 +261,16 @@ function sorted(list) {
 }
 
 /* ---------- rendering: library ---------- */
+/** Over Live's browser (dock.js): narrow, and one click always loads. */
+const docked = () => document.body.classList.contains('docked');
+const dblOn = () => !!settings().dblLoad;
 const FAV_MARK = '<svg class="favmark" viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
 function cardHTML(f, i, extra = '') {
   const c = cat(f.category), fav = S.user.favs.includes(f.key);
   const fm = f.formats.filter(x => x !== 'AAX' || settings().showAAX);
   const pic = picsOn() && S.pics.thumbs[f.key];
-  if (i >= 0 && settings().dblLoad && S.bigKey === f.key) extra += ' big';
-  const bigCss = i >= 0 && settings().dblLoad && S.bigKey === f.key ? bigStyle() : '';
+  if (i >= 0 && dblOn() && S.bigKey === f.key) extra += ' big';
+  const bigCss = i >= 0 && dblOn() && S.bigKey === f.key ? bigStyle() : '';
   const favSvg = fav ? FAV_MARK : '';
   const acts = `<div class="acts">
       <button data-act="fav" title="${fav ? 'Remove from favourites' : 'Add to favourites'}">${fav ? '★' : '☆'}</button>
@@ -351,7 +354,7 @@ function renderLib() {
   $('#shelfWrap').hidden = !(plain && top.length >= 3);
   if (!$('#shelfWrap').hidden) $('#shelf').innerHTML = top.map(f => cardHTML(f, -1)).join('');
 
-  $('#grid').classList.toggle('dblmode', !!settings().dblLoad);
+  $('#grid').classList.toggle('dblmode', dblOn());
   $('#grid').innerHTML = list.map((f, i) => {
     const head = grouped && (i === 0 || list[i - 1].category !== f.category)
       ? `<div class="grp" style="--h:${cat(f.category).hue}"><i class="dot"></i>${esc(cat(f.category).label)}<span>${list.filter(x => x.category === f.category).length}</span></div>` : '';
@@ -933,6 +936,7 @@ async function renderSetup() {
   const order = prefer();
   const builder = builderBox(), offers = stripShowBox();
   el.innerHTML = `<div class="sethead"><h1>Setup</h1><span class="tag" id="appVersion">PlugShelf ${esc(S.info?.version || '')}</span>${S.update?.available ? `<span class="tag warn">${esc(S.update.latest)} available</span>` : ''}</div>
+  ${dockBox()}
   ${stripBox()}
   <div class="setgrid n${7 + !!offers + !!builder}">
     <div class="box">
@@ -1366,11 +1370,12 @@ const gridCols = () => getComputedStyle($('#grid')).gridTemplateColumns.split(' 
 
 /** Where the enlarged tile goes: its own column and row, moved left only as far as it must to fit. */
 function bigPlace(card) {
-  const cols = gridCols(), span = cols >= 4 ? 3 : Math.min(2, cols);
+  // over Live's browser there are only three columns: the tile takes them all, so it grows as much as in the window
+  const cols = gridCols(), span = cols >= 4 || docked() ? Math.min(3, cols) : Math.min(2, cols);
   const kids = [...$('#grid').children];
   const tops = [...new Set(kids.map(k => k.offsetTop))].sort((a, b) => a - b);
   const row = tops.indexOf(card.offsetTop) + 1;
-  const g = $('#grid').getBoundingClientRect(), w = (g.width + 14) / cols;
+  const g = $('#grid').getBoundingClientRect(), w = (g.width + (parseFloat(getComputedStyle($('#grid')).columnGap) || 0)) / cols;
   const col = Math.round((card.getBoundingClientRect().left - g.left) / w) + 1;
   return { col: Math.max(1, Math.min(col, cols - span + 1)), row: Math.max(1, row), span, cols };
 }
@@ -1389,7 +1394,7 @@ function focusCard(card, f) {
   }
   for (const c of $$('#grid .card.big')) { c.classList.toggle('big', false); c.style.gridColumn = c.style.gridRow = ''; }
   // the details panel narrows the grid first; measure the tile's place after that
-  openInfo(f.key);   // measuring below forces the new layout at once
+  if (!docked()) openInfo(f.key);   // measuring below forces the new layout at once; in the narrow view the panel would cover the tile
   {
     S.bigPos = bigPlace(card);
     S.bigKey = f.key;
@@ -1637,8 +1642,7 @@ function bind() {
 
   $('#sort').onchange = e => { S.f.sort = e.target.value; renderLib(); };
   $('#dblLoad').onchange = e => { settings().dblLoad = e.target.checked; saveUser(); if (!e.target.checked) { S.bigKey = null; S.bigPos = null; } renderLib(); };
-  const applySide = () => { const off = !!settings().sideHidden; $('#v-lib').classList.toggle('noside', off); $('#sideToggle').classList.toggle('on', !off); };
-  $('#sideToggle').onclick = () => { settings().sideHidden = !settings().sideHidden; saveUser(); applySide(); };
+  $('#sideToggle').onclick = () => { if (docked()) settings().dockSide = sideOff(); else settings().sideHidden = !settings().sideHidden; saveUser(); applySide(); };
   document.addEventListener('keydown', e => { if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); $('#sideToggle').click(); } });
   $('#picsToggle').onclick = () => { settings().pics = !picsOn(); saveUser(); $('#picsToggle').classList.toggle('on', picsOn()); renderLib(); renderDrawer(); };
   $('#capStop').onclick = () => api.post('/api/capture/cancel');
@@ -1741,7 +1745,8 @@ function bind() {
       if (act === 'menu') { const r = e.target.getBoundingClientRect(); return cardMenu(f, r.left, r.bottom + 4); }
       const i = +card.dataset.i;
       if (i >= 0) { S.sel = i; $$('#grid .card.sel').forEach(c => c.classList.remove('sel')); card.classList.add('sel'); }
-      if (settings().dblLoad && root.id === 'grid') {
+      if (docked() && e.detail > 1) return;                    // a double-click loads once
+      if (dblOn() && root.id === 'grid') {
         if (e.detail > 1) return;                          // part of a double-click
         clearTimeout(S.clickT);
         S.clickT = setTimeout(() => {
@@ -1754,7 +1759,7 @@ function bind() {
       loadFam(f);
     });
     root.addEventListener('dblclick', e => {
-      if (!settings().dblLoad || root.id !== 'grid') return;
+      if (!dblOn() || root.id !== 'grid') return;
       const card = e.target.closest('.card'); if (!card || e.target.closest('[data-act]')) return;
       clearTimeout(S.clickT);
       const f = S.famBy.get(card.dataset.k); if (f) loadFam(f);
@@ -1805,6 +1810,10 @@ function bind() {
   document.addEventListener('keydown', onKey);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollDaw(); });
 }
+
+/** The sidebar: the window and the view over Live each remember their own; there it starts open when there is room. */
+const sideOff = () => docked() ? !(settings().dockSide ?? innerWidth >= 460) : !!settings().sideHidden;
+function applySide() { const off = sideOff(); $('#v-lib').classList.toggle('noside', off); $('#sideToggle').classList.toggle('on', !off); $('#dockSide').classList.toggle('on', !off); }
 
 function setZoom(z) {
   z = Math.max(140, Math.min(320, z));
@@ -2007,7 +2016,7 @@ function onKey(e) {
   if (e.key === 'F5' || (e.key === 'r' && e.metaKey && e.shiftKey)) { e.preventDefault(); startScan(); return; }
   if (e.key === 'Escape') {
     if (!$('#menu').hidden) return closeAll();
-    if (chainListOn()) { if (CL.q) { $('#q').value = ''; $('#qClear').hidden = true; chainSearch(''); } else if (inField) document.activeElement.blur(); else setChainView('chain'); return; }
+    if (chainListOn()) { if (CL.q) { $('#q').value = ''; $('#qClear').hidden = true; chainSearch(''); } else if (inField) document.activeElement.blur(); else if (!docked()) setChainView('chain'); return; }
     if (S.f.q) { $('#q').value = ''; $('#qClear').hidden = true; S.f.q = ''; renderLib(); return; }
     if (S.drawer) { S.drawer = null; renderDrawer(); renderSide(); return; }
     if (inField) document.activeElement.blur();
@@ -2044,10 +2053,11 @@ function onKey(e) {
   if (settings().onTop && window.__plugshelfApp) { $('#pin').classList.add('on'); api.post('/api/window', { onTop: true }); }
   watchScan();
   $('#picsToggle').classList.toggle('on', picsOn());
-  $('#v-lib').classList.toggle('noside', !!settings().sideHidden); $('#sideToggle').classList.toggle('on', !settings().sideHidden);
+  applySide();
   $('#dblLoad').checked = !!settings().dblLoad;
   watchCapture();
   applyStrip();
+  startDock();
   newsAfterUpdate();
   await refreshScript();
   checkUpdate();

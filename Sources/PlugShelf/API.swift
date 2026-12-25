@@ -31,6 +31,8 @@ final class API {
         if !l.isEmpty { tell?("if (typeof takeIncoming === 'function' && S.user) takeIncoming()") }
     }
     var onTop: ((Bool) -> Void)?
+    /// The view over Live's browser (Dock.swift): switches it and says how it stands.
+    var dock: (([String: Any]) -> [String: Any])?
     /// The shortcut for the search strip: (on, key, modifiers) → nil, or why it cannot be used. `showStrip` opens the strip.
     var setStrip: ((Bool, String, [String]) -> String?)?
     var showStrip: (() -> Void)?
@@ -433,6 +435,14 @@ final class API {
             var label = ""
             DispatchQueue.main.sync { why = setStrip(b["on"] as? Bool ?? false, code, mods); label = HotKey.label(code: code, mods: mods) }
             return .json(["ok": why == nil, "msg": why ?? "", "label": label])
+        case ("GET", "/api/dock"), ("POST", "/api/dock"):
+            guard let dock else { return .json(["ok": false, "msg": "Only in the app"]) }
+            let b = r.method == "POST" ? r.json() : [:]
+            // Live's browser keeps the place free, so it has to be open
+            if b["on"] as? Bool == true { _ = Ableton.send(["op": "browser", "show": true], timeout: 1) }
+            var o: [String: Any] = [:]
+            DispatchQueue.main.sync { o = dock(b) }
+            return .json(o)
         case ("POST", "/api/window"):
             let on = r.json()["onTop"] as? Bool ?? false
             DispatchQueue.main.async { self.onTop?(on) }

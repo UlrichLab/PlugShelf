@@ -3,6 +3,32 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.11.0 – 2026-12-25
+
+### Design
+- **PlugShelf over Live’s browser:** the button **In Live** at the top puts PlugShelf exactly over Live’s own browser, narrow, with pictures, categories, search, chains and Analysis. It moves and resizes with Live’s window, stays when you change to another app, and goes when Live or its browser is closed. The button at the top right brings the normal window back; ⌃⌥B does both.
+- **Live’s own browser is one click away:** **Live** at the top hides PlugShelf when you need samples or clips. The small orange button in the browser’s search line, or ⌃⌥B, brings it back.
+- **Live’s colours everywhere:** the normal window, the search inside Live and the narrow view now wear Live’s neutral greys and its orange. Over Live’s browser, buttons, menus and fields also have its flat, square shape.
+- With two versions of Live open at the same time, PlugShelf stays with the one that loads the plugins: the one started first.
+
+### Library
+- **In the narrow view** a click loads a plugin onto the selected track. With **Double-click to load** switched on, a click enlarges the tile as in the window, and a double-click loads.
+- **What a plugin does:** in the narrow view, point at the three dots of a tile to read what it is good for, with typical settings where they are known.
+
+### Chains
+- **Made for the narrow view:** a click opens a chain where it stands, with its plugins as pictures and the rack’s macros as knobs. The arrow at the end of a row, or a double-click, loads it.
+- **What a chain is for:** the line under the name says what the chain does to the sound. Point at a chain to read its whole text and its plugins in order.
+- **By purpose:** a switch under Filter turns the list around. What a chain does stands on top, sorted by its main use, from cleaning up and glue to space and loudness.
+- Fixed: **Auto Gain in a downloaded PlugShelf:** the small plugin kept macOS’s “from the internet” mark, which can stop Live from opening it. If Auto Gain never worked for you, click **Update** next to it in Setup or load a rack, then restart Live once.
+
+### Analysis
+- **Next to Chains in the narrow view:** two clicks say whose song it is and where it plays, then there is one big Start button. Afterwards everything that stands out is one line, and a click opens what helps.
+
+### Setup
+- **View:** a new line chooses between the normal window and the view over Live’s browser, and switches the shortcut on or off.
+- **Accessibility:** to match the width of Live’s browser, PlugShelf needs your OK. A small window at the start leads to the right switch and closes by itself. Without it, drag the edges once and PlugShelf remembers them.
+- The script for Live has a new version. Update it in Setup.
+
 ## 0.10.2 – 2026-12-24
 
 ### Chains
