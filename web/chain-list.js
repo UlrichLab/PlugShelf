@@ -137,7 +137,11 @@ function chainFilter() {
     && (!CL.device || r.devices.includes(CL.device)) && (!CL.full || r.ok === r.state.length) && (!CL.set || r.set));
 }
 /** Over Live's browser the list can be read by what the chains are for instead of by their names. */
-const byUse = () => docked() && settings().chainBy === 'use';
+const byUse = () => settings().chainBy === 'use';
+/** Grouped by use: in the window a click on a column sorts across the groups. */
+const useGroups = () => byUse() && (docked() || CL.sort === 'src') && !(CL.src === '*rec' && !docked());
+/** The switch, the same in the window and over Live's browser. */
+const bySwitch = () => `<div class="seg clby" role="group" aria-label="Show the chains by"><button data-clby="" class="${byUse() ? '' : 'on'}" aria-pressed="${!byUse()}" title="The name first, grouped by instrument">By name</button><button data-clby="use" class="${byUse() ? 'on' : ''}" aria-pressed="${byUse()}" title="What the chain does first, grouped by its main use">By purpose</button></div>`;
 function chainRows(list) {
   const rows = list.filter(r => inSource(r, CL.src)), rec = chainRecent();
   const name = (a, b) => a.t.name.localeCompare(b.t.name, 'en', { numeric: true });
@@ -147,7 +151,7 @@ function chainRows(list) {
     ready: (a, b) => b.ok / b.state.length - a.ok / a.state.length || name(a, b),
     proof: (a, b) => Object.keys(CHAIN_PROOF).indexOf(a.proof) - Object.keys(CHAIN_PROOF).indexOf(b.proof) || name(a, b),
   }[CL.sort];
-  if (byUse()) { const at = r => CHAIN_USES.findIndex(u => u[0] === chainUse(r.t)); return rows.sort((a, b) => at(a) - at(b) || a.order - b.order || name(a, b)); }
+  if (useGroups()) { const at = r => CHAIN_USES.findIndex(u => u[0] === chainUse(r.t)); return rows.sort((a, b) => (at(a) - at(b)) * (docked() ? 1 : CL.dir) || a.order - b.order || name(a, b)); }
   return rows.sort(CL.src === '*rec' && CL.sort === 'src' ? (a, b) => rec.indexOf(a.key) - rec.indexOf(b.key) : (a, b) => by(a, b) * CL.dir);
 }
 
@@ -186,17 +190,18 @@ function renderChainList() {
     <button class="cchip${CL.full ? ' on' : ''}" data-clflag="full" aria-pressed="${CL.full}" title="Shows only chains you can load in full: you have a fitting plugin for every module, no stand-ins.">Complete</button>
     <button class="cchip${CL.set ? ' on' : ''}" data-clflag="set" aria-pressed="${CL.set}" title="Shows only chains that come with starting values such as threshold, ratio or attack, so you do not start from zero.">With settings</button>
     ${docked() ? `<button class="cchip" data-clreset ${any ? '' : 'disabled'} title="Clears the search and all filters">Reset</button>` : any ? '<button class="link" data-clreset title="Clears the search and all filters. The selection on the left stays.">Reset</button>' : ''}`;
-  $('#clBar').innerHTML = docked() ? dockChainBar(srcs, flt) : flt;
+  $('#clBar').innerHTML = docked() ? dockChainBar(srcs, flt) : bySwitch() + flt;
+  $('#chains').classList.toggle('byuse', byUse() && !docked());
 
   CL.rows = chainRows(list);
   const head = (id, name, tip) => `<button data-clsort="${id}" class="c-${id}${CL.sort === id ? ' on' : ''}" title="${esc(tip)}">${name}${CL.sort === id ? (CL.dir > 0 ? ' ↑' : ' ↓') : ''}</button>`;
-  $('#clHead').innerHTML = `<button data-clsort="src" class="c-src${CL.sort === 'src' ? ' on' : ''}" title="Grouped by signal source">${CL.rows.length}</button>${head('name', 'Chain', 'Sort by name')}${head('path', 'Signal path', 'Sort by the number of modules')}${head('ready', 'Ready', 'Modules you have a fitting plugin for. 3/4 means one module uses a stand-in. Click to sort.')}${head('proof', 'Origin', 'Where the chain comes from and how well that is documented. Click to sort.')}`;
+  $('#clHead').innerHTML = `<button data-clsort="src" class="c-src${CL.sort === 'src' ? ' on' : ''}" title="${byUse() ? 'Grouped by main use' : 'Grouped by signal source'}">${CL.rows.length}</button>${byUse() && !docked() ? '<span class="c-aim">Purpose</span>' : ''}${head('name', 'Chain', 'Sort by name')}${head('path', 'Signal path', 'Sort by the number of modules')}${head('ready', 'Ready', 'Modules you have a fitting plugin for. 3/4 means one module uses a stand-in. Click to sort.')}${head('proof', 'Origin', 'Where the chain comes from and how well that is documented. Click to sort.')}`;
   let last = null;
   const favs = new Set(chainFavs());
   $('#clRows').innerHTML = CL.rows.map((r, i) => {
     let h = '';
-    if (byUse()) { const u = chainUse(r.t); if (u !== last) { last = u; h = `<h5>${esc(useName(u))}</h5>`; } }
-    else if (CL.sort === 'src' && CL.src !== '*rec' && r.src !== last) {
+    if (useGroups()) { const u = chainUse(r.t); if (u !== last) { last = u; h = `<h5>${esc(useName(u))}</h5>`; } }
+    else if (!byUse() && CL.sort === 'src' && CL.src !== '*rec' && r.src !== last) {
       last = r.src;
       const g = CHAIN_SOURCES.find(x => x.id === r.src.split('.')[0]).name, s = sourceName(r.src);
       // over Live's browser the menu above has said it already
@@ -205,7 +210,8 @@ function renderChainList() {
     const all = r.ok === r.state.length;
     return `${h}<div class="clrow" role="option" data-i="${i}" aria-selected="false"${docked() ? ' data-tip="chain"' : ''}>
       <button class="star${favs.has(r.key) ? ' on' : ''}" data-clfav title="Favourite (F)">${STAR}</button>
-      <b${docked() ? '' : ` title="${esc(r.t.name)}"`}>${esc(byUse() ? chainAim(r.t).replace(/\.$/, '') : r.t.name)}</b>
+      ${byUse() && !docked() ? `<span class="aim" title="${esc(chainAim(r.t))}">${esc(chainAim(r.t).replace(/\.$/, ''))}</span>` : ''}
+      <b${docked() ? '' : ` title="${esc(r.t.name)}"`}>${!byUse() ? esc(r.t.name) : docked() ? esc(chainAim(r.t).replace(/\.$/, '')) : dockNameLine(r)}</b>
       ${docked() ? `<span class="path aim">${byUse() ? dockNameLine(r) : esc(chainAim(r.t))}</span>` : `<span class="path">${pathLine(r.ch, (s, k) => `<span class="${r.state[k]}" title="${esc(slotWhy(s, r.state[k]))}">${esc(slotPlugin(s))}</span>`)}</span>`}
       ${docked() ? dockRowEnd(r) : `<span class="rdy${all ? ' all' : ''}">${r.ok}/${r.state.length}</span>`}
       <span class="prf ${r.proof}" title="${esc(CHAIN_PROOF[r.proof][1])}">${esc(CHAIN_PROOF[r.proof][0])}</span></div>`;
@@ -411,6 +417,7 @@ function showTip(t) {
     if ('clsrc' in d) { CL.src = d.clsrc; return top(); }
     if (d.clflag) { CL[d.clflag] = !CL[d.clflag]; return top(); }
     if ('clreset' in d) { Object.assign(CL, { q: '', genre: '', origin: '', device: '', full: false, set: false }); $('#q').value = ''; return top(); }
+    if ('clby' in d) { settings().chainBy = d.clby; saveUser(); CL.open = null; CL.sort = 'src'; CL.dir = 1; return top(); }
     if (d.clsort) { CL.dir = CL.sort === d.clsort ? -CL.dir : 1; CL.sort = d.clsort; return top(); }
     const r = selectedChain();
     if (!r) return;

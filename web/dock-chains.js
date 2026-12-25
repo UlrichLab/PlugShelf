@@ -15,7 +15,7 @@ function dockChainBar(source, filters) {
   // the button itself says what is on, so no second line repeats it
   const on = dockFilters(), name = CL.flt || !on.length ? 'Filter' : on[0] + (on.length > 1 ? ` +${on.length - 1}` : '');
   return `<div class="dcline">${source}<button class="cchip${on.length ? ' on' : ''}" data-dcflt aria-expanded="${CL.flt}" title="${on.length ? esc(on.join(', ')) : 'Only complete chains, with settings, by hardware, origin or genre'}"><span>${esc(name)}</span></button></div>
-    ${CL.flt ? `<div class="dcfilters"><div class="seg" role="group" aria-label="Show the chains by"><button data-dcby="" class="${byUse() ? '' : 'on'}" aria-pressed="${!byUse()}" title="The name on top, grouped by instrument">By name</button><button data-dcby="use" class="${byUse() ? 'on' : ''}" aria-pressed="${byUse()}" title="What the chain does on top, grouped by its main use">By purpose</button></div>${filters}</div>` : ''}
+    ${CL.flt ? `<div class="dcfilters">${bySwitch()}${filters}</div>` : ''}
     <p class="dcprog" id="rackProg" role="status" ${C.building ? '' : 'hidden'}>${esc(C.buildText || 'Building the rack…')}</p>`;
 }
 /** At the end of a row: how many of the plugins are here, and under the mouse the button that loads. An open row has its text and buttons itself. */
@@ -83,7 +83,6 @@ function dockToggle(i) {
 $('#chains').addEventListener('click', e => {
   if (!docked() || !chainListOn()) return;
   const t = e.target.closest('button'), d = t?.dataset || {}, r = selectedChain();
-  if ('dcby' in d) { settings().chainBy = d.dcby; saveUser(); $('#clRows').scrollTop = 0; CL.open = null; return renderChainList(); }
   if ('dcflt' in d) { CL.flt = !CL.flt; renderChainList(); }
   if ('dcmod' in d || 'mod' in d) {
     // a longer or shorter text above the rack must not move the knob away from the mouse

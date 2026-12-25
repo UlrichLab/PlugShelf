@@ -3,6 +3,11 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.11.1 – 2026-12-25
+
+### Chains
+- **By name or by purpose, now in the normal window too:** the switch stands above the chain list. By purpose, every row starts with what the chain does to the sound, sorted by its main use, from cleaning up and glue to space and loudness. Both views remember the same choice.
+
 ## 0.11.0 – 2026-12-25
 
 ### Design

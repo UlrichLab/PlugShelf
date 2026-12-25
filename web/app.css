@@ -707,6 +707,9 @@ details.fails li span { color: var(--dim); }
 .clbar select { max-width: 190px; font-weight: 600; color: var(--tx2); }
 .clbar select.on { border-color: var(--accent); color: var(--accent2); }
 .clhead, .clrow { display: grid; grid-template-columns: 30px minmax(150px, 1fr) minmax(0, 1.9fr) 46px 84px; gap: 10px; align-items: center; padding: 0 14px 0 8px; }
+.clby { display: flex; margin: 0 6px 0 0; } .clby button { padding: 5px 11px; white-space: nowrap; }
+.byuse :is(.clhead, .clrow) { grid-template-columns: 30px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 46px 84px; }
+.clhead .c-aim { font-size: 11px; font-weight: 600; color: var(--dim); } .clrow .aim:not(.path) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .byuse .clrow > b { font-weight: 500; font-size: 12px; color: var(--tx2); } .byuse .clrow > b i { font-style: normal; color: var(--dim); margin-left: 6px; }
 .clhead { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .clhead button { background: none; border: 0; padding: 0; text-align: left; font-size: 11px; font-weight: 600; color: var(--dim); white-space: nowrap; }
 .clhead button:hover { color: var(--tx2); } .clhead button.on { color: var(--accent2); }
@@ -743,6 +746,8 @@ details.fails li span { color: var(--dim); }
 .cltree > div button { white-space: nowrap; }
 .clkeys { border-top: 1px solid var(--line); padding-top: 10px; }
 @media (max-width: 1080px) { .cldetail .btns { gap: 4px; } .cldetail .btns .btn { padding: 7px 8px; font-size: 12px; } .cltree { padding: 14px 6px 30px; } .cltree > div button { font-size: 12px; } #chains.aslist { grid-template-columns: 182px minmax(0, 1fr) 280px; } .clhead, .clrow { grid-template-columns: 26px minmax(110px, 1fr) minmax(0, 1.2fr) 40px; } .clhead .c-proof, .clrow > .prf { display: none; } }
+@media (max-width: 1900px) { .byuse :is(.clhead, .clrow) { grid-template-columns: 30px minmax(0, 1.8fr) minmax(0, 1fr) 46px 84px; } .byuse :is(.clhead .c-path, .clrow > .path) { display: none; } }
+@media (max-width: 1080px) { .byuse :is(.clhead, .clrow) { grid-template-columns: 26px minmax(0, 1.5fr) minmax(0, 1fr) 40px; } }
 
 
 /* ---------- My Chains ---------- */

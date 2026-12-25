@@ -119,7 +119,7 @@ configure Python themselves.
   missing on the other Mac are replaced by the closest kind.
 - **Two views** – *Chain* shows one chain with its plugins and macros; *List* shows all of them, sorted by what they are
   made for (lead vocal, kick, mix bus …), with the plugins each one would load on your Mac.
-- **By name or by purpose** – over Live’s browser every chain says what it does to the sound, and the list can be sorted by that: clean
+- **By name or by purpose** – one switch turns the chain list around: what a chain does to the sound comes first, sorted by its main use: clean
   up, level, punch, glue, tone, warmth, dirt, space, width, pitch, loudness, sound design.
 - **Find and collect** – filter the list by hardware, origin, genre, *fully covered by your plugins* or *with starting
   values*, mark favourites and put chains into your own lists.
