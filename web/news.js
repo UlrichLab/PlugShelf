@@ -64,12 +64,12 @@ const newsAreas = list => newsByArea(list).map(a => `<section class="area"><h4>$
 const newsVersion = v => `<section><h4><span class="ver">${esc(v.version)}</span><small>${esc(newsDay(v.date))}</small></h4>${newsParts(v)}</section>`;
 
 /** The window itself. Resolves when it is closed. */
-function newsDlg({ title, intro, fresh, older, install }) {
+function newsDlg({ title, intro, fresh, older, install, all }) {
   return new Promise(res => {
     const m = $('#modal');
     m.innerHTML = `<div class="dlg news" role="dialog" aria-label="${esc(title)}"><h3>${esc(title)}</h3><p>${esc(intro)}</p>
       <div class="newslist" tabindex="0">${newsAreas(fresh)}
-        ${older.length ? `<details><summary>Earlier versions <span>${older.length}</span></summary>${older.map(newsVersion).join('')}</details>` : ''}</div>
+        ${older.length ? `<details${all ? ' open' : ''}><summary>Earlier versions <span>${older.length}</span></summary>${older.map(newsVersion).join('')}</details>` : ''}</div>
       <div class="btns">${install ? '<button class="btn" data-no>Later</button><button class="btn pri" data-yes>Install &amp; restart</button>' : '<button class="btn pri" data-no>Got it</button>'}</div></div>`;
     m.hidden = false;
     const done = v => { document.removeEventListener('keydown', key, true); m.onclick = null; m.hidden = true; m.innerHTML = ''; res(v); };
@@ -90,7 +90,8 @@ async function newsAfterUpdate() {
   try { c = await api.get('/api/changes'); } catch { return; }
   const cur = c.current, seen = settings().seenVersion;
   if (!/^\d/.test(cur || '') || seen === cur) return;
-  const remember = () => { settings().seenVersion = cur; saveUser(); };
+  // where the user came from stays known, so that “What’s new” in Setup can show the same again
+  const remember = from => { settings().seenVersion = cur; if (from) settings().cameFrom = from; saveUser(); };
   const newUser = !seen && !c.lastDay && !Object.keys(S.user.usage).length && !S.user.favs.length;
   if (newUser || (seen && versionOrder(cur, seen) < 0)) return remember();
   const { fresh, older } = newSince(readChanges(c.text), seen, cur, c.lastDay);
@@ -100,17 +101,19 @@ async function newsAfterUpdate() {
     title: `What’s new in PlugShelf ${cur}`, fresh, older,
     intro: seen ? `You came from ${seen}. ${fresh.length > 1 ? `Everything new since then, in ${newsCount(fresh)}:` : 'This is new since then:'}` : fresh.length > 1 ? `This has changed lately, in ${newsCount(fresh)}:` : 'PlugShelf was updated. This is new:',
   });
-  remember();
+  remember(seen || older[0]?.version);
 }
 
-/** Any time from Setup: the installed version, with the earlier ones below. */
+/** Any time from Setup: everything since the version before the last update, and below it every version before, opened. */
 async function newsShow() {
   let c;
   try { c = await api.get('/api/changes'); } catch { return toast('PlugShelf is not responding', 'err'); }
   const list = readChanges(c.text);
   if (!list.length) return toast('No list of changes in this copy of PlugShelf.', 'err');
-  const at = list.findIndex(v => versionOrder(v.version, c.current) <= 0), i = Math.max(0, at);
-  return newsDlg({ title: `What’s new in PlugShelf ${list[i].version}`, intro: 'What this version brought. Earlier versions are at the end.', fresh: [list[i]], older: list.slice(i + 1) });
+  const from = settings().cameFrom, known = !!from && versionOrder(c.current, from) > 0, { fresh, older } = newSince(list, known ? from : '', c.current, '');
+  if (!fresh.length) fresh.push(older.shift());
+  return newsDlg({ title: `What’s new in PlugShelf ${fresh[0].version}`, fresh, older, all: true,
+    intro: known ? `You came from ${from}. ${fresh.length > 1 ? `Everything new since then, in ${newsCount(fresh)}:` : 'This is new since then:'}` : 'What this version brought, and below it every version before.' });
 }
 
 /** Before an update: what the new version brings, counted from the installed one. */

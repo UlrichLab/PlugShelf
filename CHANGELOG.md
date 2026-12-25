@@ -3,6 +3,11 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.13.1 – 2026-12-25
+
+### Setup
+- **What’s new shows everything:** the button in Setup lists all that has come since the version you had before your last update, not only the newest one. Earlier versions stand open below it, so nothing has to be unfolded.
+
 ## 0.13.0 – 2026-12-25
 
 ### Analysis
