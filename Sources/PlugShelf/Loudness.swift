@@ -58,13 +58,24 @@ final class Loudness {
     private(set) var balance = 0.0, ways = (corr: SIMD2<Double>.zero, side: SIMD2<Double>.zero)
     private(set) var truePeak: Float = 0, peak: [Float] = [0, 0], held: [Float] = [0, 0], tops: [Float] = [0, 0], rms: [Double] = [0, 0], correlation = 0.0
     private var sums = SIMD3<Double>.zero, age = [0.0, 0.0]
+    // for the crest factor, ten times a second: the highest sample and the energy of each side
+    private var high: [Float] = [0, 0], energy = [0.0, 0.0], beats: [(high: [Float], energy: [Double])] = [], still = 0
+    /// How far the peaks of the last three seconds stand above their RMS, in dB, on the louder side: 3 for a steady tone, less the harder a limiter works.
+    var crest: Double? {
+        let all = (0..<2).map { c in beats.reduce((high: Float(0), energy: 0.0)) { (max($0.high, $1.high[c]), $0.energy + $1.energy[c]) } }, s = all[0].energy >= all[1].energy ? all[0] : all[1]
+        guard s.energy > 0, s.high > 0 else { return nil }
+        return 20 * log10(Double(s.high)) - 10 * log10(s.energy / Double(beats.count * 10 * Int(rate / 100)))
+    }
 
     init(rate: Double) {
         self.rate = rate
         let k = Measure.weighting(rate)
         weight = (0..<2).map { _ in vDSP.Biquad(coefficients: k, channelCount: 1, sectionCount: 2, ofType: Double.self)! }
     }
-    func clear() { moment = Count(); shorts = Count(); truePeak = 0; held = [0, 0]; tops = [0, 0]; blocks = 0; last = []; way = []; ways = (.zero, .zero); tenths = []; many = many.map { _ in [Float](repeating: 0, count: 600) } }
+    func clear() { moment = Count(); shorts = Count(); truePeak = 0; held = [0, 0]; tops = [0, 0]; blocks = 0; last = []; way = []; ways = (.zero, .zero); tenths = []; many = many.map { _ in [Float](repeating: 0, count: 600) }; beats = []; still = 0 }
+
+    /// A pause: only what belongs to this moment goes.
+    func rest() { peak = [0, 0]; held = [0, 0]; rms = [0, 0]; sums = .zero; correlation = 0; balance = 0; way = []; ways = (.zero, .zero); tenths = tenths.map { _ in 0 }; beats = []; still = 0 }
 
     func feed(_ l: [Float], _ r: [Float]) {
         let x = [l, r], n = l.count, dt = Double(n) / rate
@@ -85,12 +96,20 @@ final class Loudness {
         while i < n {
             let m = min(n - i, length - frames)
             for ch in y { part += vDSP.sumOfSquares(ch[i..<i + m]) }
+            for c in 0..<2 { let s = x[c][i..<i + m]; high[c] = max(high[c], vDSP.maximumMagnitude(s)); energy[c] += Double(vDSP.sumOfSquares(s)) }
             frames += m; i += m
             guard frames == length else { continue }
             tenths.append(part / Double(length)); part = 0; frames = 0; hops += 1
             if tenths.count > 300 { tenths.removeFirst() }
-            if tenths.count >= 40 { mark(0, momentary) }; if tenths.count >= 300 { mark(1, short) }
+            // on the way down into a pause both pass through every loudness; that is not how loud the music was
+            if Loudness.lufs(lately(10)) > -70 { if tenths.count >= 40 { mark(0, momentary) }; if tenths.count >= 300 { mark(1, short) } }
             guard hops % 10 == 0 else { continue }
+            // a gap counts as soon as the music goes on; at its end it does not, or the number would run away before a pause
+            if max(high[0], high[1]) > 1e-4 {
+                for _ in 0..<min(29, still) { beats.append(([0, 0], [0, 0])) }
+                beats.append((high, energy)); still = 0; if beats.count > 30 { beats.removeFirst(beats.count - 30) }
+            } else { still += 1 }
+            high = [0, 0]; energy = [0, 0]
             if sums.x + sums.y > 1e-9 { way.append(SIMD2(correlation, balance)); if way.count > 30 { way.removeFirst() } }
             if let a = way.first { let lo = way.reduce(a) { pointwiseMin($0, $1) }, hi = way.reduce(a) { pointwiseMax($0, $1) }; ways = (SIMD2(lo.x, hi.x), SIMD2(lo.y, hi.y)) }
             last.append(tenths.suffix(10).reduce(0, +) / 10); blocks += 1

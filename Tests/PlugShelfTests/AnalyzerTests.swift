@@ -53,10 +53,19 @@ final class AnalyzerTests: XCTestCase {
         try keep("tracks-narrow"); v.setFrameSize(NSSize(width: 1380, height: 640)); try keep("tracks")
         let o = v.overlaps; XCTAssertFalse(o.isEmpty); XCTAssertTrue(o[0].0 < 55 && o[0].1 > 50, "both are strong around 50 Hz: \(o)")
         XCTAssertFalse(o.contains { $0.1 > 1000 }, "\(o)")
+        let both = v.layers; v.layers = both; XCTAssertEqual(v.overlaps.map(\.0), o.map(\.0), "the same tracks once more leave everything as it is")
+        for i in v.layers.indices { v.layers[i].sides = i == 0 ? .side : .ms }; _ = v.picture(); XCTAssertTrue(v.overlaps.isEmpty, "the sides of a kick in the middle are silent"); for i in v.layers.indices { v.layers[i].sides = .both }; _ = v.picture()
         for i in v.layers.indices { v.layers[i].smooth = 0.33 }; try keep("tracks-smooth"); XCTAssertEqual(v.overlaps.map(\.0), o.map(\.0), "smooth curves meet where the others do")
         v.layers = []; try keep("wide"); v.look.smooth = 0.33; try keep("smooth"); v.look.smooth = 0; v.look.polar = true; try keep("polar"); v.look.scope = false; v.look.levelsWide = 200; try keep("polar-alone"); v.look = AnalyzerLook()
+        // stopped: with Energy the overlap is still to be seen, without it there is no red over an empty picture
+        let rate = a.strand.rate, none = [Float](repeating: 0, count: 480)
+        func pause(_ seconds: Double) { for _ in 0..<Int(rate / 480 * seconds) { a.feed(rate: rate, none, none); for s in [kick, bass] { _ = s.take(none, none, fresh: false) } }; usleep(200_000) }
+        pause(3.5)
+        v.look.polar = true; v.layers = both; try keep("pause-energy"); let still = v.overlaps, first = v.picture()?.tiffRepresentation; XCTAssertTrue(still.contains { $0.0 < 55 && $0.1 > 45 }, "\(still)")
+        pause(1); XCTAssertNotNil(first); XCTAssertEqual(v.picture()?.tiffRepresentation, first, "a second later it is the same picture"); XCTAssertEqual(v.overlaps.map(\.0), still.map(\.0)); v.look.energy = false; v.look.hold = false; try keep("pause"); XCTAssertTrue(v.overlaps.isEmpty)
+        v.look = AnalyzerLook(); XCTAssertEqual(a.levels.rms, [0, 0]); XCTAssertNotNil(a.levels.integrated)
         let l = AnalyzerList { _ in }, tint = { (t: SIMD4<Float>) in NSColor(red: CGFloat(t.x), green: CGFloat(t.y), blue: CGFloat(t.z), alpha: 1) }
-        l.put([.init(number: 0, name: "Master", tint: .white, on: true, solo: false, offset: 0), .init(number: 1, name: "Kick", tint: tint(red), on: true, solo: false, offset: 0, smooth: 0.33), .init(number: 2, name: "Bass with a rather long name", tint: tint(blue), on: false, solo: true, offset: -3)])
+        l.put([.init(number: 0, name: "Master", tint: .white, on: true, solo: false, offset: 0), .init(number: 1, name: "Kick", tint: tint(red), on: true, solo: false, offset: 0, smooth: 0.33, sides: .mid), .init(number: 2, name: "Bass with a rather long name", tint: tint(blue), on: false, solo: true, offset: -3)])
         l.levels { $0 == 0 ? a.levels : $0 == 1 ? kick.levels : bass.levels }; l.idle("Overlap  42–61 Hz", true)
         for (w, n) in [(1368.0, "list"), (560, "list-middle"), (444, "list-narrow")] {
             l.frame = CGRect(x: 0, y: 0, width: w, height: l.height); l.layoutSubtreeIfNeeded()
@@ -67,7 +76,7 @@ final class AnalyzerTests: XCTestCase {
     /// The buttons themselves, pressed as with the mouse.
     func testShowSoloAndSmoothInTheList() throws {
         guard AnalyzerRenderer() != nil else { throw XCTSkip("No graphics chip here") }
-        let name = "plugshelf.test.\(getpid())", store = UserDefaults(suiteName: name)!, a = Analyzer(), w = AnalyzerWindow(store: store, engine: a); defer { store.removePersistentDomain(forName: name) }
+        let name = "plugshelf.test.\(getpid())", store = UserDefaults(suiteName: name)!, a = Analyzer(), w = AnalyzerWindow(store: store, engine: a, folder: FileManager.default.temporaryDirectory.appendingPathComponent(name)); defer { store.removePersistentDomain(forName: name) }
         a.tracks.set([.init(id: "a", name: "Kick", color: 0xFF3636, number: 1), .init(id: "b", name: "Bass", color: 0x5480E4, number: 2)])
         let box = try XCTUnwrap(w.make()); box.frame = CGRect(x: 0, y: 0, width: 1200, height: 600); box.layoutSubtreeIfNeeded()
         func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
@@ -84,7 +93,57 @@ final class AnalyzerTests: XCTestCase {
         func field(_ l: String) throws -> AnalyzerList.Slide { try XCTUnwrap(all(box).first { $0.accessibilityLabel() == "Smoothing of " + l } as? AnalyzerList.Slide) }
         for _ in 0..<4 { _ = try field("Kick").accessibilityPerformIncrement() }; _ = try field("the master").accessibilityPerformIncrement()
         XCTAssertEqual(view.layers.map(\.smooth), [0.2, 0]); XCTAssertEqual(view.look.smooth, 0.05); XCTAssertEqual(try field("Kick").text, "Smooth 20 %")
+        // and shows the side its own menu says; the buttons above are for all of them
+        func choose(_ n: Int, _ s: String) throws { let m = w.channelMenu(n); m.performActionForItem(at: try XCTUnwrap(m.items.firstIndex { $0.title == s })) }
+        func shows(_ l: String) throws -> String { try XCTUnwrap(all(box).first { $0.accessibilityLabel() == "Channel of " + l } as? NSButton).title }
+        func lit(_ l: String) throws -> Bool { try XCTUnwrap(all(box).first { ($0 as? NSButton)?.title == l && $0.identifier != nil } as? AnalyzerWindow.Chip).on }
+        XCTAssertEqual(w.channelMenu(1).items.map(\.title), ["Stereo", "Mid", "Side", "Left", "Right", "", "M/S", "L/R"]); XCTAssertTrue(try lit("Stereo"))
+        try choose(1, "Mid"); XCTAssertEqual(view.layers.map(\.sides), [.mid, .both]); XCTAssertEqual(view.look.sides, .both); XCTAssertEqual(try shows("Kick"), "Mid"); XCTAssertEqual(try shows("Bass"), "Stereo"); XCTAssertFalse(try lit("Stereo"))
+        try choose(0, "Side"); XCTAssertEqual(view.look.sides, .side); XCTAssertEqual(try shows("the master"), "Side"); XCTAssertEqual(view.layers.map(\.sides), [.mid, .both])
+        try press("M/S"); XCTAssertEqual(view.look.sides, .ms); XCTAssertEqual(view.layers.map(\.sides), [.ms, .ms]); XCTAssertTrue(try lit("M/S")); try press("Stereo"); XCTAssertEqual(view.layers.map(\.sides), [.both, .both])
         XCTAssertEqual(AnalyzerWindow.heard(Array(1...10), hidden: [10], solo: [10]), [10, 1, 2, 3, 4, 5, 6, 7])
+    }
+    /// The marks lie on the curve as it is now; in a pause, or when that is chosen, on the average.
+    func testMarksFollowTheMoment() throws {
+        guard let p = AnalyzerRenderer() else { throw XCTSkip("No graphics chip here") }
+        let a = Analyzer(), v = AnalyzerView(a, p); v.setFrameSize(NSSize(width: 900, height: 400)); var at = 0
+        func tone(_ hz: Double, _ level: Double, _ seconds: Double) { for _ in 0..<Int(seconds * 100) { let x = (0..<480).map { Float(level * sin(2 * .pi * hz * Double(at + $0) / 48000)) }; at += 480; a.feed(rate: 48000, x, x) }; usleep(150_000) }
+        tone(300, 0.5, 2); tone(3000, 0.25, 3.5); _ = v.picture()
+        XCTAssertEqual(v.marked.count, 1, "\(v.marked)"); XCTAssertEqual(v.marked[0].hz, 3000, accuracy: 15); XCTAssertEqual(v.marked[0].db, -12.04, accuracy: 0.3)
+        // the height goes along at once, before another frequency is chosen
+        tone(3000, 0.125, 1.2); v.rehearse(1) {}; XCTAssertEqual(v.marked[0].db, -18.06, accuracy: 0.3)
+        v.look.peaksNow = false; _ = v.picture(); XCTAssertEqual(Set(v.marked.map { Int(($0.hz / 100).rounded()) }), [3, 30], "\(v.marked)")
+        v.look.peaksNow = true; tone(100, 0, 3.6); _ = v.picture(); XCTAssertEqual(Set(v.marked.map { Int(($0.hz / 100).rounded()) }), [3, 30], "a pause shows the average")
+        v.look.energy = false; _ = v.picture(); XCTAssertTrue(v.marked.isEmpty)
+        // what is marked stays until something else stands out clearly more
+        func hill(_ l: [(Int, Float)]) -> [Float] { (0..<FilterBank.count).map { i in l.reduce(-70) { max($0, $1.1 - Float(abs(i - $1.0)) * 0.5) } } }
+        XCTAssertEqual(AnalyzerView.peaks(hill([(500, -20), (900, -21)]), 1, 80), [500]); XCTAssertEqual(AnalyzerView.peaks(hill([(500, -20), (900, -21)]), 1, 80, [900]), [900]); XCTAssertEqual(AnalyzerView.peaks(hill([(500, -10), (900, -62)]), 1, 80, [900]), [500])
+    }
+    /// Checked against what the terms mean: a steady tone is as high now, held and on average; middle and side are half of the sum and of the difference.
+    func testLevelsOfTheCurves() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("No graphics chip here") }
+        func peak(_ l: Double, _ r: Double, _ p: Curves.Part) -> [Float] {
+            let s = Strand(); s.begin(48000, .high)
+            for k in 0..<300 { let w = (0..<480).map { sin(2 * .pi * 1000 * Double(k * 480 + $0) / 48000) }; _ = s.take(w.map { Float(l * $0) }, w.map { Float(r * $0) }, fresh: false) }
+            usleep(200_000); return [s.curves.live(p), s.curves.hold(p), s.curves.energy(p)].map { Curves.db($0).max()! }
+        }
+        for (l, r, p, want) in [(0.5, 0.5, Curves.Part.all, -6.02), (0.5, 0.5, .middle, -6.02), (0.5, 0, .left, -6.02), (0.5, 0, .middle, -12.04), (0.5, 0, .side, -12.04), (0.5, -0.5, .side, -6.02), (0.5, 0.25, .right, -12.04)] {
+            for v in peak(l, r, p) { XCTAssertEqual(Double(v), want, accuracy: 0.35, "\(l) \(r) \(p)") }
+        }
+        XCTAssertLessThan(peak(0.5, 0.5, .side).max()!, -80); XCTAssertLessThan(peak(0.5, -0.5, .middle).max()!, -80)
+    }
+    /// Left against right disappears in mono; that must not look like a sound that is only wide.
+    func testWhatCancelsInMonoIsRed() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("No graphics chip here") }
+        func red(_ l: @escaping (Double) -> Double, _ r: @escaping (Double) -> Double) -> Float {
+            let s = Strand(); s.begin(48000, .high)
+            for k in 0..<200 { let t = (0..<480).map { Double(k * 480 + $0) / 48000 }; _ = s.take(t.map { Float(l($0)) }, t.map { Float(r($0)) }, fresh: false) }
+            usleep(150_000); let v = s.curves.stage(AnalyzerView.rows, average: true), i = v.indices.max { v[$0].power < v[$1].power }!
+            return AnalyzerView.warns(i, v[i].wide, v[i].against)
+        }
+        let a = { (t: Double) in 0.5 * sin(2 * .pi * 1000 * t) }, b = { (t: Double) in 0.5 * cos(2 * .pi * 1000 * t) }
+        XCTAssertEqual(red(a, a), 0, "the same"); XCTAssertEqual(red(a, { _ in 0 }), 0, "only left"); XCTAssertEqual(red(a, b), 0, "wide, but it stays in mono")
+        XCTAssertEqual(red(a, { -a($0) }), 1, "against each other"); XCTAssertEqual(red(a, { -0.5 * a($0) }), 1, "the quieter side against the other")
     }
     func testDirectionsOfThePolarMeter() {
         func at(_ l: Float, _ r: Float) -> (Int, Float) { var p = Polar(); p.take([SIMD2(l, r)], seconds: 0); let i = p.now.indices.max { p.now[$0] < p.now[$1] }!; return (i, p.now[i]) }

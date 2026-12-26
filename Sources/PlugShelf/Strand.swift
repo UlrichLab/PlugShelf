@@ -8,7 +8,7 @@ final class Strand {
     let curves = Curves()
     private let lock = NSLock()
     private var _levels = Analyzer.Levels(), scope = [SIMD2<Float>](repeating: .zero, count: Strand.points), at = 0
-    private var bank: FilterBank?, loud: Loudness?, waiting: [Float] = [], silence = 100.0, blocks = -1
+    private var bank: FilterBank?, loud: Loudness?, waiting: [Float] = [], silence = 100.0, blocks = -1, rested = true
     private(set) var rate = 0.0
     /// Nothing has come for a while; the next sound is a new start.
     var asleep: Bool { silence > Strand.sleep }
@@ -24,6 +24,18 @@ final class Strand {
     }
     func clear() { curves.clear(); loud?.clear(); blocks = -1; lock.lock(); _levels = Analyzer.Levels(); lock.unlock() }
 
+    /// A pause: what shows this moment is empty. What has been measured stays: Energy, Hold, true peak, integrated, range.
+    private func rest() {
+        curves.rest(); loud?.rest()
+        lock.lock(); defer { lock.unlock() }
+        for i in scope.indices { scope[i] = .zero }
+        if let loud { moment(loud) }
+    }
+    /// Under the lock.
+    private func moment(_ loud: Loudness) {
+        _levels.peak = loud.peak; _levels.held = loud.held; _levels.rms = loud.rms; _levels.crest = loud.crest; _levels.truePeak = loud.truePeak; _levels.tops = loud.tops; _levels.momentary = loud.momentary; _levels.short = loud.short; _levels.correlation = loud.correlation; _levels.balance = loud.balance; _levels.ways = loud.ways
+    }
+
     /// `fresh`: a new start after a pause is a new measurement. In a pause nothing is calculated.
     func take(_ a: [Float], _ b: [Float], fresh: Bool) -> Heard {
         guard let bank, let loud else { return .broken }
@@ -32,12 +44,17 @@ final class Strand {
         let top = max(vDSP.maximumMagnitude(l), vDSP.maximumMagnitude(r)), dt = Double(l.count) / rate, sound = top > 0.0001                // −80 dBFS
         let slept = silence > Strand.sleep
         silence = sound ? 0 : silence + dt
-        if !sound && slept { return .asleep }
+        if !sound && slept {
+            // the graphics chip may still have been busy with the last moments, so a little later everything that moves goes to zero
+            if !rested, silence > Strand.sleep + 0.15 { rested = true; rest() }
+            return .asleep
+        }
+        rested = false
         if sound && slept && fresh { curves.clear(); loud.clear() }
         loud.feed(l, r)
         lock.lock()
         for i in l.indices { scope[at] = SIMD2(l[i], r[i]); at = (at + 1) % Strand.points }
-        _levels.peak = loud.peak; _levels.held = loud.held; _levels.rms = loud.rms; _levels.truePeak = loud.truePeak; _levels.tops = loud.tops; _levels.momentary = loud.momentary; _levels.short = loud.short; _levels.correlation = loud.correlation; _levels.balance = loud.balance; _levels.ways = loud.ways
+        moment(loud)
         if loud.blocks != blocks {                                       // ten times a second
             blocks = loud.blocks
             _levels.integrated = loud.integrated; _levels.span = loud.span

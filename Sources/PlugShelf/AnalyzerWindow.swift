@@ -11,6 +11,8 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         var on = false { didSet { needsDisplay = true } }
         /// A small field in the colour of a track instead of orange.
         var tint: NSColor? { didSet { needsDisplay = true } }
+        /// A picture instead of a word.
+        var symbol: String?
         private var act: ((Chip) -> Void)?, over = false
         convenience init(_ title: String, _ tip: String, _ act: @escaping (Chip) -> Void) {
             self.init(title: title, target: nil, action: nil)
@@ -31,6 +33,9 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
             }
             let orange = NSColor(red: 1, green: 0.682, blue: 0.329, alpha: 1), full = on
             (full ? orange : NSColor(white: over ? 0.24 : 0.17, alpha: 1)).setFill(); bounds.fill()
+            if let symbol, let i = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 10, weight: .medium).applying(.init(paletteColors: [NSColor(white: 0.82, alpha: 1)]))) {
+                i.draw(in: NSRect(x: (bounds.width - i.size.width) / 2, y: (bounds.height - i.size.height) / 2, width: i.size.width, height: i.size.height)); return
+            }
             let a = NSAttributedString(string: title, attributes: [.font: font!, .foregroundColor: full ? NSColor(white: 0.05, alpha: 1) : NSColor(white: isEnabled ? 0.82 : 0.4, alpha: 1)]), z = a.size()
             a.draw(at: NSPoint(x: (bounds.width - z.width) / 2, y: (bounds.height - z.height) / 2))
         }
@@ -38,19 +43,25 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
 
     private let engine: Analyzer, store: UserDefaults
     private var panel: Panel?, box: NSView?, view: AnalyzerView?, bar = NSStackView(), left: NSLayoutConstraint?, spot: CGRect?, listening = false, look: AnalyzerLook, always: Bool
-    private var references: [AnalyzerReference] = [], snapshot: AnalyzerReference?
+    private var references: [AnalyzerReference] = [], diff: [Int] = []
+    private let folder: URL
+    private lazy var shots: AnalyzerShots = {
+        let s = AnalyzerShots(folder), saved = store.dictionary(forKey: "analyzerShots") as? [String: [String: Any]] ?? [:]
+        for one in s.all { if let l = saved[one.id] { choice(one.number, l) } }
+        return s
+    }()
     private var sides: [Chip] = [], energy: Chip!, hold: Chip!, compare: Chip!, freeze: Chip!, window: Chip!, layout: Chip!, status = NSTextField(labelWithString: "")
     private var list: AnalyzerList?, room: NSLayoutConstraint?, leave: DispatchWorkItem?
     // what the user has chosen for the tracks, by their number
-    private var hidden: Set<Int> = [], solo: Set<Int> = [], offsets: [Int: Double] = [:], smooths: [Int: Double] = [:], masterOn = true
+    private var hidden: Set<Int> = [], solo: Set<Int> = [], offsets: [Int: Double] = [:], smooths: [Int: Double] = [:], channels: [Int: AnalyzerLook.Sides] = [:], masterOn = true
     /// The page; the analyzer lies on top of it.
     weak var host: NSView?
     /// Told to the page: opened, closed, always on or not.
     var changed: (([String: Any]) -> Void)?
 
-    init(store: UserDefaults = .standard, engine: Analyzer = Analyzer()) {
-        self.store = store; self.engine = engine
-        look = AnalyzerLook.read(store.data(forKey: "analyzerLook"))
+    init(store: UserDefaults = .standard, engine: Analyzer = Analyzer(), folder: URL = Paths.support.appendingPathComponent("analyzer-snapshots", isDirectory: true)) {
+        self.store = store; self.engine = engine; self.folder = folder
+        look = AnalyzerLook.read(store.data(forKey: "analyzerLook")); if look.reference == "*snapshot" { look.reference = "" }
         always = store.bool(forKey: "analyzerAlways")
         super.init()
         // behind something else nothing has to be drawn; measuring goes on
@@ -137,12 +148,12 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         let v = AnalyzerView(engine, painter), box = NSView(frame: NSRect(x: 0, y: 0, width: 1060, height: 470)); v.look = look
         box.wantsLayer = true; box.layer?.backgroundColor = NSColor(red: 0.106, green: 0.106, blue: 0.106, alpha: 1).cgColor
 
-        sides = [(AnalyzerLook.Sides.both, "Stereo", "Left and right together"), (.ms, "M/S", "Middle orange, sides blue"), (.lr, "L/R", "Left orange, right blue")].map { s, n, t in
-            let c = Chip(n, t) { [weak self] _ in self?.edit { $0.sides = s } }; c.identifier = .init(s.rawValue); return c
+        sides = [(AnalyzerLook.Sides.both, "Stereo", "All curves: left and right together"), (.ms, "M/S", "All curves: middle and sides. The master in orange and blue, tracks in their colour and a paler one."), (.lr, "L/R", "All curves: left and right. The master in orange and blue, tracks in their colour and a paler one.")].map { s, n, t in
+            let c = Chip(n, t) { [weak self] _ in self?.sidesAll(s) }; c.identifier = .init(s.rawValue); return c
         }
         energy = Chip("Energy", "Dashed: where the most sound is, averaged since the last Clear") { [weak self] _ in self?.edit { $0.energy.toggle() } }
         hold = Chip("Hold", "Solid: the highest level every frequency has reached since the last Clear") { [weak self] _ in self?.edit { $0.hold.toggle() } }
-        compare = Chip("Compare…", "A style, one of your references or a snapshot behind the curves") { [weak self] c in self?.show(self?.compareMenu(), c) }
+        compare = Chip("Compare…", "A style or one of your references behind the curves") { [weak self] c in self?.show(self?.compareMenu(), c) }
         let clear = Chip("Clear", "Starts Energy, Hold and the loudness anew") { [weak self] _ in self?.engine.clear(); self?.view?.stir() }
         layout = Chip("Layout", "What is shown. Drag the gaps between the parts to change their width.") { [weak self] c in self?.show(self?.layoutMenu(), c) }
         freeze = Chip("Freeze", "Holds the picture, the measurement goes on") { [weak self] c in guard let v = self?.view else { return }; v.frozen.toggle(); c.on = v.frozen }
@@ -174,7 +185,7 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         for (v, least) in parts { v.isHidden = w < least }
         window.isHidden = isOpen || w < 840
         // no list where the picture would become too small
-        let tall = look.list && (box?.frame.height ?? 0) > 260
+        let high = box?.frame.height ?? 0, tall = look.list && high > 260; list?.most = high > 560 ? 8 : 5; list?.needsLayout = true
         list?.isHidden = !tall; room?.constant = tall ? list?.height ?? 0 : 0
     }
 
@@ -195,22 +206,54 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
     }
     private func pickTracks() {
         guard let view, let list else { return }
-        let all = engine.tracks.all, tints = AnalyzerWindow.colours(all.map(\.info.color)), known = Set(all.map(\.number))
+        let all = engine.tracks.all, stills = shots.all, colours = AnalyzerWindow.colours(all.map(\.info.color) + stills.map(\.color)), tints = Array(colours.prefix(all.count)), known = Set(all.map(\.number) + stills.map(\.number))
+        diff.removeAll { $0 != 0 && !known.contains($0) }
         hidden.formIntersection(known); solo.formIntersection(known.union([0]))
         // more than the graphics chip should do at once stay in the list, switched off
         let on = all.filter { !hidden.contains($0.number) }; for t in on.dropFirst(Tracks.most) { hidden.insert(t.number) }
-        engine.tracks.on = AnalyzerWindow.heard(all.map(\.number), hidden: hidden, solo: solo)
+        engine.tracks.on = AnalyzerWindow.heard(all.map(\.number), hidden: hidden, solo: solo.union(diff))
         // a new track is as smooth as the master, and then goes its own way
         smooths = smooths.filter { known.contains($0.key) }; for n in known where smooths[n] == nil { smooths[n] = look.smooth }
+        channels = channels.filter { known.contains($0.key) }; for n in known where channels[n] == nil { channels[n] = look.sides }
         let seen = { (n: Int) in self.solo.isEmpty ? (n == 0 ? self.masterOn : !self.hidden.contains(n)) : self.solo.contains(n) }
-        view.layers = zip(all, tints).filter { seen($0.0.number) }.map { t, c in AnalyzerLayer(number: t.number, name: t.info.name, tint: SIMD4(Float(c.redComponent), Float(c.greenComponent), Float(c.blueComponent), 1), strand: t.strand, offset: offsets[t.number] ?? 0, smooth: smooths[t.number] ?? 0) }
+        view.layers = zip(all, tints).filter { seen($0.0.number) }.map { t, c in AnalyzerLayer(number: t.number, name: t.info.name, tint: SIMD4(Float(c.redComponent), Float(c.greenComponent), Float(c.blueComponent), 1), strand: t.strand, offset: offsets[t.number] ?? 0, smooth: smooths[t.number] ?? 0, sides: channels[t.number] ?? .both) }
         view.master = seen(0)
-        let first = AnalyzerList.Row(number: 0, name: look.source == "mac" ? "This Mac" : "Master", tint: NSColor(white: 0.85, alpha: 1), on: seen(0), solo: solo.contains(0), offset: 0, smooth: look.smooth)
-        list.put([first] + zip(all, tints).map { t, c in .init(number: t.number, name: t.info.name, tint: c, on: seen(t.number), solo: solo.contains(t.number), offset: offsets[t.number] ?? 0, smooth: smooths[t.number] ?? 0) })
+        func light(_ c: NSColor) -> SIMD4<Float> { SIMD4(Float(c.redComponent), Float(c.greenComponent), Float(c.blueComponent), 1) }
+        let marked = zip(stills, colours.dropFirst(all.count))
+        view.stills = marked.filter { seen($0.0.number) }.map { s, c in let p = (channels[s.number] ?? .both).parts; return AnalyzerStill(number: s.number, name: s.title, tint: light(c), energy: p.map { s.energy[$0] ?? [] }, hold: p.map { s.hold[$0] ?? [] }, offset: offsets[s.number] ?? 0, smooth: smooths[s.number] ?? 0) }
+        view.diff = diff.compactMap { n in
+            if n == 0 { let c = engine.curves; return AnalyzerSide(number: 0, name: look.source == "mac" ? "This Mac" : "Master", tint: AnalyzerView.orange, sides: look.sides, offset: 0, smooth: look.smooth) { c.energy($0) } }
+            if let (t, c) = zip(all, tints).first(where: { $0.0.number == n }) { let e = t.strand.curves; return AnalyzerSide(number: n, name: t.info.name, tint: light(c), sides: channels[n] ?? .both, offset: offsets[n] ?? 0, smooth: smooths[n] ?? 0) { e.energy($0) } }
+            return marked.first { $0.0.number == n }.map { s, c in AnalyzerSide(number: n, name: s.title, tint: light(c), sides: channels[n] ?? .both, offset: offsets[n] ?? 0, smooth: smooths[n] ?? 0) { s.energy[$0] ?? [] } }
+        }
+        store.set(Dictionary(uniqueKeysWithValues: stills.map { s in (s.id, ["on": !hidden.contains(s.number), "offset": offsets[s.number] ?? 0, "smooth": smooths[s.number] ?? 0, "sides": (channels[s.number] ?? .both).rawValue] as [String: Any]) }), forKey: "analyzerShots")
+        let first = AnalyzerList.Row(number: 0, name: look.source == "mac" ? "This Mac" : "Master", tint: NSColor(white: 0.85, alpha: 1), on: seen(0), solo: solo.contains(0), offset: 0, smooth: look.smooth, sides: look.sides, diff: diff.contains(0))
+        list.put([first] + zip(all, tints).map { t, c in .init(number: t.number, name: t.info.name, tint: c, on: seen(t.number), solo: solo.contains(t.number), offset: offsets[t.number] ?? 0, smooth: smooths[t.number] ?? 0, sides: channels[t.number] ?? .both, diff: diff.contains(t.number)) }
+            + marked.map { s, c in .init(number: s.number, name: s.title, tint: c, on: seen(s.number), solo: solo.contains(s.number), offset: offsets[s.number] ?? 0, smooth: smooths[s.number] ?? 0, sides: channels[s.number] ?? .both, diff: diff.contains(s.number), note: s.note, peak: s.peak, loud: s.loud) })
         fit(); refresh(); pulse()
     }
     /// Which tracks are calculated: what is shown, and what is looked at alone even if it is switched off otherwise. That one comes first where it gets too much.
     static func heard(_ all: [Int], hidden: Set<Int>, solo: Set<Int>) -> Set<Int> { Set((all.filter { solo.contains($0) } + all.filter { !solo.contains($0) && !hidden.contains($0) }).prefix(Tracks.most)) }
+    /// What the user has chosen for a snapshot, as it was before the last start.
+    private func choice(_ n: Int, _ l: [String: Any]) {
+        if l["on"] as? Bool == false { hidden.insert(n) }
+        offsets[n] = l["offset"] as? Double; smooths[n] = l["smooth"] as? Double; channels[n] = (l["sides"] as? String).flatMap(AnalyzerLook.Sides.init)
+    }
+    /// Energy and Hold of a track, or of the master, 0, as they are now: a line of its own that stays.
+    private func shoot(_ n: Int) {
+        guard let s = n == 0 ? engine.strand : engine.tracks.all.first(where: { $0.number == n })?.strand else { return }
+        guard s.curves.seconds > 0 else { list?.say("Nothing has been measured yet. Play first, then take the snapshot."); return }
+        guard shots.all.count < AnalyzerShots.most else { list?.say("\(AnalyzerShots.most) snapshots are kept. Delete one first."); return }
+        // a colour none of the lines has yet
+        let used = AnalyzerWindow.colours(engine.tracks.all.map(\.info.color) + shots.all.map(\.color)), free = { (x: NSColor) in !used.contains { abs($0.redComponent - x.redComponent) + abs($0.greenComponent - x.greenComponent) + abs($0.blueComponent - x.blueComponent) < 0.45 } }
+        let c = AnalyzerWindow.palette.first(where: free) ?? AnalyzerWindow.palette[shots.all.count % AnalyzerWindow.palette.count], hex = { (v: CGFloat) in Int((v * 255).rounded()) }
+        let name = n == 0 ? (look.source == "mac" ? "This Mac" : "Master") : engine.tracks.all.first { $0.number == n }?.info.name ?? "Track"
+        guard let one = shots.add(name, hex(c.redComponent) << 16 | hex(c.greenComponent) << 8 | hex(c.blueComponent), s.curves, s.levels) else { list?.say("The snapshot could not be saved."); return }
+        // it looks like the line it comes from
+        offsets[one.number] = offsets[n]; smooths[one.number] = n == 0 ? look.smooth : smooths[n]; channels[one.number] = n == 0 ? look.sides : channels[n]
+        list?.say("Snapshot kept. Diff in two lines shows what has changed.")
+        DispatchQueue.main.async { [weak self] in self?.list?.end() }
+    }
     private func act(_ n: Int, _ a: AnalyzerList.Act) {
         switch a {
         case .show:
@@ -221,18 +264,42 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         case .solo: if solo.contains(n) { solo.remove(n) } else { solo.insert(n) }           // afterwards everything is as it was
         case .offset(let d): offsets[n] = max(-24, min(24, (offsets[n] ?? 0) + d))
         case .smooth(let v): if n == 0 { return edit { $0.smooth = v } }; smooths[n] = v
-        case .remove:
+        case .sides(let c): return show(channelMenu(n), c)
+        case .diff: list?.say(""); if let i = diff.firstIndex(of: n) { diff.remove(at: i) } else { diff = diff.prefix(1) + [n] }
+        case .snap: shoot(n)
+        case .remove(let c):
+            if n < 0 { return show(shotMenu(n), c) }
             guard let t = engine.tracks.all.first(where: { $0.number == n }) else { return }
             engine.tracks.remove(t.info.id) { [weak self] e in DispatchQueue.main.async { self?.list?.say(e ?? "PlugShelf Track is off \(t.info.name) again.") } }
         }
         pickTracks(); view?.stir()
     }
+    /// One more click before a snapshot is gone.
+    func shotMenu(_ n: Int) -> NSMenu {
+        let m = NSMenu(); m.autoenablesItems = false
+        m.addItem(Item("Delete this snapshot") { [weak self] in self?.shots.remove(n); self?.pickTracks(); self?.view?.stir() })
+        return m
+    }
+    /// What the curve of one track, or of the master, 0, shows.
+    func channelMenu(_ n: Int) -> NSMenu {
+        let m = NSMenu(), now = n == 0 ? look.sides : channels[n] ?? .both; m.autoenablesItems = false
+        for s in AnalyzerLook.Sides.allCases {
+            if s == .ms { m.addItem(.separator()) }
+            m.addItem(Item(s.name, s == now) { [weak self] in guard let self else { return }; if n == 0 { self.edit { $0.sides = s } } else { self.channels[n] = s; self.pickTracks(); self.view?.stir() } })
+        }
+        return m
+    }
+    private func sidesAll(_ s: AnalyzerLook.Sides) { for k in channels.keys { channels[k] = s }; edit { $0.sides = s }; pickTracks(); view?.stir() }
     private func pulse() {
         guard let list, let view, !list.isHidden else { return }
         let all = engine.tracks.all
         list.levels { n in n == 0 ? engine.levels : all.first { $0.number == n && engine.tracks.on.contains(n) }?.strand.levels }
         let hz = { (f: Double) in f < 1000 ? "\(Int(f.rounded()))" : String(format: "%.1fk", f / 1000) }, o = view.overlaps
-        list.idle(all.isEmpty ? "Add kick and bass to see where they overlap" : view.layers.count > 1 ? (o.isEmpty ? "No overlap" : "Overlap  " + o.map { "\(hz($0.0))–\(hz($0.1))" }.joined(separator: "  ·  ") + " Hz") : "", !o.isEmpty)
+        if !diff.isEmpty {
+            let c = view.compared
+            return list.idle(c.count == 2 ? "\(c[0]) minus \(c[1]), on average since Clear" : diff.count == 1 ? "Now choose Diff in a second line, or a curve under Compare…" : "One of the two has not been measured yet", false)
+        }
+        list.idle(all.isEmpty ? "Add kick and bass to see where they overlap" : view.layers.count > 1 && view.averages ? (o.isEmpty ? "No overlap" : "Overlap  " + o.map { "\(hz($0.0))–\(hz($0.1))" }.joined(separator: "  ·  ") + " Hz") : "", !o.isEmpty)
     }
     /// "+ Track": the tracks of the set, or first the small plugin that hears them.
     private func choose(_ c: Chip) {
@@ -276,12 +343,12 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         if look.source != old.source && listening { engine.clear(); listen(true) }
         pickTracks(); fit(); refresh()
     }
-    private func pickReference() { view?.reference = look.reference == "*snapshot" ? snapshot : references.first { $0.name == look.reference }; refresh() }
+    private func pickReference() { view?.reference = references.first { $0.name == look.reference }; refresh() }
 
     private func refresh() {
         guard let view else { return }
         panel?.level = look.onTop ? .floating : .normal
-        for c in sides { c.on = c.identifier?.rawValue == look.sides.rawValue }
+        for c in sides { c.on = c.identifier?.rawValue == look.sides.rawValue && channels.values.allSatisfy { $0 == look.sides } }
         energy.on = look.energy; hold.on = look.hold; compare.on = view.reference != nil
         let who = look.source == "mac" ? "This Mac" : "Live · Master", waits = look.source == "mac" ? "Play something." : "Press play in Live."
         switch engine.state {
@@ -293,6 +360,8 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         case .trouble(let t): status.stringValue = "No sound"; view.note = t
         }
         if engine.tracks.playing { view.note = "" }
+        // snapshots can be looked at without music
+        if [.closed, .waiting].contains(engine.state), !view.stills.isEmpty || !diff.isEmpty { view.note = "" }
     }
 
     // MARK: menus
@@ -311,10 +380,6 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
             m.addItem(.separator()); let h = NSMenuItem(title: name, action: nil, keyEquivalent: ""); h.isEnabled = false; m.addItem(h)
             for r in l { m.addItem(Item(r.name, look.reference == r.name) { [weak self] in self?.edit { $0.reference = r.name } }) }
         }
-        m.addItem(.separator())
-        if snapshot != nil { m.addItem(Item("Snapshot", look.reference == "*snapshot") { [weak self] in self?.edit { $0.reference = "*snapshot" } }) }
-        let take = Item("Take a snapshot of Energy") { [weak self] in guard let self, let s = self.view?.snapshot else { return }; self.snapshot = s; if self.look.reference == "*snapshot" { self.pickReference() } else { self.edit { $0.reference = "*snapshot" } } }
-        take.isEnabled = view?.snapshot != nil; m.addItem(take)
         return m
     }
     static let parts: [(String, WritableKeyPath<AnalyzerLook, Bool>)] = [("Frequencies", \.plot), ("Stereo by frequency", \.stereo), ("Levels", \.meters), ("Correlation", \.corr), ("Scope", \.scope), ("Polar meter", \.polar), ("Loudness", \.loudness), ("Track list", \.list)]
@@ -348,7 +413,9 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         group("Loudness scale", l.loudScale, [("Fits the music", "fit"), ("Close to the target, 18 LU", "near"), ("Whole, 0 to −60", "whole")]) { $0.loudScale = $1 }
         group("Colours", l.rainbow, [("Rainbow", true), ("Orange", false)]) { $0.rainbow = $1 }
         m.addItem(.separator())
-        m.addItem(Item("Show peaks", l.peaks) { [weak self] in self?.edit { $0.peaks.toggle() } })
+        group("Mark peaks", l.peaks ? l.peaksNow ? "now" : "average" : "off", [("Now, on the moving curve", "now"), ("On average", "average"), ("Off", "off")]) { $0.peaks = $1 != "off"; if $1 != "off" { $0.peaksNow = $1 == "now" } }
+        if let v = view, !v.pins.isEmpty { m.addItem(Item(v.pins.count == 1 ? "Remove your mark" : "Remove your \(v.pins.count) marks") { [weak self] in self?.view?.unpin() }) }
+        else { let hint = NSMenuItem(title: "Click a peak or a dip to mark it", action: nil, keyEquivalent: ""); hint.isEnabled = false; m.addItem(hint) }
         m.addItem(Item("Whole range (double-click)") { [weak self] in self?.view?.whole() })
         m.addItem(.separator())
         group("Listen to", l.source, [("Live’s master", "live"), ("Everything this Mac plays", "mac")]) { $0.source = $1 }

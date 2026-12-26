@@ -3,6 +3,22 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.14.0 – 2026-12-26
+
+### Analysis
+- **Snapshots to compare before and after:** the camera in the line of the master or of a track keeps its Energy and Hold as a line of its own, dashed in the picture, with true peak and integrated loudness. Snapshots can be moved, smoothed and switched to one side like tracks, and they are still there after a restart. They replace the single snapshot under **Compare…**.
+- **Difference of two curves:** press **Diff** in two lines, and the picture shows how many dB one is louder than the other at every frequency. One line alone is compared with the style or reference under **Compare…**, or, set to M/S or L/R, its mid with its side or its left with its right.
+- **Your own marks:** a click in the picture marks the closest peak, or the closest dip, with frequency and level. The mark follows the curve; another click on it takes it away.
+- **Crest factor:** how far the peaks of the last three seconds stand above their RMS, below the levels. The harder a limiter works, the smaller it gets.
+- **Zooming only on purpose:** scrolling over the picture no longer changes the range of frequencies. Pinch with two fingers, or hold ⌘ and scroll, to come closer. **Whole range** in the corner of the picture leads back, as a double-click does.
+- Fixed: **your own references** behind the curves were drawn wrongly, almost as a flat line. Now they lie where they belong, like the styles.
+- Fixed: **a pause stands still.** With tracks in the list, the picture flickered while Live was stopped. Now the meters fall to zero and stay there; what has been measured stays: Energy, Hold, true peak, integrated and range.
+- **Mid, side, left or right for every track:** a button in each line of the list says what its curve shows: Stereo, Mid, Side, Left, Right, or M/S and L/R as two curves at once, the second one paler. The buttons above the picture set all curves together.
+- **Marked frequencies follow the music:** the dots with numbers now lie on the moving curve and show what stands out at this moment, no longer the average. Under the three dots, **Mark peaks** goes back to the average or switches them off.
+- Fixed: **Stereo by frequency** now turns red at every frequency where left and right cancel each other out in mono. Before, that looked like any other wide sound; only a wide bass was red.
+- **Overlap** of a track that shows only one side is measured with that side.
+- **Overlap and marked frequencies in a pause** are only shown while Energy is on, because they come from that average.
+
 ## 0.13.1 – 2026-12-25
 
 ### Setup

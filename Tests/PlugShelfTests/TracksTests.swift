@@ -44,6 +44,25 @@ final class TracksTests: XCTestCase {
         XCTAssertTrue((0..<tracks_places()).contains { tracks_at($0, &n, &r, &w) == 1 && n == 77 && w == 1 })
     }
     /// Two tracks played in real time end up in their own curves; one that is switched off is not calculated.
+    /// Live is stopped, but goes on calling its plugins with silence: after three seconds everything stands still, and nothing starts anew.
+    func testAPauseStandsStill() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("No graphics chip here") }
+        let p = try XCTUnwrap(probe_new(48000)); defer { probe_free(p) }; probe_number_set(p, 21)
+        let t = Tracks(), lock = NSLock(); var calls: [Bool] = []; t.on = [21]
+        t.set([.init(id: "a", name: "Kick", color: 0, number: 21)]); usleep(50_000)
+        t.changed = { lock.lock(); calls.append(t.playing); lock.unlock() }
+        let begin = Date(), none = [Float](repeating: 0, count: 512); var at = 0
+        while at < Int(48000 * 5) {
+            if at < 48000 { let x = tone(100, 0.5, at, 512); play(p, x, x) } else { play(p, none, none) }
+            at += 512; let wait = Double(at) / 48000 - Date().timeIntervalSince(begin); if wait > 0 { usleep(UInt32(wait * 1e6)) }
+        }
+        lock.lock(); let c = calls; lock.unlock()
+        XCTAssertEqual(c, [true, false], "once when it starts, once when it ends")
+        let s = t.all[0].strand, l = s.levels
+        XCTAssertEqual(l.rms, [0, 0]); XCTAssertEqual(l.held, [0, 0]); XCTAssertEqual(l.momentary, -70); XCTAssertEqual(s.curves.live(.all).max(), 0); XCTAssertEqual(s.trace.map(\.x).max(), 0)
+        XCTAssertGreaterThan(l.truePeak, 0.49, "what was measured stays"); XCTAssertNotNil(l.integrated); XCTAssertGreaterThan(s.curves.energy(.all).max()!, 0.05)
+        t.set([])
+    }
     func testTwoTracksInTheAnalyzer() throws {
         guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("No graphics chip here") }
         let kick = try XCTUnwrap(probe_new(48000)), bass = try XCTUnwrap(probe_new(48000)), off = try XCTUnwrap(probe_new(48000)); defer { probe_free(kick); probe_free(bass); probe_free(off) }

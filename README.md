@@ -35,6 +35,7 @@ The Live Analyzer, every frequency of Live’s master in real time:
 <p>
   <a href="docs/screenshots/live-analyzer.webp"><img src="docs/screenshots/live-analyzer.webp" width="97%" alt="Live Analyzer with spectrum, comparison, stereo width by frequency, levels, polar meter and loudness"></a>
   <a href="docs/screenshots/live-analyzer-tracks.webp"><img src="docs/screenshots/live-analyzer-tracks.webp" width="97%" alt="Kick and bass over each other, with the range where they overlap and the list of tracks"></a>
+  <a href="docs/screenshots/live-analyzer-difference.webp"><img src="docs/screenshots/live-analyzer-difference.webp" width="97%" alt="What has changed since a snapshot: the difference in dB at every frequency, with a mark of one’s own"></a>
 </p>
 
 The narrow view over Live’s own browser:
@@ -197,14 +198,20 @@ See and hear where sounds live between 20 Hz and 20 kHz.
 
 **Live Analyzer** shows every frequency of Live’s master in real time. 1920 filters run on the graphics chip instead of an FFT, so high
 sounds appear at once and neighbouring bass notes stay apart. With energy and hold curves, stereo width by frequency, M/S and L/R,
-loudness with its spread and a target, true peak, correlation, a scope and a polar meter; put a style or one of your references behind it to compare.
+loudness with its spread and a target, true peak, crest factor, correlation, a scope and a polar meter; put a style or one of your references behind it to compare.
 **Layout** shows or hides every part, and the gaps between them can be dragged. It lies in the tab or floats over Live in its own
 window, and listens while you see it. Needs macOS 14.2.
 
 **Kick and bass over each other** – **+ Track** lays single tracks of Live into the picture, transparent and in their own colours, and
 marks the range where they are in each other's way. For this PlugShelf puts a small plugin of its own, *PlugShelf Track*, at the end
 of the track; the sound goes through unchanged. It is installed with the first track, then Live has to be restarted once.
-In the list below, every track can be shown, looked at alone, moved up or down and smoothed.
+In the list below, every track can be shown, looked at alone, moved up or down and smoothed, and shows stereo, mid,
+side, left, right, or two of them at once.
+
+**Before and after** – the camera in a line keeps its average and its highest levels as a snapshot, a line of its own that is still
+there after a restart. **Diff** in two lines shows how many dB one is louder than the other at every frequency: your mix now and
+before, a track and the master, mid and side, or your mix and the style or reference you compare with. A click in the picture
+marks the closest peak or dip with its frequency and level. Pinch, or hold ⌘ and scroll, to come closer; **Whole range** leads back.
 
 **Song Analysis** listens to a song once from start to end and shows how it is built. Differences are not mistakes: they can be the
 style of the song, and your ears decide.

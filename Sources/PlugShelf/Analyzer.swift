@@ -8,7 +8,7 @@ import Metal
 final class Analyzer {
     enum Source: String { case live, mac }
     enum State: Equatable { case off, closed, waiting, playing, quiet, trouble(String) }
-    struct Levels { var peak: [Float] = [0, 0], held: [Float] = [0, 0], rms: [Double] = [0, 0], truePeak: Float = 0, momentary = -70.0, short = -70.0, integrated: Double?, span: ClosedRange<Double>?, correlation = 0.0, moments: [Float] = [], shorts: [Float] = [], tops: [Float] = [0, 0], balance = 0.0, ways = (corr: SIMD2<Double>.zero, side: SIMD2<Double>.zero)
+    struct Levels { var peak: [Float] = [0, 0], held: [Float] = [0, 0], rms: [Double] = [0, 0], truePeak: Float = 0, momentary = -70.0, short = -70.0, integrated: Double?, span: ClosedRange<Double>?, crest: Double?, correlation = 0.0, moments: [Float] = [], shorts: [Float] = [], tops: [Float] = [0, 0], balance = 0.0, ways = (corr: SIMD2<Double>.zero, side: SIMD2<Double>.zero)
         var range: Double? { span.map { $0.upperBound - $0.lowerBound } } }
 
     let strand = Strand(), tracks = Tracks()

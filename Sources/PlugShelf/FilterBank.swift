@@ -132,6 +132,8 @@ final class Curves {
         for i in 0..<n { top[i] = .zero; sum[i] = .zero }
         time = 0
     }
+    /// Nothing sounds any more.
+    func rest() { lock.lock(); defer { lock.unlock() }; for i in 0..<n { now[i] = .zero; fast[i] = .zero } }
     /// `count`: whether this stretch belongs to the average (a pause does not).
     func take(_ o: UnsafeBufferPointer<FilterBank.Out>, seconds dt: Double, count: Bool) {
         guard o.count == n, let base = o.baseAddress else { return }
@@ -168,8 +170,9 @@ final class Curves {
         case .side: return sum.map { Float(max(0, ($0.x + $0.y) / 2 - $0.z) / 2 * t) }
         }
     }
-    /// Where the sound stands in `rows` ranges from low to high: −1 left … 1 right, how wide (0 mono … 1 nothing in the middle), how strong.
-    func stage(_ rows: Int, average: Bool) -> [(at: Float, wide: Float, power: Float)] {
+    /// Where the sound stands in `rows` ranges from low to high: −1 left … 1 right, how wide (0 mono … 1 nothing in the middle), how strong,
+    /// and how much left and right work against each other (0 … 1), so that it gets quieter in mono.
+    func stage(_ rows: Int, average: Bool) -> [(at: Float, wide: Float, power: Float, against: Float)] {
         lock.lock(); defer { lock.unlock() }
         let per = n / rows
         return (0..<rows).map { r in
@@ -177,9 +180,10 @@ final class Curves {
             for i in r * per..<(r + 1) * per { v += average ? sum[i] : simd_double(fast[i]) }
             let a = v.x, b = v.y, c = v.z
             let s = a + b
-            guard s > 0 else { return (0, 0, 0) }
+            guard s > 0 else { return (0, 0, 0, 0) }
             // taken by itself, a sound that is only panned is not wide: what is left after turning it back to the middle
-            return (Float((b - a) / s), Float(max(0, 1 - max(0, c) / max(1e-30, (a * b).squareRoot()))) * Float(min(1, 2 * min(a, b) / s * 4)), Float(s / 2 / Double(per) / (average ? max(time, 1e-9) : 1)))
+            let both = c / max(1e-30, (a * b).squareRoot()), share = Float(min(1, 2 * min(a, b) / s * 4))
+            return (Float((b - a) / s), Float(max(0, 1 - max(0, both))) * share, Float(s / 2 / Double(per) / (average ? max(time, 1e-9) : 1)), Float(min(1, max(0, -both))) * share)
         }
     }
 

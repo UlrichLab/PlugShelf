@@ -19,7 +19,7 @@ final class Tracks {
     private var beat: DispatchSourceTimer?, last = DispatchTime.now(), detail = FilterBank.Detail.high      // on `work`
     private var turn = 0                                                                                     // on `care`
     private var watch: DispatchSourceTimer?                                                                  // on `care`
-    /// The list is another one, or sound starts. On any thread.
+    /// The list is another one, or sound starts or ends. On any thread.
     var changed: (() -> Void)?
 
     var all: [Track] { lock.lock(); defer { lock.unlock() }; return _all }
@@ -116,7 +116,7 @@ final class Tracks {
         let use = on; var loud = false
         for t in all where use.contains(t.number) { if step(t, dt) { loud = true } }
         lock.lock(); let new = loud != _playing; _playing = loud; lock.unlock()
-        if new && loud { changed?() }
+        if new { changed?() }
     }
     /// Reads what has arrived since the last time. True while there is something to see.
     private func step(_ t: Track, _ dt: Double) -> Bool {
@@ -149,7 +149,8 @@ final class Tracks {
         }
         // Live stops a plugin that has nothing to do: that is silence as well
         t.idle += dt
-        guard t.idle > 0.1 else { return true }
+        // nothing new since the last look, 11 ms ago: it is as it was. In a pause that must not count as sound, or everything would start anew again and again
+        guard t.idle > 0.1 else { return !t.strand.asleep }
         let n = min(2048, max(1, Int(dt * t.strand.rate))), none = [Float](repeating: 0, count: n)
         heard = t.strand.take(none, none, fresh: false)
         return heard == .quiet
