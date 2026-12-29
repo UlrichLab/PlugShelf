@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 import Metal
 
 /// The analyzer with its buttons. It lies in the Analysis tab, at the place the page keeps free for it, or in a window of its own that
@@ -50,12 +51,12 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         for one in s.all { if let l = saved[one.id] { choice(one.number, l) } }
         return s
     }()
-    private var sides: [Chip] = [], energy: Chip!, hold: Chip!, compare: Chip!, freeze: Chip!, window: Chip!, layout: Chip!, status = NSTextField(labelWithString: "")
+    private var sides: [Chip] = [], energy: Chip!, hold: Chip!, compare: Chip!, freeze: Chip!, pick: Chip!, window: Chip!, layout: Chip!, status = NSTextField(labelWithString: "")
     private var list: AnalyzerList?, room: NSLayoutConstraint?, leave: DispatchWorkItem?
     // what the user has chosen for the tracks, by their number
     private var hidden: Set<Int> = [], solo: Set<Int> = [], offsets: [Int: Double] = [:], smooths: [Int: Double] = [:], channels: [Int: AnalyzerLook.Sides] = [:], masterOn = true
     /// The page; the analyzer lies on top of it.
-    weak var host: NSView?
+    weak var host: WKWebView?
     /// Told to the page: opened, closed, always on or not.
     var changed: (([String: Any]) -> Void)?
 
@@ -99,7 +100,8 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
     func place(_ r: CGRect?) {
         spot = r; defer { sync() }
         guard !isOpen, let host else { return }
-        guard let r, let box = make() else { box?.removeFromSuperview(); return }
+        // the page counts in its own points, which are smaller while it is drawn smaller
+        guard let r = r.map({ $0.applying(CGAffineTransform(scaleX: host.pageZoom, y: host.pageZoom)) }), let box = make() else { box?.removeFromSuperview(); return }
         box.autoresizingMask = []; box.translatesAutoresizingMaskIntoConstraints = true; left?.constant = 6
         if box.superview !== host { host.addSubview(box) }
         box.frame = host.isFlipped ? r : CGRect(x: r.minX, y: host.bounds.height - r.maxY, width: r.width, height: r.height)
@@ -188,11 +190,12 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         let clear = Chip("Clear", "Starts Energy, Hold and the loudness anew") { [weak self] _ in self?.engine.clear(); self?.view?.stir() }
         layout = Chip("Layout", "What is shown. Drag the gaps between the parts to change their width.") { [weak self] c in self?.show(self?.layoutMenu(), c) }
         freeze = Chip("Freeze", "Holds the picture, the measurement goes on") { [weak self] c in guard let v = self?.view else { return }; v.frozen.toggle(); c.on = v.frozen }
+        pick = Chip("Pick", "Then click a curve: it is held as it is now, with its strongest frequencies; everything goes on. A click beside it lets it go. Switched off, a click marks a peak.") { [weak self] _ in self?.edit { $0.pick.toggle() } }
         window = Chip("Own window", "Floats over Live, next to everything else. Closed, it is back in this tab.") { [weak self] _ in self?.open() }
         let more = Chip("•••", "Resolution, slope, range, loudness target") { [weak self] c in self?.show(self?.moreMenu(), c) }
         status.font = .systemFont(ofSize: 11); status.textColor = NSColor(white: 0.55, alpha: 1); status.lineBreakMode = .byTruncatingTail; status.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         let gap = NSView(); gap.setContentHuggingPriority(.init(1), for: .horizontal); gap.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-        bar = NSStackView(views: sides + [energy, hold, compare, clear, freeze, gap, status, layout, window, more])
+        bar = NSStackView(views: sides + [energy, hold, compare, clear, pick, freeze, gap, status, layout, window, more])
         bar.spacing = 4; bar.orientation = .horizontal; bar.alignment = .centerY
         bar.setCustomSpacing(12, after: sides[2]); bar.setCustomSpacing(12, after: compare); bar.setCustomSpacing(8, after: status)
         let l = AnalyzerList { [weak self] c in self?.choose(c) }; l.act = { [weak self] n, a in self?.act(n, a) }; list = l
@@ -212,7 +215,7 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
     /// A small window keeps what matters most; the rest stays in the menu.
     private func fit() {
         guard let w = box?.frame.width else { return }
-        let parts: [(NSView, CGFloat)] = [(status, 980), (freeze, 640)] + sides.map { ($0, 560) }
+        let parts: [(NSView, CGFloat)] = [(status, 1020), (freeze, 680)] + sides.map { ($0, 600) }
         for (v, least) in parts { v.isHidden = w < least }
         window.isHidden = isOpen || w < 840
         // no list where the picture would become too small
@@ -247,7 +250,7 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         smooths = smooths.filter { known.contains($0.key) }; for n in known where smooths[n] == nil { smooths[n] = look.smooth }
         channels = channels.filter { known.contains($0.key) }; for n in known where channels[n] == nil { channels[n] = look.sides }
         let seen = { (n: Int) in self.solo.isEmpty ? (n == 0 ? self.masterOn : !self.hidden.contains(n)) : self.solo.contains(n) }
-        view.layers = zip(all, tints).filter { seen($0.0.number) }.map { t, c in AnalyzerLayer(number: t.number, name: t.info.name, tint: SIMD4(Float(c.redComponent), Float(c.greenComponent), Float(c.blueComponent), 1), strand: t.strand, offset: offsets[t.number] ?? 0, smooth: smooths[t.number] ?? 0, sides: channels[t.number] ?? .both) }
+        view.layers = zip(all, tints).filter { seen($0.0.number) }.map { t, c in AnalyzerLayer(number: t.number, name: t.info.name, tint: SIMD4(Float(c.redComponent), Float(c.greenComponent), Float(c.blueComponent), 1), strand: t.strand, offset: offsets[t.number] ?? 0, smooth: smooths[t.number] ?? 0, sides: channels[t.number] ?? .both, id: t.info.id, above: t.info.above) }
         view.master = seen(0)
         func light(_ c: NSColor) -> SIMD4<Float> { SIMD4(Float(c.redComponent), Float(c.greenComponent), Float(c.blueComponent), 1) }
         let marked = zip(stills, colours.dropFirst(all.count))
@@ -258,7 +261,7 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
             return marked.first { $0.0.number == n }.map { s, c in AnalyzerSide(number: n, name: s.title, tint: light(c), sides: channels[n] ?? .both, offset: offsets[n] ?? 0, smooth: smooths[n] ?? 0) { s.energy[$0] ?? [] } }
         }
         store.set(Dictionary(uniqueKeysWithValues: stills.map { s in (s.id, ["on": !hidden.contains(s.number), "offset": offsets[s.number] ?? 0, "smooth": smooths[s.number] ?? 0, "sides": (channels[s.number] ?? .both).rawValue] as [String: Any]) }), forKey: "analyzerShots")
-        let first = AnalyzerList.Row(number: 0, name: look.source == "mac" ? "This Mac" : "Master", tint: NSColor(white: 0.85, alpha: 1), on: seen(0), solo: solo.contains(0), offset: 0, smooth: look.smooth, sides: look.sides, diff: diff.contains(0))
+        let first = AnalyzerList.Row(number: 0, name: look.source == "mac" ? "This Mac" : "Master", tint: view.layers.isEmpty && !(look.rainbow && look.sides.parts.count == 1) ? NSColor(srgbRed: 1, green: 0.682, blue: 0.329, alpha: 1) : NSColor(srgbRed: 0.85, green: 0.85, blue: 0.85, alpha: 1), on: seen(0), solo: solo.contains(0), offset: 0, smooth: look.smooth, sides: look.sides, diff: diff.contains(0))
         list.put([first] + zip(all, tints).map { t, c in .init(number: t.number, name: t.info.name, tint: c, on: seen(t.number), solo: solo.contains(t.number), offset: offsets[t.number] ?? 0, smooth: smooths[t.number] ?? 0, sides: channels[t.number] ?? .both, diff: diff.contains(t.number)) }
             + marked.map { s, c in .init(number: s.number, name: s.title, tint: c, on: seen(s.number), solo: solo.contains(s.number), offset: offsets[s.number] ?? 0, smooth: smooths[s.number] ?? 0, sides: channels[s.number] ?? .both, diff: diff.contains(s.number), note: s.note, peak: s.peak, loud: s.loud) })
         fit(); refresh(); pulse()
@@ -325,12 +328,12 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         guard let list, let view, !list.isHidden else { return }
         let all = engine.tracks.all
         list.levels { n in n == 0 ? engine.levels : all.first { $0.number == n && engine.tracks.on.contains(n) }?.strand.levels }
-        let hz = { (f: Double) in f < 1000 ? "\(Int(f.rounded()))" : String(format: "%.1fk", f / 1000) }, o = view.overlaps
+        let hz = { (f: Double) in f < 1000 ? "\(Int(f.rounded()))" : String(format: "%.1fk", f / 1000) }, o = view.hides, name = { (k: Int) in view.layers.indices.contains(k) ? String(view.layers[k].name.prefix(16)) : "" }
         if !diff.isEmpty {
             let c = view.compared
             return list.idle(c.count == 2 ? "\(c[0]) minus \(c[1]), on average since Clear" : diff.count == 1 ? "Now choose Diff in a second line, or a curve under Compare…" : "One of the two has not been measured yet", false)
         }
-        list.idle(all.isEmpty ? "Add kick and bass to see where they overlap" : view.layers.count > 1 && view.averages ? (o.isEmpty ? "No overlap" : "Overlap  " + o.map { "\(hz($0.0))–\(hz($0.1))" }.joined(separator: "  ·  ") + " Hz") : "", !o.isEmpty)
+        list.idle(all.isEmpty ? "Add kick and bass to see where one hides the other" : view.layers.count > 1 && view.averages ? (o.isEmpty ? "No track hides another" : "Hidden  " + o.map { "\(name($0.who)) by \(name($0.by)) \(hz($0.from))–\(hz($0.to)) Hz" }.joined(separator: "  ·  ")) : "", !o.isEmpty)
     }
     /// "+ Track": the tracks of the set, or first the small plugin that hears them.
     private func choose(_ c: Chip) {
@@ -380,7 +383,7 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         guard let view else { return }
         panel?.level = look.onTop ? .floating : .normal
         for c in sides { c.on = c.identifier?.rawValue == look.sides.rawValue && channels.values.allSatisfy { $0 == look.sides } }
-        energy.on = look.energy; hold.on = look.hold; compare.on = view.reference != nil
+        energy.on = look.energy; hold.on = look.hold; pick.on = look.pick; compare.on = view.reference != nil
         let who = look.source == "mac" ? "This Mac" : "Live · Master", waits = look.source == "mac" ? "Play something." : "Press play in Live."
         switch engine.state {
         case .off: status.stringValue = ""; view.note = ""

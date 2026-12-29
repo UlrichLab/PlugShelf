@@ -3,6 +3,49 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.17.0 – 2026-12-29
+
+### Chains
+- **List and chain on one page:** the sources on the left, filters and rows on top, and the chosen chain below them with its pictures, settings, macros and dice. The tiles are smaller, so that both fit. The list is the first tab and opens when you click Chains; the tab **Chain** beside it shows one chain alone and larger.
+- **The line between list and chain can be dragged** up and down, and the sources on the left can be hidden (button beside the tabs, ⌘⇧S). They are a menu then.
+- **Your own racks look like every other chain:** the same tiles with pictures, the macros below, and a click on a plugin exchanges it for one that can take over its settings.
+- **Your racks stand in the list with their own names**, and beside them the devices they hold.
+- **Dice for your own racks:** one plugin or all of them. An equalizer only gives way to one that reaches all of its bands.
+- **Random chain** picks from what the list shows: choose a source or a filter first, then roll.
+- **Changed settings of a rack go on free macros from the start**, in a copy. The checkbox below the macros switches it off.
+- Fixed: a rack showed its changed settings, but was loaded without macros for them.
+- Fixed: PlugShelf’s own Auto Gain stood in your racks as a plugin that is not installed.
+- Fixed: tape echoes were offered as saturation and as tape machines.
+
+### Library
+- **Max for Live** has its own entry in the sidebar: your devices from the User Library and the Packs, with a click into Live. Of several versions of a device the newest one counts.
+- **Pictures of Max for Live devices**, there and in your own racks. PlugShelf draws them from the device files, Live is not needed. Devices that draw their face with a script keep a tile with their name.
+
+### Health
+- **Delete a single plugin:** every row of a list has its own button. The file goes to the Trash after two confirmations; they say which other formats stay and which plugins share the file.
+- Fixed: the delete buttons for Intel-only, duplicate and unusable plugins did nothing.
+
+### Over Live’s browser
+- **PlugShelf starts with Live and opens over its browser** once its script is installed. Opened by hand it goes there too while Live’s browser is to be seen; without Live it opens as the normal window. Both can be switched off in Setup.
+- **The chain list with its signal path**, and a random chain: two buttons beside the source.
+- **A sidebar for the chains:** the button at the left below the search opens all sources and your own lists.
+- **The script in Live is renewed by itself** after an update of PlugShelf; Live does not have to be restarted.
+- **A very narrow browser** shows everything smaller instead of cutting buttons off.
+- Fixed: back in the normal window, the list kept its narrow rows: a chain unfolded there stood on the page twice, and a Load button stuck out at the right.
+- Fixed: opening Setup, or a chain in the window, switched the view over Live off for good.
+- Fixed: without the Accessibility permission the width does not follow Live. The hint now comes back after an update, and also when Live has started PlugShelf.
+
+### Analysis
+- **The Live Analyzer comes first:** it is the left one of the two views, and the one you see when you open Analysis.
+- **Pick a track in the Live Analyzer:** switch on **Pick** and click a curve. It is held as it is at that moment, nearly solid and with a white edge, and shows its strongest frequencies; all tracks stay in their place and go on. The master can be held beside tracks as well. A click beside it lets it go.
+- **The red range now shows what the ear loses:** how much of a track’s loudness the others take away, after the published model of partial loudness (Moore, Glasberg and Baer 1997, ANSI S3.4-2007), over the last three seconds. The line below says which track is hidden by which, and where. A group no longer counts against the tracks in it.
+- **Tracks are shown as loud as they are heard:** fader, mute and the groups above a track now count, in the curves, the loudness and the comparison. Panning and effects on a group do not count yet.
+- **Calmer with many tracks:** from three tracks on, the dashed average is only drawn for the one under the mouse. The master beside tracks is a clearer line, and its field in the list has the colour it has in the picture.
+- Fixed: with L/R and M/S the paler second curve covered the colour of the track.
+- Fixed: the lines of tracks took on the colour of the track in front of them, and were stronger in the picture than in the list.
+- Fixed: **+ Track** also works for tracks in a folded group. The group is opened for the moment of loading and folded again.
+- Fixed: in Song Analysis, choosing own song or reference and the source did not work.
+
 ## 0.16.1 – 2026-12-29
 
 ### Chains

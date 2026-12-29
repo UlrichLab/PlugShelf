@@ -5,7 +5,9 @@
    "+ Stock Plugins" is ticked. A click loads the device onto the selected track. */
 
 S.stock = [];
+S.max = [];
 FMT_LABEL.Live = 'Live';
+FMT_LABEL.Max = 'Max';
 
 /** Category (and further categories) for each Live device. First match wins. */
 const STOCK_CATS = [
@@ -47,6 +49,9 @@ const stockCats = (name, kind) => {
   return [kind === 'midi' ? 'MIDI' : kind === 'inst' ? 'Instrument' : 'Other'];
 };
 
+/** The picture of a Max device by its file name; some of Live's own devices are Max devices too. */
+const maxPic = file => file && picsOn() ? S.pics.thumbs['m4l:' + file.toLowerCase()] || S.pics.thumbs['live:' + file.toLowerCase()] : '';
+
 /** Adds Live's devices to the families (called at the end of rebuild()). */
 function addStockFams() {
   const ov = S.user.overrides || {};
@@ -63,6 +68,17 @@ function addStockFams() {
     S.fams.push(f);
     S.famBy.set(key, f);
   }
+  // the user's Max for Live devices; what Live lists itself stands under Stock Plugins already
+  const live = new Set(S.stock.map(d => d.name.toLowerCase()));
+  for (const d of S.max) {
+    const key = 'm4l:' + d.name.toLowerCase(), o = ov[key] || {};
+    if (live.has(d.name.toLowerCase()) && d.pack) continue;
+    const f = { key, items: [], name: d.name, vendor: d.vendor, kind: o.kind || d.kind, stock: true, max: true, path: d.path, category: o.category || stockCats('', d.kind)[0], also: o.also || [],
+      formats: ['Max'], bytes: 0, mtime: d.mtime, loadable: true };
+    f.hay = [f.name, f.vendor, 'max for live m4l', cat(f.category).label, f.category, ...f.also.map(x => cat(x).label), KIND_NAME[f.kind], S.user.notes?.[key] || ''].join(' ').toLowerCase();
+    S.fams.push(f);
+    S.famBy.set(key, f);
+  }
 }
 
 async function loadStockList() {
@@ -70,10 +86,18 @@ async function loadStockList() {
   if (S.user) { rebuild(); if (S.view === 'lib') renderLib(); else if (S.view === 'chains') renderChains(); }
 }
 
+async function loadMaxList() {
+  let r;
+  try { r = await api.get('/api/max'); } catch { return; }
+  S.max = r.devices || [];
+  Object.assign(S.pics.thumbs, r.pics);
+  if (S.user) { rebuild(); if (S.view === 'lib') renderLib(); else if (S.view === 'chains') renderChains(); }
+}
+
 async function loadStock(f) {
   flash(f.key);
   let r;
-  try { r = await api.post('/api/stock/load', { name: f.name, kind: f.kind }); } catch { r = { ok: false, msg: 'PlugShelf is not responding' }; }
+  try { r = f.max ? await api.post('/api/max/load', { name: f.name }) : await api.post('/api/stock/load', { name: f.name, kind: f.kind }); } catch { r = { ok: false, msg: 'PlugShelf is not responding' }; }
   toast(r.ok ? (r.msg || `${f.name} → Live`) : (r.msg || 'Loading failed'), r.ok ? 'ok' : 'err', r.offline ? { label: 'Open Setup', fn: () => show('setup') } : null);
 }
 /** Pictures of the stock devices: Live puts each one alone on a scratch track and PlugShelf photographs it. */
@@ -112,3 +136,4 @@ async function watchStockShots() {
 }
 
 loadStockList();
+loadMaxList();

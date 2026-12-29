@@ -69,7 +69,7 @@ final class API {
 
     private func knownPath(_ path: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        return (library?.plugins.contains { $0.path == path } ?? false) || uad.knows(path)
+        return (library?.plugins.contains { $0.path == path } ?? false) || uad.knows(path) || MaxDevices.knows(path)
     }
 
     // MARK: routing
@@ -190,6 +190,12 @@ final class API {
         case ("POST", "/api/stock/load"):
             let b = r.json()
             return .json(Ableton.send(["op": "load_stock", "name": b["name"] as? String ?? "", "kind": b["kind"] as? String ?? "fx"], timeout: 2))
+        case ("GET", "/api/max"):
+            let items = MaxDevices.installed()
+            MaxDevices.draw(items)
+            return .json(["devices": items.map { ["name": $0.name, "kind": $0.kind, "vendor": $0.vendor, "pack": $0.pack, "path": $0.file.path, "mtime": $0.mtime * 1000] as [String: Any] }, "pics": MaxDevices.pics])
+        case ("POST", "/api/max/load"):
+            return .json(MaxDevices.load(r.json()["name"] as? String ?? ""))
         case ("GET", "/api/userracks"):
             return .json(API.userRacks())
         case ("GET", "/api/userracks/info"):
@@ -244,7 +250,9 @@ final class API {
             let auPaths = Set(plugins.filter { $0.format == "AU" }.map { $0.path })
             let au = auPaths.filter { path in plugins.filter { $0.path == path }.allSatisfy { vst3.contains($0.family) } }
             let allowed = Set(plugins.filter { $0.format == "VST" && vst3.contains($0.family) }.map { $0.path } + aax + unusable + au).union(uad.removable())     // … and UAD demos from a fresh licence check
-            let want = (r.json()["paths"] as? [String] ?? []).filter { allowed.contains($0) }
+            let asked = r.json()["paths"] as? [String] ?? []
+            // a single plugin, chosen by hand in the list, may be any of the scanned ones
+            let want = asked.filter { p in allowed.contains(p) || (asked.count == 1 && !p.hasPrefix("/System/") && plugins.contains { $0.path == p }) }
             guard !want.isEmpty else { return .error(400, "Nothing to move") }
             guard trashJob.running == false else { return .error(409, "Already running") }
             // the Console has its plugin files loaded while it runs
@@ -538,6 +546,13 @@ final class API {
     /// Small versions are made once and kept next to the capture (thumbs/small/), so scrolling decodes far less.
     private func thumb(_ path: String, size: String? = nil) -> HTTPResponse {
         let name = String(path.dropFirst("/thumbs/".count))
+        if name.range(of: #"^max/[0-9a-f]{16}\.svg$"#, options: .regularExpression) != nil {
+            guard let d = try? Data(contentsOf: MaxDevices.dir.appendingPathComponent(String(name.dropFirst(4)))) else { return .error(404, "No picture") }
+            // behind the picture a plain ground is enough, a second drawing would only cost time
+            var res = HTTPResponse.data(size == "blur" ? Data(##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#2a2a2a"/></svg>"##.utf8) : d, type: "image/svg+xml")
+            res.headers["Cache-Control"] = "max-age=31536000"
+            return res
+        }
         guard name.range(of: #"^[0-9a-f]{16}\.(png|jpg)$"#, options: .regularExpression) != nil else { return .error(404, "No picture") }
         // pictures are JPEGs now; an old PNG is used until it has been converted
         let base = String(name.prefix(16))

@@ -12,10 +12,11 @@
 #   {"op": "inspect"}                                                    what is on the selected track
 #   {"op": "track_list", "from": 0}                                      every track that has sound, a page at a time
 #   {"op": "track_senders"}                                              the tracks with "PlugShelf Track" on them
+#   {"op": "track_gains"}                                                what fader, mute and groups leave of them
 #   {"op": "track_add", "id": ...}, then "track_settle"; "track_remove"  puts it at the end of a track, takes it off again
 #   {"op": "test_track", "action": "create" | "delete", ...}             scratch track for testing
 
-VERSION = "14"
+VERSION = "15"
 
 
 def wake(folder):
@@ -162,6 +163,8 @@ def handle(cs, cmd):
         return track_list(cs, int(cmd.get("from", 0)))
     if op == "track_senders":
         return {"ok": True, "tracks": track_senders(cs)}
+    if op == "track_gains":
+        return {"ok": True, "gains": track_gains(cs)}
     if op == "track_add":
         return track_add(cs, cmd.get("id"))
     if op == "track_settle":
@@ -485,7 +488,36 @@ def _senders_on(t):
 
 
 def _row(t, number):
-    return [_track_id(t), t.name[:40], int(t.color or 0), number]
+    return [_track_id(t), t.name[:40], int(t.color or 0), number, [_track_id(g) for g in _groups(t)]]
+
+
+def _groups(t):
+    """The groups a track is in, the closest first."""
+    out = []
+    while getattr(t, "is_grouped", False):
+        t = t.group_track
+        out.append(t)
+    return out
+
+
+def _fader(t):
+    p = t.mixer_device.volume
+    db = p.str_for_value(p.value).replace("dB", "").replace(",", ".").replace("\u2212", "-").strip()
+    return 0.0 if "inf" in db else 10 ** (float(db) / 20)
+
+
+def track_gains(cs):
+    """What is left of the sound of each track with our plugin behind its fader, its mute button and those of its groups."""
+    out = []
+    for t in getattr(cs, "sender_tracks", []):
+        try:
+            g = 0.0 if t.mute or getattr(t, "muted_via_solo", False) else _fader(t)
+            for up in _groups(t):
+                g *= 0.0 if up.mute else _fader(up)
+            out.append([_track_id(t), g])
+        except Exception:          # deleted in the meantime; the next list is without it
+            pass
+    return out
 
 
 def track_list(cs, start):
@@ -500,6 +532,7 @@ def track_list(cs, start):
 def track_senders(cs):
     import random
     out, seen = [], set()
+    cs.sender_tracks = []
     for t in _sound_tracks(cs):
         for i, d in _senders_on(t)[:1]:
             p = _knob(d)
@@ -510,7 +543,16 @@ def track_senders(cs):
                 p.value = p.min + span * n / SENDER_TOP
             seen.add(n)
             out.append(_row(t, n))
+            cs.sender_tracks.append(t)
     return out[:PAGE]
+
+
+def _unfold(t):
+    """Live loads into the selected track, and a track in a folded group cannot be selected. Gives back the groups it has opened."""
+    out = [g for g in _groups(t) if g.fold_state]
+    for g in reversed(out):          # the outermost first
+        g.fold_state = 0
+    return out
 
 
 def track_add(cs, ident):
@@ -529,6 +571,7 @@ def track_add(cs, ident):
     if item is None or _norm(item.name) != _norm(SENDER):
         return {"ok": False, "missing": True, "msg": "Live has not found PlugShelf Track yet. Restart Live once."}
     cs.sender_back = song.view.selected_track
+    cs.sender_folded = getattr(cs, "sender_folded", []) + _unfold(t)
     song.view.selected_track = t
     browser.load_item(item)
     return {"ok": True, "msg": t.name}
@@ -549,6 +592,12 @@ def track_settle(cs, ident):
             song.view.selected_track = back
         except Exception:
             pass
+    for g in getattr(cs, "sender_folded", []):
+        try:
+            g.fold_state = 1
+        except Exception:
+            pass
+    cs.sender_folded = []
     return {"ok": True}
 
 

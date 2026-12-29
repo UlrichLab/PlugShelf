@@ -162,12 +162,17 @@ final class Curves {
         lock.lock(); defer { lock.unlock() }
         guard time > 0 else { return [Float](repeating: 0, count: n) }
         let t = 1 / time
+        return sum.map { Curves.power($0, p) * Float(t) }
+    }
+    /// The mean of the last fifth of a second.
+    func recent(_ p: Part) -> [Float] { lock.lock(); defer { lock.unlock() }; return fast.map { Curves.power(simd_double($0), p) } }
+    private static func power(_ v: SIMD4<Double>, _ p: Part) -> Float {
         switch p {
-        case .all: return sum.map { Float(($0.x + $0.y) / 2 * t) }
-        case .left: return sum.map { Float($0.x * t) }
-        case .right: return sum.map { Float($0.y * t) }
-        case .middle: return sum.map { Float(max(0, ($0.x + $0.y) / 2 + $0.z) / 2 * t) }
-        case .side: return sum.map { Float(max(0, ($0.x + $0.y) / 2 - $0.z) / 2 * t) }
+        case .all: return Float((v.x + v.y) / 2)
+        case .left: return Float(v.x)
+        case .right: return Float(v.y)
+        case .middle: return Float(max(0, (v.x + v.y) / 2 + v.z) / 2)
+        case .side: return Float(max(0, (v.x + v.y) / 2 - v.z) / 2)
         }
     }
     /// Where the sound stands in `rows` ranges from low to high: −1 left … 1 right, how wide (0 mono … 1 nothing in the middle), how strong,

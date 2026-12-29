@@ -8,6 +8,7 @@ final class RackFile {
     struct Device {
         var node: XMLElement                 // the Vst3Preset, AuPreset or AbletonDevicePreset
         var name: String, kind: String       // vst3 | au | live | max | plugin
+        var file = ""                        // of a Max device: its file, also when the user has renamed the device
         var cid = ""
         var branch = ""
         var top = true                       // in the outer rack, whose macros a new mapping can use
@@ -79,6 +80,7 @@ final class RackFile {
             guard let e = RackFile.child(p, "Device")?.children?.compactMap({ $0 as? XMLElement }).first, let tag = e.name else { return nil }
             let max = tag.hasPrefix("MxDevice")
             var d = Device(node: p, name: max ? RackFile.maxName(e) : RackInfo.nativeNames[tag] ?? tag, kind: max ? "max" : "live", branch: branch, top: top)
+            if max { d.file = d.name }
             if let u = RackFile.value(e, "UserName"), !u.isEmpty, max { d.name = u }
             for (path, x) in RackFile.settings(e) {
                 guard let m = RackFile.macro(x), let o = follows[m] else { continue }
@@ -421,7 +423,8 @@ final class RackFile {
             reads[i] = n
         }
         let offers = f.offers(reads)
-        if offer { f.put(offers, builder: builder, library: library) }
+        // for the page they are put into the copy in memory only, to say where each knob would stand
+        if offer || save == nil { f.put(offers, builder: builder, library: library) }
         for (i, r) in reads {
             shown[String(i)] = ["known": r.known, "maps": r.maps.map { ["title": $0.title, "text": $0.text, "macro": $0.macro + 1] as [String: Any] }, "set": r.set.mapValues { [$0.0, $0.1] as [Any] },
                                 "changed": r.changed.map { ["title": $0.title, "text": $0.text, "was": $0.was] }]
@@ -453,13 +456,13 @@ final class RackFile {
         var keep: [String: [String: Any]] = [:], changed = false
         for r in racks {
             guard let id = r["id"] as? String, let rel = r["rel"] as? String else { continue }
-            let sig = "2:\((r["mtime"] as? Double) ?? 0)"
+            let sig = "3:\((r["mtime"] as? Double) ?? 0)"
             if let o = old[id], o["sig"] as? String == sig { keep[id] = o; continue }
             changed = true
             autoreleasepool {
                 guard let f = RackFile(root.appendingPathComponent(rel)) else { return }       // tried again next time: it may just be saving
                 keep[id] = ["sig": sig, "newer": f.newer, "branches": f.branches, "count": f.devices.count,
-                            "devices": f.devices.prefix(maxDevices).map { d in ["name": d.name, "kind": d.kind, "cid": d.cid, "branch": f.branches > 1 ? d.branch : "", "top": d.top, "macros": Array(Set(d.maps.filter { $0.from != $0.to }.map { $0.macro + 1 })).sorted()] as [String: Any] },
+                            "devices": f.devices.prefix(maxDevices).map { d in ["name": d.name, "kind": d.kind, "file": d.file, "cid": d.cid, "branch": f.branches > 1 ? d.branch : "", "top": d.top, "macros": Array(Set(d.maps.filter { $0.from != $0.to }.map { $0.macro + 1 })).sorted()] as [String: Any] },
                             "macros": f.macros.map { ["name": $0.name, "value": $0.value] as [String: Any] }]
             }
         }
@@ -472,6 +475,8 @@ final class RackFile {
             out["devices"] = (k["devices"] as? [[String: Any]] ?? []).map { d -> [String: Any] in
                 var d = d
                 if let p = byCid[d["cid"] as? String ?? ""] { d["family"] = p.family; d["name"] = p.display.isEmpty ? p.name : p.display }
+                // PlugShelf's own two: one listens in front of the rack, the other sets the level behind it ("PLUGSHLFLEVL" + 1 or 2)
+                else if let c = d["cid"] as? String, c.hasPrefix("504c554753484c464c45564c") { d["own"] = true; d["name"] = c.hasSuffix("1") ? "Auto Gain – input" : "Auto Gain" }
                 else if d["kind"] as? String == "live", let n = d["name"] as? String { d["family"] = "live:" + n.lowercased() }
                 if (d["name"] as? String ?? "").isEmpty { d["name"] = d["kind"] as? String == "au" ? "Audio Unit" : "Plugin that is not installed" }
                 return d

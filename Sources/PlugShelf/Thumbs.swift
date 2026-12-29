@@ -83,7 +83,7 @@ final class Thumbs {
                 failed[f] = s["msg"] as? String ?? "no picture"
             }
         }
-        return ["thumbs": thumbs, "failed": failed]
+        return ["thumbs": thumbs.merging(MaxDevices.pics) { a, _ in a }, "failed": failed]
     }
 
     /// Keeps a picture taken elsewhere (e.g. of a Live device).

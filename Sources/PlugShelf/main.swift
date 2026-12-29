@@ -139,7 +139,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             return self.hotKey.set(code: code, mods: mods) ? nil : "Another app already uses this shortcut."
         }
         dock = Dock(web: web, window: window)
-        dock.changed = { [weak self] on in self?.web.evaluateJavaScript("typeof dockChanged === 'function' && dockChanged(\(on))") }
+        dock.changed = { [weak self] on in
+            // opened by Live, or right after an update: without the permission the view cannot follow the browser's width
+            if on { TrustGuide.shared.atStart() }
+            self?.web.evaluateJavaScript("typeof dockChanged === 'function' && dockChanged(\(on))")
+        }
         api.dock = { [weak self] b in
             guard let self else { return ["ok": false] }
             if let key = b["key"] as? Bool {
@@ -147,6 +151,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             }
             if b["ask"] as? Bool == true { TrustGuide.shared.show() }
             if let on = b["on"] as? Bool { self.dock.set(on, front: b["front"] as? Bool ?? false) }
+            if b["open"] as? Bool == true, !quiet { self.dock.open() }
+            // a page that needs room: only for now, the next visit to Live has the view back
+            if b["window"] as? Bool == true { self.dock.cameForward(); NSApp.activate(ignoringOtherApps: true) }
             if let aside = b["aside"] as? Bool { self.dock.stepAside(aside) }
             var r = self.dock.state
             r["key"] = self.dockKeyOK; r["label"] = HotKey.label(code: "KeyB", mods: ["ctrl", "alt"])

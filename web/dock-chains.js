@@ -5,6 +5,8 @@
 CL.open = null; CL.mod = 0; CL.flt = false;
 const LOAD_ICON = '<svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>';
 
+/** The list of the window, with the plugins of every chain and columns to sort by. */
+const dockTable = () => !!settings().dockTable;
 /** The names of what is filtered right now. */
 function dockFilters() {
   return [CL.full && 'Complete', CL.set && 'With settings', CL.device, CL.origin && ORIGINS.find(o => o[0] === CL.origin)?.[1],
@@ -14,7 +16,7 @@ function dockFilters() {
 function dockChainBar(source, filters) {
   // the button itself says what is on, so no second line repeats it
   const on = dockFilters(), name = CL.flt || !on.length ? 'Filter' : on[0] + (on.length > 1 ? ` +${on.length - 1}` : '');
-  return `<div class="dcline">${source}<button class="cchip" data-tosong title="Measures a song and builds a rack for it, with the values set">From a song</button><button class="cchip${on.length ? ' on' : ''}" data-dcflt aria-expanded="${CL.flt}" title="${on.length ? esc(on.join(', ')) : 'Only complete chains, with settings, by hardware, origin or genre'}"><span>${esc(name)}</span></button></div>
+  return `<div class="dcline"><button class="cchip dcico${treeOff() ? '' : ' sel'}" data-dctree aria-expanded="${!treeOff()}" aria-label="Sidebar" title="All sources and your lists as a sidebar (Cmd+Shift+S)">${svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>')}</button>${source}<button class="cchip dcico${dockTable() ? ' sel' : ''}" data-dctable aria-pressed="${dockTable()}" aria-label="Signal path" title="Every chain with its signal path, as in the list of the window">${svg('<path d="M4 6h16M4 12h16M4 18h16"/>')}</button><button class="cchip dcico" data-dcdice aria-label="Random chain" title="Opens a random one of the chains in the list">${DICE}</button><button class="cchip dcico song" data-tosong aria-label="Rack from a song" title="Rack from a song: measures a song and builds a rack for it, with the values set">${svg('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>')}</button><button class="cchip${on.length ? ' on' : ''}" data-dcflt aria-expanded="${CL.flt}" title="${on.length ? esc(on.join(', ')) : 'Only complete chains, with settings, by hardware, origin or genre'}"><span>${esc(name)}</span></button></div>
     ${CL.flt ? `<div class="dcfilters">${bySwitch()}${filters}</div>` : ''}
     <p class="dcprog" id="rackProg" role="status" ${C.building ? '' : 'hidden'}>${esc(C.buildText || 'Building the rack…')}</p>`;
 }
@@ -35,9 +37,9 @@ function dockChainDetail(r) {
     const tag = first => p ? `<u title="Parallel path ${esc(p.name)}, ${gainText(p.gain)}">${abc(id)}${first ? ` ${esc(p.name)} ${gainText(p.gain)}` : ''}</u>` : first && id ? '<u>All together</u>' : '';
     if (p && !own.length) tiles.push(`<div class="dcmod"><span class="dcpic bare">${tag(true)}<s>untouched</s></span></div>`);
     own.forEach(([s, i], k) => {
-      const st = slotState(s), f = S.famBy.get(s.family), name = st === 'none' ? s.label : slotPlugin(s), pic = f && picsOn() && S.pics.thumbs[f.key];
+      const st = slotState(s), f = S.famBy.get(s.family), name = st === 'none' ? s.label : slotPlugin(s), pic = f ? picsOn() && S.pics.thumbs[f.key] : maxPic(s.file);
       tiles.push(`<button class="dcmod ${st}${i === CL.mod ? ' on' : ''}" data-dcmod="${i}" style="--m:${moduleHue(i)}"${st === 'sub' || st === 'none' ? ` title="${esc(slotWhy(s, st))}"` : ''}>
-      <span class="dcpic">${pic ? `<img class="bg" src="${esc(pic)}${pic.includes('?') ? '&' : '?'}s=blur" alt="" decoding="async"><img src="${esc(pic)}${pic.includes('?') ? '&' : '?'}s=tile" alt="" decoding="async">` : `<s>${esc(st === 'none' ? 'missing' : f?.vendor || s.label)}</s>`}<em>${i + 1}</em>${tag(!k)}<b>${esc(name)}</b></span></button>`);
+      <span class="dcpic">${pic ? `<img class="bg" src="${esc(pic)}${pic.includes('?') ? '&' : '?'}s=blur" alt="" decoding="async"><img src="${esc(pic)}${pic.includes('?') ? '&' : '?'}s=tile" alt="" decoding="async">` : `<s>${esc(st === 'none' ? 'missing' : f?.vendor || (s.maker || s.label))}</s>`}<em>${i + 1}</em>${tag(!k)}<b>${esc(name)}</b></span></button>`);
     });
   }
   // as few lines as possible, and within them the largest pictures
@@ -61,7 +63,7 @@ function dockShowDetail() {
   const el = old && old.previousElementSibling === row ? old : document.createElement('div');
   if (el !== old) { old?.remove(); el.id = 'clInline'; row.after(el); }
   row.classList.add('open');
-  $('.meta', row).innerHTML = `${byUse() && !r.t.urack ? dockNameLine(r) : esc(chainAim(r.t))}${chainOrigin(r.t) ? ` <i>${esc(chainOrigin(r.t))}</i>` : ''}${r.genres.length ? ` <i>${esc(r.genres.map(g => g.name).join(', '))}</i>` : ''}`;
+  $('.meta', row).innerHTML = `${byUse() && !r.t.urack && !dockTable() ? dockNameLine(r) : esc(chainAim(r.t))}${chainOrigin(r.t) ? ` <i>${esc(chainOrigin(r.t))}</i>` : ''}${r.genres.length ? ` <i>${esc(r.genres.map(g => g.name).join(', '))}</i>` : ''}`;
   el.innerHTML = dockChainDetail(r);
   $$('[data-mod]', el).forEach(x => x.classList.toggle('hl', +x.dataset.mod === CL.mod));     // the macros of the chosen plugin
 }
@@ -83,6 +85,9 @@ function dockToggle(i) {
 $('#chains').addEventListener('click', e => {
   if (!docked() || !chainListOn()) return;
   const t = e.target.closest('button'), d = t?.dataset || {}, r = selectedChain();
+  if ('dcdice' in d && CL.rows.length) { let i; do i = Math.floor(Math.random() * CL.rows.length); while (CL.rows.length > 1 && CL.rows[i].key === CL.open); CL.open = null; dockToggle(i); $(`#clRows .clrow[data-i="${i}"]`).scrollIntoView({ block: 'start' }); }
+  if ('dctree' in d) return toggleTree();
+  if ('dctable' in d) { settings().dockTable = !dockTable(); saveUser(); renderChainList(); }
   if ('dcflt' in d) { CL.flt = !CL.flt; renderChainList(); }
   if ('dcmod' in d || 'mod' in d) {
     // a longer or shorter text above the rack must not move the knob away from the mouse

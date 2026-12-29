@@ -86,7 +86,8 @@ xattr -dr com.apple.quarantine /Applications/PlugShelf.app
 3. In Live, open **Settings → Link, Tempo & MIDI** and select **PlugShelf** as a Control Surface.
    Leave Input and Output set to **None**.
 4. Return to PlugShelf and choose **Test connection**. The indicator should turn green.
-5. Optional: **Start PlugShelf together with Live** in the same box opens it in the background with Live.
+5. From then on PlugShelf starts together with Live and opens over its browser. **Start PlugShelf together with Live** in
+   the same box and **Open over Live’s browser** under *View* switch that off.
 
 The small Python control-surface script runs inside Ableton Live's own environment. Users do not install or
 configure Python themselves.
@@ -114,6 +115,7 @@ configure Python themselves.
 - **Your own order** – favourites, collections, own categories, notes, hidden plugins, and racks of several plugins
   that load with one click.
 - **Live's own devices** – under *Stock Plugins*, or mixed into the library. *Snap* takes their pictures in an empty set.
+- **Max for Live** – your own devices from the User Library and the Packs, with pictures drawn from the device files.
 - **Racks in your User Library** – listed with their devices and macro assignments.
 
 ### Chains
@@ -134,8 +136,9 @@ configure Python themselves.
   An equalizer hands on gain, frequency and Q, up to four bands and two cuts. Only equalizers that can take all the bands
   are offered, and what one cannot meet exactly is said. Racks saved by Live 13 can be loaded, but not changed yet, and
   Max for Live devices stay as they are.
-- **Two views** – *Chain* shows one chain with its plugins and macros; *List* shows all of them, sorted by what they are
-  made for (lead vocal, kick, mix bus …), with the plugins each one would load on your Mac.
+- **List and chain on one page** – all chains sorted by what they are made for (lead vocal, kick, mix bus …), and below the
+  rows the chosen one with its pictures, settings and macros. *Random chain* picks from what the list shows, the dice on a
+  tile roll one plugin. The tab *Chain* beside it shows one chain alone and larger. Your own racks look and work the same way.
 - **By name or by purpose** – one switch turns the chain list around: what a chain does to the sound comes first, sorted by its main use: clean
   up, level, punch, glue, tone, warmth, dirt, space, width, pitch, loudness, sound design.
 - **Find and collect** – filter the list by hardware, origin, genre, *fully covered by your plugins* or *with starting
@@ -174,7 +177,7 @@ Racks hold VST3 plugins and Live's own devices. A few plugins have hardly any kn
 
 - **Overview** – how many plugins of each format there are, how much space they use, and what Live has not scanned yet.
 - **Clean up** – VST2 and AU copies of plugins that are also installed as VST3, AAX without Pro Tools, Intel-only and
-  unusable plugins. Files only ever go to the Trash, after a confirmation that lists them.
+  unusable plugins, all of a kind or one at a time. Files only ever go to the Trash, after a confirmation that lists them.
 - **UAD demos** – UAD updates install the whole catalogue again. PlugShelf asks UA Connect and the connected UAD
   hardware what you have a licence for, and offers only the rest. Licensed, free and unclear plugins stay, as do running
   demos; **Keep** takes a plugin off the list for good. UA Connect must be open and, for DSP plugins, the UAD
@@ -211,10 +214,11 @@ loudness with its spread and a target, true peak, crest factor, correlation, a s
 window, and listens while you see it. Needs macOS 14.2.
 
 **Kick and bass over each other** – **+ Track** lays single tracks of Live into the picture, transparent and in their own colours, and
-marks the range where they are in each other's way. For this PlugShelf puts a small plugin of its own, *PlugShelf Track*, at the end
+marks in red where one takes loudness away from another, after a published model of hearing. For this PlugShelf puts a small plugin of its own, *PlugShelf Track*, at the end
 of the track; the sound goes through unchanged. It is installed with the first track, then Live has to be restarted once.
 In the list below, every track can be shown, looked at alone, moved up or down and smoothed, and shows stereo, mid,
-side, left, right, or two of them at once.
+side, left, right, or two of them at once. With **Pick**, a click on a curve holds it as it is, with its strongest frequencies, while everything goes on; the master can be held as well.
+Fader, mute and groups count, so every track is shown as loud as it is heard.
 
 **Before and after** – the camera in a line keeps its average and its highest levels as a snapshot, a line of its own that is still
 there after a restart. **Diff** in two lines shows how many dB one is louder than the other at every frequency: your mix now and

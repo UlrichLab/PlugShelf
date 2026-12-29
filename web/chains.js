@@ -266,7 +266,7 @@ function choiceFits(t) {
 }
 
 function remember() {
-  if (C.chain) C.history.push(JSON.stringify(C.chain));
+  if (C.chain) { delete C.chain.browsed; C.history.push(JSON.stringify(C.chain)); }
   if (C.history.length > 30) C.history.shift();
 }
 
@@ -313,6 +313,7 @@ async function fillPresets(indices) {
 /** Same modules, other plugins: every unlocked slot changes to another plugin of its kind. */
 function rollPlugins() {
   if (!C.chain) return rollChain();
+  if (C.chain.urack) return rackRoll();
   remember();
   const slots = C.chain.slots;
   slots.forEach((s, i) => {
@@ -338,10 +339,13 @@ const chainFrom = (t, slots, missing = []) => normPaths({ template: t.id, rubric
 /** A new layout from the chosen category (or any), filled at random. */
 function rollChain() {
   const idx = roleIndex();
-  let pool = CHAIN_TEMPLATES.filter(t => inChoice(t));
+  const list = chainListOn() && !docked() && CL.rows.length > 0;
+  let pool = list ? CL.rows.map(r => r.t) : CHAIN_TEMPLATES.filter(t => inChoice(t));
   if (pool.length > 1 && C.chain) pool = pool.filter(t => t.id !== C.chain.template);
   if (!pool.length) return toast('No template for this category.', 'err');
   const t = pool[Math.floor(Math.random() * pool.length)];
+  if (list) { CL.sel = chainKey(t); markRow(true); }
+  if (t.urack) return takeRow(CL.rows.find(r => r.t === t));
   if (t.rubric === 'stock' && !S.stock.length) return toast('Open Live once so PlugShelf knows which devices your edition has.', 'err');
   const possible = t.slots.filter(s => s.live ? S.famBy.has(stockKey(s.live)) || stockFor(s.role).length : s.core || (idx[s.role] || []).length || deviceMatches({ device: s.device ? s.device.source : '' }).length || stockStandIn(s.role));
   let chosen = possible.filter(s => Math.random() < (s.opt ?? 1));
@@ -378,17 +382,20 @@ function undoChain() {
   const prev = C.history.pop();
   if (!prev) return;
   C.chain = JSON.parse(prev);
+  if (C.chain.urack) { RK.edits.set(C.chain.urack, C.chain.swaps || {}); CL.index = null; }
+  if (chainListOn()) { CL.sel = C.chain.key || CHAIN_TEMPLATES.filter(t => t.id === C.chain.template).map(chainKey)[0] || null; markRow(true); }
   persistChain();
   renderChains();
 }
 
 /* ---------- rendering ---------- */
 
+const picFace = pic => `<div class="cs-face pic"><img class="bg" src="${esc(pic)}${pic.includes("?") ? "&" : "?"}s=blur" alt="" decoding="async"><img class="fg" src="${esc(pic)}${pic.includes("?") ? "&" : "?"}s=tile" alt="" decoding="async"></div>`;
 function slotFace(f) {
   if (!f) return '<div class="cs-face none">No matching plugin installed</div>';
   const pic = picsOn() && S.pics.thumbs[f.key];
   const c = cat(f.category);
-  if (pic) return `<div class="cs-face pic"><img class="bg" src="${esc(pic)}${pic.includes("?") ? "&" : "?"}s=blur" alt="" decoding="async"><img class="fg" src="${esc(pic)}${pic.includes("?") ? "&" : "?"}s=tile" alt="" decoding="async"></div>`;
+  if (pic) return picFace(pic);
   return `<div class="cs-face plate" style="--h:${c.hue}"><span class="fv">${esc(f.vendor)}</span><span class="fn">${esc(f.name)}</span>${svg(c.i, 'wm')}</div>`;
 }
 
@@ -397,7 +404,7 @@ function slotFace(f) {
 // taken in the background (at most once per session); the slot swaps to it as soon as it is there.
 const chainPicTried = new Set();
 let chainPicTimer;
-function chainPics() {
+function chainPics(now = false) {
   clearTimeout(chainPicTimer);
   if (!picsOn() || !C.chain || S.view !== 'chains') return;
   const keys = [...new Set(C.chain.slots.map(s => s.family).filter(Boolean))].filter(k => {
@@ -407,6 +414,8 @@ function chainPics() {
   if (!keys.length) return;
   // The app runs one capture batch at a time: try again once the running one is done.
   if (S.capture?.running) { chainPicTimer = setTimeout(chainPics, 2500); return; }
+  // while the user only looks through the list, no plugin is opened for its picture
+  if (C.chain.browsed && !now) { chainPicTimer = setTimeout(chainPics, 1500, true); return; }
   keys.forEach(k => chainPicTried.add(k));
   api.post('/api/capture', { families: keys }).then(r => { if (r.ok && r.queued) watchCapture(); }).catch(() => {});
 }
@@ -427,14 +436,22 @@ refreshCards = function (keys) {
   }
 };
 
+const newChainButton = list => `<button class="btn dicebtn" id="rollChain" title="${list ? 'A random one of the chains in the list above, with random plugins' : `A new layout from “${esc(rollName())}”`}">${DICE}${list ? 'Random chain' : 'New chain'}</button>`;
+/** The star and the own lists, for the chain below the list. */
+const stageButtons = () => { const r = selectedChain(); return r ? `<button class="btn star${chainFavs().includes(r.key) ? ' on' : ''}" data-clfav title="Favourite (F)">${STAR}</button><button class="btn" data-cltolist title="Add this chain to one of your lists (L)">+ List</button>` : ''; };
+
 function renderChains(animate = false) {
   const el = $('#chains');
   if (!el) return;
   if (!S.lib) { el.innerHTML = '<div class="empty"><h3>No scan yet</h3></div>'; return; }
-  if (chainListOn()) return renderChainList();
-  el.classList.remove('aslist');
+  // the list keeps its rows while the chain below it changes
+  const list = chainListOn();
+  if (docked() || (list && (!$('#clStage') || CL.drawn !== chainIndex()))) return renderChainList();
+  if (!list) el.classList.remove('aslist');
+  const out = list ? $('#clStage') : el;
   if (!C.chain && settings().chain) { C.chain = settings().chain; readChoice(); }
   if (!C.chain) { rollChain(); return; }
+  if (C.chain.urack) return renderRackCards(out, list, animate);
   const ch = C.chain;
   const idx = roleIndex();
   // A saved chain can hold a plugin that is gone, hidden or no longer usable on this Mac
@@ -473,8 +490,8 @@ function renderChains(animate = false) {
     </div>`;
   });
 
-  el.innerHTML = `
-  ${findBox()}${chainTiles()}
+  out.innerHTML = `
+  ${list ? '' : findBox() + chainTiles()}
   <div class="chaininfo">
     <div class="ci-text">
       <small>${[...new Set([ch.rubric, ...(ch.also || []).filter(x => x !== 'famous')].map(r => esc(rubricName(r))))].join(' · ')} · ${ch.slots.length} module${ch.slots.length === 1 ? '' : 's'}</small>
@@ -485,11 +502,11 @@ function renderChains(animate = false) {
     </div>
     <div class="btns">
       <button class="btn" id="undoChain" ${C.history.length ? '' : 'disabled'} title="Previous chain">↶ Back</button>
-      <button class="btn dicebtn" id="rollChain" title="A new layout from “${esc(rollName())}”">${DICE}New chain</button>
+      ${newChainButton(list)}
       <button class="btn dicebtn" id="rollPlugins" title="Same modules, each gets another plugin of its kind">${DICE}Roll plugins</button>
       <button class="btn" id="addSlot" title="Add a module at the end">+ Module</button>
       <button class="btn" id="addPath" ${pathsOf(ch).length < PATH_MAX && ch.slots.some(s => s.role !== 'inst') ? '' : 'disabled'} title="${pathsOf(ch).length ? 'One more path next to the others' : 'Runs the effects next to the untouched signal, each with its own level'}">+ Path</button>
-      <span class="bsep"></span>
+      <span class="bsep"></span>${list ? stageButtons() : ''}
       <button class="btn" id="myBtn" title="Save this chain with your plugins and settings, share it as a file, or open one">${svg('<path d="M6 4h12v16l-6-4-6 4z"/>')}My Chains</button>
       ${RACK_EXPORT ? `<button class="btn" id="saveChain" ${C.building ? 'disabled' : ''} title="Saves an Ableton Audio Effect Rack with mapped macros to your User Library">Save as Ableton rack</button>` : ''}
       <button class="btn pri" id="loadChain" ${ch.slots.some(s => s.family) && !C.building ? '' : 'disabled'} title="${RACK_EXPORT ? 'Builds the rack and loads it onto the selected track in Live' : 'Loads the plugins in this order onto the selected track in Live'}">${svg('<path d="M12 4v12M6 10l6 6 6-6M4 20h16"/>')}Load in Live</button>
@@ -498,7 +515,7 @@ function renderChains(animate = false) {
   ${flowHtml(ch, cards, animate)}
   <div class="cfoot">${miniRack(ch)}${chainAlso(ch)}</div>
   ${rackBad().size ? `<p class="hint chainhint">${rackBad().size} plugin${rackBad().size === 1 ? ' is' : 's are'} left out of chains because ${rackBad().size === 1 ? 'it does' : 'they do'} not work here. <button class="linkbtn" id="showOut">Show</button></p>` : ''}
-  <p class="hint chainhint">Click a plugin to pick another one. The lock keeps a module when you roll. “Load in Live” builds an Ableton rack (VST3 plugins and Live’s own devices, key knobs on named macros at the starting values) and puts it on the selected track.</p>`;
+  ${list ? '' : `<p class="hint chainhint">Click a plugin to pick another one. The lock keeps a module when you roll. “Load in Live” builds an Ableton rack (VST3 plugins and Live’s own devices, key knobs on named macros at the starting values) and puts it on the selected track.</p>`}`;
   flowColumns();
   chainPics();
   planMacros();
@@ -619,11 +636,10 @@ function miniRack(ch) {
     const l = levels.get(n);
     if (l) return `<div class="lvl" title="Macro ${n}: level of the path “${esc(l.name)}”"><b><i>${n}</i>${esc(l.name)} Level</b>${macroKnob(l.value)}<small>Path</small></div>`;
     const o = !m && offers.get(n);
-    if (o) return `<button class="offer${settings().rackOffer ? ' in' : ''}" data-mod="${o.device}" style="--m:${moduleHue(o.device)}" title="${esc(`${ch.slots[o.device]?.label}: ${o.title} ${o.text.trim()}${o.was ? `, usually ${o.was.trim()}` : ''}`)}"><b><i>${n}</i>${esc(o.title)}</b><small>${esc(o.text.trim())}</small></button>`;
+    if (o) return `<button class="offer${offerOn() ? ' in' : ''}" data-mod="${o.device}" style="--m:${moduleHue(o.device)}" title="${esc(`${ch.slots[o.device]?.label}: ${o.title} ${o.text.trim()}${o.was ? `, usually ${o.was.trim()}` : ''}`)}"><b><i>${n}</i>${esc(o.title)}</b>${macroKnob(ch._plan.macros?.[n - 1]?.value || 0)}<small>${esc(o.text.trim())}</small></button>`;
     return m ? `<button data-mod="${m.i}" style="--m:${moduleHue(m.i)}" title="Macro ${n}: ${esc(m.label)} – ${esc(m.plugin)}"><b><i>${n}</i>${esc(m.label)}</b>${macroKnob(m.value)}<small><em>${m.i + 1}</em>${esc(m.plugin)}</small></button>`
       : `<div><b>Macro ${n}</b>${macroKnob(0)}</div>`;
   };
-  if (ch.urack && !at.size && !offers.size) return '';
   return `<div class="mrack"><h5>Macros in the rack<span>${ready ? `${at.size + levels.size + (auto ? 1 : 0)} of ${total} used` : 'working out…'}</span></h5>
     <div class="mgrid" style="--cols:${total > 16 ? 8 : total / 2}">${Array.from({ length: total }, (_, k) => cell(k + 1)).join('')}</div>
     ${ch.urack ? rackOfferLine(ch) : `<div class="autog"><label class="check"><input type="checkbox" id="autoGain" ${on ? 'checked' : ''}> Auto Gain</label><span>${on ? why : 'Racks are built without it.'}</span></div>`}</div>`;
@@ -632,7 +648,7 @@ function miniRack(ch) {
 /** Modules fill the width: in one row if they fit, else in rows of about the same length (8 modules: 4 + 4, not 6 + 2). */
 function flowColumns() {
   for (const el of $$('#chains .flow')) {
-    const n = el.querySelectorAll('.cslot').length, fit = Math.max(1, Math.floor((el.clientWidth + 26) / 296));
+    const n = el.querySelectorAll('.cslot').length, small = !!el.closest('#clStage'), fit = Math.max(1, Math.floor((el.clientWidth + (small ? 12 : 26)) / (small ? 212 : 296)));
     el.style.gridTemplateColumns = `repeat(${n > fit ? Math.ceil(n / Math.ceil(n / fit)) : Math.max(n, Math.min(3, fit))}, minmax(0, 1fr))`;
   }
 }
@@ -753,7 +769,7 @@ async function planFor(ch, still = () => true) {
 function healed(ch, swaps) {
   if (!swaps.length) return;
   if (ch === C.chain) persistChain();
-  if (S.view === 'chains') { toast(healText(swaps.slice(0, 3)) + (swaps.length > 3 ? ` ${swaps.length - 3} more were replaced.` : ''), 'warn'); if (ch === C.chain && !chainListOn()) renderChains(); }
+  if (S.view === 'chains') { toast(healText(swaps.slice(0, 3)) + (swaps.length > 3 ? ` ${swaps.length - 3} more were replaced.` : ''), 'warn'); if (ch === C.chain && !docked()) renderChains(); }
 }
 async function planOnce(ch, still) {
   const { ordered, slots, paths } = rackSlots(ch);
@@ -1038,10 +1054,12 @@ function bindChains() {
     if (t.id === 'showOut') return outDlg();
     if (t.id === 'addSlot') { const r = t.getBoundingClientRect(); return addSlotMenu(r.left, r.bottom + 4); }
     if (t.id === 'loadChain') {
+      if (C.chain.urack) return rackGo(shownRack(), '', true);
       if (RACK_EXPORT) return buildRack(C.chain.name, true);
       return loadRack({ name: C.chain.name, items: C.chain.slots.filter(s => s.family).map(s => ({ family: s.family, format: null })) });
     }
     if (t.id === 'saveChain') {
+      if (C.chain.urack) { const n = await ask('Save as Ableton rack', 'A copy in your User Library, with the exchanged devices and the macros shown. Your rack stays as it is.', C.chain.name); if (n) rackGo(shownRack(), n, false); return; }
       const inst = C.chain.slots.some(s => s.role === 'inst' && s.family);
       const name = await ask('Save as Ableton rack', inst
         ? 'An Instrument Rack in your User Library under Presets › Instruments › Instrument Rack › PlugShelf Instruments – instrument, effects and presets, with the key knobs on macros.'
@@ -1053,6 +1071,7 @@ function bindChains() {
     const slot = t.closest('.cslot');
     if (!slot) return;
     const i = +slot.dataset.i, s = C.chain.slots[i];
+    if (C.chain.urack) return 'roll' in t.dataset ? rackRoll([i]) : 'pick' in t.dataset ? rackExchange(i) : undefined;
     if ('lock' in t.dataset) { s.locked = !s.locked; persistChain(); return renderChains(); }
     if ('roll' in t.dataset) return rollSlot(i);
     if ('pick' in t.dataset) return openPicker(i);

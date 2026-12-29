@@ -23,10 +23,10 @@ assert(goalPush({truePeak:-1},-1,4).includes('The other 2.0 dB'));
 assert(goalPush({truePeak:1},-1,4).startsWith('No more gain'));
 // what a soloed track is
 const t14={id:'14',name:'Track 14'},kick={id:'2',name:'Kick'};
-SONG.picked=null;assert.equal(songPick(t14),null);assert.equal(songPick(kick),'kick');
-SONG.picked={what:'snare',id:null};assert.equal(songPick(t14),'snare');assert.equal(songPick(kick),'snare');
-SONG.picked={what:'snare',id:'14'};assert.equal(songPick(t14),'snare');assert.equal(songPick(kick),'kick');
-SONG.picked={what:'mix',id:null};assert.equal(songPick(t14),null);
+SONG.picked=null;assert.equal(songTrackKind(t14),null);assert.equal(songTrackKind(kick),'kick');
+SONG.picked={what:'snare',id:null};assert.equal(songTrackKind(t14),'snare');assert.equal(songTrackKind(kick),'snare');
+SONG.picked={what:'snare',id:'14'};assert.equal(songTrackKind(t14),'snare');assert.equal(songTrackKind(kick),'kick');
+SONG.picked={what:'mix',id:null};assert.equal(songTrackKind(t14),null);
 // after a measurement the pictures are drawn to the end: once the title of the spectrum stopped it
 songNeedle=()=>{};
 for(const what of ['mix','kick']){SONG.d={...base,what,done:true,label:'Track 14',shorts:[-17],peaks:[-4]};SONG.st={state:'done'};songMark(null)}

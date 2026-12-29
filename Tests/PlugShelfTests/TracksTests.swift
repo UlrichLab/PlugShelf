@@ -82,6 +82,10 @@ final class TracksTests: XCTestCase {
         XCTAssertEqual(e[1][i(400)], -12.04, accuracy: 1.2); XCTAssertLessThan(e[1][i(50)], -60)
         XCTAssertEqual(a[2].strand.curves.seconds, 0)
         XCTAssertGreaterThan(a[0].strand.curves.seconds, 1.6, "hardly a moment is lost")
+        // the fader pulled down by 20 dB: what is shown follows, and the other track stays
+        let before = Curves.db(a[0].strand.curves.recent(.all))[i(50)]; t.level(["a": 0.1]); let more = Date(); var on = 0
+        while on < 96000 { for (p, hz, g) in [(kick, 50.0, 0.5), (bass, 400, 0.25)] { let x = tone(hz, g, at + on, 512); play(p, x, x) }; on += 512; let wait = Double(on) / 48000 - Date().timeIntervalSince(more); if wait > 0 { usleep(UInt32(wait * 1e6)) } }
+        usleep(60_000); XCTAssertEqual(Curves.db(a[0].strand.curves.recent(.all))[i(50)], before - 20, accuracy: 0.5); XCTAssertEqual(Curves.db(a[1].strand.curves.recent(.all))[i(400)], -12.04, accuracy: 1.5)
         // Live stops calling a plugin: the curves fall, then it sleeps
         usleep(1_500_000); XCTAssertLessThan(Curves.db(a[0].strand.curves.live(.all))[i(50)], -40)
         t.set([]); XCTAssertTrue(t.all.isEmpty); usleep(100_000); XCTAssertFalse(t.playing)

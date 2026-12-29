@@ -12,9 +12,10 @@ let ch = rackChain(t);
 assert.deepEqual(ch.slots.map(rackSlotState).join(), 'ok,ok,none');           // a Max device is there although it is no plugin
 assert.equal(ch.slots[0]._names[0], 'Tilt');
 assert(canSwap({ t }, ch.slots[0]) && !canSwap({ t }, ch.slots[1]) && !canSwap({ t: { ...t, newer: true } }, ch.slots[0]));
+assert.equal(rackChain(rackTemplate({ id: 'b', name: 'B', kind: 'fx', sub: '', count: 1, branches: 1, macros: [], devices: [{ name: 'Auto Gain', kind: 'vst3', own: true, top: true, branch: '', macros: [] }] })).slots.map(rackSlotState).join(), 'ok');      // PlugShelf's own is never missing
 RK.edits.set('a', { 0: { family: 'eq2', role: 'eq' } });
 ch = rackChain(t);
-assert.equal(ch.slots[0].family + rackSlotState(ch.slots[0]), 'eq2sub');
+assert.equal(ch.slots[0].family + rackSlotState(ch.slots[0]), 'eq2ok');
 const s = { role: 'eq', set: { Mud: [3, 'dB'], MudFreq: [300, 'Hz'] } }, fit = (k, placed, notes) => eqFits.set(JSON.stringify(s.set) + k, { ok: true, of: 1, placed, notes });
 assert(eqAsked(s) && !eqAsked({ ...s, set: { Mud: [0, 'dB'], MudFreq: [300, 'Hz'] } }));
 fit('a', 1, []); fit('b', 1, ['330 Hz instead of 300 Hz']); fit('c', 0, ['x']);

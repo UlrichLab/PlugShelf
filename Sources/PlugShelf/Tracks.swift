@@ -6,18 +6,21 @@ import Foundation
 final class Tracks {
     static let plugin = OwnPlugin(name: "PlugShelf Track", title: "PlugShelf Track", effects: 1)
     static let most = 8                                                 // so many are calculated at once
-    struct Info: Equatable { var id: String, name: String, color: Int, number: Int }
+    /// `above`: the groups it is in.
+    struct Info: Equatable { var id: String, name: String, color: Int, number: Int, above: [String] = [] }
 
     final class Track {
         let number: Int, strand = Strand()
         fileprivate(set) var info: Info
+        /// Fader, mute and the groups above it, as Live has them now; and where the change has got to. The plugin hears the track before them.
+        fileprivate var gain: Float = 1, at: Float = 1
         fileprivate var place = -1, read: UInt64 = 0, idle = 0.0, searched = Date.distantPast
         init(_ i: Info) { number = i.number; info = i }
     }
     private let work = DispatchQueue(label: "plugshelf.tracks", qos: .utility), care = DispatchQueue(label: "plugshelf.tracks.care", qos: .utility), lock = NSLock()
     private var _all: [Track] = [], _on: Set<Int> = [], _playing = false
     private var beat: DispatchSourceTimer?, last = DispatchTime.now(), detail = FilterBank.Detail.high      // on `work`
-    private var turn = 0                                                                                     // on `care`
+    private var turn = 0, pulse = 0                                                                                     // on `care`
     private var watch: DispatchSourceTimer?                                                                  // on `care`
     /// The list is another one, or sound starts or ends. On any thread.
     var changed: (() -> Void)?
@@ -31,7 +34,7 @@ final class Tracks {
         care.async { [self] in
             guard watch == nil else { return }
             let t = DispatchSource.makeTimerSource(queue: care)
-            t.schedule(deadline: .now(), repeating: 3, leeway: .milliseconds(500)); t.setEventHandler { [weak self] in self?.now() }; t.resume(); watch = t
+            t.schedule(deadline: .now(), repeating: 0.5, leeway: .milliseconds(100)); t.setEventHandler { [weak self] in guard let self else { return }; if self.pulse % 6 == 0 { self.now() } else if self.playing { self.faders() }; self.pulse += 1 }; t.resume(); watch = t
         }
     }
     func stop() { care.async { [self] in watch?.cancel(); watch = nil; work.async { [self] in beat?.cancel(); beat = nil; lock.lock(); _playing = false; lock.unlock() } } }
@@ -44,7 +47,7 @@ final class Tracks {
         guard r["ok"] as? Bool == true, let l = r["tracks"] as? [[Any]] else { return nil }
         return l.compactMap { x in
             guard x.count >= 4, let id = x[0] as? String, let n = x[1] as? String, let c = x[2] as? Int, let k = x[3] as? Int else { return nil }
-            return Info(id: id, name: n, color: c, number: k)
+            return Info(id: id, name: n, color: c, number: k, above: x.count > 4 ? x[4] as? [String] ?? [] : [])
         }
     }
     /// Live has to look through all its tracks to answer. With none of ours among them, every twelve seconds is enough: + Track asks by itself.
@@ -53,8 +56,15 @@ final class Tracks {
     @discardableResult
     private func ask() -> [Info]? {
         guard let l = Tracks.infos(Ableton.send(["op": "track_senders"], timeout: 1)) else { return nil }
-        set(l); return l
+        set(l); if !l.isEmpty { faders() }; return l
     }
+    /// What is shown is what is heard. On `care`.
+    private func faders() {
+        // shortcut: panning, the crossfader and effects on a group are left out, when a track is compared that needs them
+        guard let g = Ableton.send(["op": "track_gains"], timeout: 0.4)["gains"] as? [[Any]] else { return }
+        level(Dictionary(g.compactMap { x in x.count == 2 ? (x[0] as? String).flatMap { id in (x[1] as? Double).map { (id, Float($0)) } } : nil }) { a, _ in a })
+    }
+    func level(_ gains: [String: Float]) { work.async { [self] in for t in all { if let g = gains[t.info.id], g.isFinite { t.gain = max(0, g) } } } }
     func set(_ l: [Info]) {
         lock.lock()
         let old = _all
@@ -143,6 +153,7 @@ final class Tracks {
                 var x = [Float](repeating: 0, count: 2 * n)
                 guard tracks_read(Int32(t.place), t.read, &x, Int32(n)) == 1 else { t.read = written; break }
                 t.read += UInt64(n)
+                for i in 0..<n { t.at += (t.gain - t.at) * 0.002; x[2 * i] *= t.at; x[2 * i + 1] *= t.at }      // about 10 ms, without a click
                 heard = t.strand.take(stride(from: 0, to: 2 * n, by: 2).map { x[$0] }, stride(from: 1, to: 2 * n, by: 2).map { x[$0] }, fresh: false)
             }
             return heard == .sound || heard == .quiet

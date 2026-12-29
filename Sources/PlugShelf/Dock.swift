@@ -20,6 +20,8 @@ final class Dock: NSObject, NSWindowDelegate {
     enum Seen: Equatable { case away, closed, at(CGRect) }
 
     static let least = CGSize(width: 260, height: 160)
+    /// Live's browser can be narrower than the page can get: then the whole page is drawn smaller, and nothing is cut off.
+    static func zoom(_ width: CGFloat) -> CGFloat { min(1, max(0.4, width / least.width)) }
     static let live = "com.ableton.live"
 
     /// Screen coordinates of the window list (origin at the top left of the first screen) to AppKit's and back.
@@ -56,6 +58,8 @@ final class Dock: NSObject, NSWindowDelegate {
     /// Live's own browser is wanted for a moment: the panel is gone, a small button on the browser brings it back.
     private(set) var aside = false
     private let eye = Eye()
+    /// Until then the panel is not brought back: Live stays in front for a moment after PlugShelf's window was asked for.
+    private var rest = Date.distantPast
     /// Live has said that something in its window came or went: looked at right away, a few times, because its browser takes a moment to stand.
     private var again = false, heard = Date.distantPast
     /// Another app is in front: the panel is no longer above everything, but lies on Live's window like a part of it, and what covers Live covers it too.
@@ -150,6 +154,13 @@ final class Dock: NSObject, NSWindowDelegate {
             if front { NSApp.activate(ignoringOtherApps: true) }
         }
     }
+    /// Opened by hand while Live is running: straight over its browser, if that is to be seen. Once; a page loaded anew stays where it is.
+    func open() {
+        guard !opened else { return }
+        opened = true; opening = true
+        look()
+    }
+    private var opened = false, opening = false
     func stepAside(_ yes: Bool) {
         guard on, inPanel else { return }
         aside = yes
@@ -161,6 +172,8 @@ final class Dock: NSObject, NSWindowDelegate {
     /// The Dock icon or Cmd-Tab: the user wants PlugShelf itself, so it comes as a window; the next visit to Live puts it back.
     func cameForward() {
         guard on, inPanel, NSApp.modalWindow == nil else { return }
+        // Live is still in front for a moment: that must not fetch the panel back at once
+        rest = Date(timeIntervalSinceNow: 0.6)
         toWindow()
     }
 
@@ -172,6 +185,7 @@ final class Dock: NSObject, NSWindowDelegate {
             panel.orderOut(nil)
             panel.contentView = NSView()
             window.contentView = web
+            web.pageZoom = 1
             changed(false)
         }
         window.makeKeyAndOrderFront(nil)
@@ -293,7 +307,7 @@ final class Dock: NSObject, NSWindowDelegate {
         guard on, !looking, !dragging, glide == nil else { return }
         Dock.findOwner()
         // once it is there it stays with Live's window, whichever app is in front; it only appears when Live is
-        guard let live = Dock.app, live.isActive || inPanel else { return show(.away) }
+        guard let live = Dock.app, inPanel || opening || (live.isActive && rest < Date()) else { opening = false; return show(.away) }
         looking = true
         let pid = live.processIdentifier, place = place
         let shown = aside ? back : panel
@@ -302,10 +316,13 @@ final class Dock: NSObject, NSWindowDelegate {
             self.looking = false
             if self.again { self.again = false; DispatchQueue.main.async { self.look(fresh: true) } }
             // an answer from before the drag would pull the panel back
-            guard self.on, self.glide == nil else { return }
+            guard self.on, self.glide == nil, self.inPanel || self.rest < Date() else { return }
             self.following = r.exact
             if r.exact, let p = r.place, p != self.place { self.place = p; self.keep() }
+            let first = self.opening; self.opening = false
             self.show(r.seen)
+            // Live's browser closed or Live minimized: the normal window stays
+            if first, case .at = r.seen { live.activate(options: []) }
             if self.sunk, !r.onTop, case .at = r.seen { self.bring(self.aside ? self.back : self.panel) }
         }
     }
@@ -321,6 +338,8 @@ final class Dock: NSObject, NSWindowDelegate {
     }
     private func place(_ r: CGRect) {
         let f = Dock.flip(r, height: NSScreen.screens.first?.frame.height ?? 0)
+        let zoom = Dock.zoom(f.width)
+        if web.pageZoom != zoom { web.pageZoom = zoom }
         if panel.frame.size == f.size { if panel.frame.origin != f.origin { panel.setFrameOrigin(f.origin) } } else { panel.setFrame(f, display: true) }
         let mask: NSWindow.StyleMask = following ? [.borderless, .nonactivatingPanel] : [.borderless, .nonactivatingPanel, .resizable]
         if panel.styleMask != mask { panel.styleMask = mask }

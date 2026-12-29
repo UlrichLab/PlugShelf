@@ -82,7 +82,7 @@ async function songStart(extra, own) {
 }
 const songSpecTitle = () => (!SONG.d || SONG.d.what === 'mix' ? 'Spectrum of the whole song' : `Spectrum · ${SONG.d.label || 'Track'}`);
 /** What a soloed track is: what the user chose for it, else what its name says, else the last choice. */
-function songPick(source) {
+function songTrackKind(source) {
   const p = SONG.picked?.what !== 'mix' ? SONG.picked : null, id = source.id || source.name, named = msRole(source);
   if (p && (!p.id || p.id === id)) return p.what;
   return anInst(named) ? named : null;
@@ -93,7 +93,7 @@ async function songPoll() {
   try {
     const d = SONG.d, run = d && !d.done ? d.run : -1, r = await api.get(`/api/listen?from=${d?.shorts.length || 0}&run=${run}`), was = SONG.st.state, fresh = r.run !== SONG.run;
     const source = r.source?.name && r.source.id !== 'M' ? r.source : null;
-    const picked = source ? songPick(source) : null;
+    const picked = source ? songTrackKind(source) : null;
     if (picked) SONG.what = picked;
     SONG.st = r; SONG.run = r.run; ytFollow(r);
     if (fresh && r.state === 'running') lvReset();

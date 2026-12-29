@@ -207,7 +207,8 @@ function passes(f, skip = '') {
   if (F.coll === 'new' && f.mtime < Date.now() - 30 * 864e5) return false;
   if (F.coll === 'uad' && !isUAD(f)) return false;
   // Live's own devices: always under "Stock Plugins", elsewhere in the library only with "+ Stock Plugins"
-  if (F.coll === 'stock' && !f.stock) return false;
+  if (F.coll === 'stock' && (!f.stock || f.max)) return false;
+  if (F.coll === 'max' && !f.max) return false;
   if (f.stock && !F.coll && !settings().showStock) return false;
   if (F.coll?.startsWith('c:')) {
     const c = u.collections.find(x => x.id === F.coll.slice(2));
@@ -335,6 +336,7 @@ function renderLib() {
   else if (F.coll === 'new') title = 'Newly installed (30 days)';
   else if (F.coll === 'uad') title = 'UAD Plugins';
   else if (F.coll === 'stock') title = 'Stock Plugins';
+  else if (F.coll === 'max') title = 'Max for Live';
   else if (F.coll === 'hidden') title = 'Hidden';
   else if (F.coll?.startsWith('c:')) title = S.user.collections.find(x => x.id === F.coll.slice(2))?.name || 'Collection';
   const sub = [F.cat && cat(F.cat).label, F.maker].filter(Boolean);
@@ -391,13 +393,14 @@ function renderBanner() {
 function renderSide() {
   const u = S.user, F = S.f;
   const base = S.fams.filter(f => showable(f) && !u.hidden.includes(f.key) && !f.stock);
-  const stockN = S.fams.filter(f => f.stock && !u.hidden.includes(f.key)).length;
+  const own = S.fams.filter(f => f.stock && !u.hidden.includes(f.key)), maxN = own.filter(f => f.max).length, stockN = own.length - maxN;
   const it = (key, label, n, icon, extra = '') => `<button class="item${F.coll === key ? ' on' : ''}" data-coll="${key ?? ''}" ${extra}>${icon}<span class="t">${esc(label)}</span><span class="n">${n}</span></button>`;
   const newCount = base.filter(f => f.mtime >= Date.now() - 30 * 864e5).length;
   let h = `<h4>Library</h4>
     ${it(null, 'All plugins', base.length, svg('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'))}
-    <label class="item chk" title="Show Live's own devices in All plugins and the categories too"><input type="checkbox" id="showStock" ${settings().showStock ? 'checked' : ''}><span class="t">+ Stock Plugins</span><button class="link snap" id="stockShots" title="Take pictures of the stock plugins (in an empty Live set)">${svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>')}Snap</button></label>
+    <label class="item chk" title="Show Live's own and your Max for Live devices in All plugins and the categories too"><input type="checkbox" id="showStock" ${settings().showStock ? 'checked' : ''}><span class="t">+ Stock Plugins</span><button class="link snap" id="stockShots" title="Take pictures of the stock plugins (in an empty Live set)">${svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>')}Snap</button></label>
     ${stockN ? it('stock', 'Stock Plugins', stockN, svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h2M7 13h2M7 17h2M12 9v8M16 9v8"/>')) : ''}
+    ${maxN ? it('max', 'Max for Live', maxN, svg('<circle cx="12" cy="12" r="9"/><path d="M8 15V9l4 4 4-4v6"/>')) : ''}
     ${it('favs', 'Favourites', u.favs.filter(k => S.famBy.has(k)).length, svg('<path d="m12 3 2.6 5.5 6 .8-4.4 4.1 1.1 6L12 16.5l-5.3 2.9 1.1-6-4.4-4.1 6-.8z"/>'), 'data-drop="favs"')}
     ${it('recent', 'Recently loaded', Object.keys(u.lastUsed).filter(k => S.famBy.has(k)).length, svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'))}
     ${newCount ? it('new', 'Newly installed', newCount, svg('<path d="M12 3v18M3 12h18"/>')) : ''}
@@ -635,7 +638,7 @@ function healthPanel(l, H) {
   const n = l.items.length;
   return `<section class="hpanel">${healthHead(l.title, `${n} · ${fmtBytes(H.sum(l.items))}`, l.why, l.del && n ? deleteButton(l.del, n) : '')}
     ${n ? `<table><thead><tr><th>Plugin</th>${l.format ? '<th>Format</th>' : ''}<th>Maker</th>${l.reason ? '<th>Reason</th>' : ''}<th class="num">Size</th><th>Path</th><th></th></tr></thead><tbody>
-      ${l.items.map(({ p, why }) => `<tr><td>${esc(H.fname(p))}</td>${l.format ? `<td><span class="fm">${FMT_LABEL[p.format]}</span></td>` : ''}<td>${esc(p.vendor)}</td>${l.reason ? `<td>${esc(why)}</td>` : ''}<td class="num">${fmtBytes(p.bytes)}</td><td class="p" title="${esc(p.path)}">${esc(p.path)}</td><td><button class="btn sm" data-reveal="${esc(p.path)}">Finder</button></td></tr>`).join('')}
+      ${l.items.map(({ p, why }) => `<tr><td>${esc(H.fname(p))}</td>${l.format ? `<td><span class="fm">${FMT_LABEL[p.format]}</span></td>` : ''}<td>${esc(p.vendor)}</td>${l.reason ? `<td>${esc(why)}</td>` : ''}<td class="num">${fmtBytes(p.bytes)}</td><td class="p" title="${esc(p.path)}">${esc(p.path)}</td><td class="hacts"><button class="btn sm" data-reveal="${esc(p.path)}">Finder</button><button class="btn sm danger" data-hdel="${esc(p.path)}" title="Move this file to the Trash" aria-label="Delete ${esc(H.fname(p))} (${FMT_LABEL[p.format]})">${TRASH}</button></td></tr>`).join('')}
     </tbody></table>` : '<p class="hint">None on this Mac.</p>'}</section>`;
 }
 
@@ -645,6 +648,25 @@ function healthSelect(id) {
   $('#health').scrollTop = 0;
   if (id === 'uad' && !UAD.data && !UAD.busy) return uadCheck();
   renderHealth();
+}
+
+/** Which of these the user has loaded from PlugShelf before, for the question whether to delete them. */
+function usedNote(items) {
+  const used = [...new Set(items.map(p => p.family))].filter(k => S.user.usage[k]).map(k => S.famBy.get(k)?.name || k);
+  return used.length ? ` You have loaded ${items.length === 1 ? 'it' : `${used.length} of them`} from PlugShelf before${items.length === 1 ? '' : `: ${used.slice(0, 8).join(', ')}${used.length > 8 ? ' …' : ''}`}.` : '';
+}
+
+/** Moves one plugin file to the Trash. A file can hold several plugins, and they all go with it. */
+async function trashOne(path) {
+  const H = healthData(), all = (S.lib?.plugins || []).filter(p => p.path === path), p = all[0];
+  if (!p) return;
+  const fmt = FMT_LABEL[p.format], name = `${H.fname(p)} (${fmt})`, names = [...new Set(all.map(x => x.display || x.name))];
+  const others = [...new Set((S.famBy.get(p.family)?.items || []).filter(x => x.path !== path).map(x => FMT_LABEL[x.format]))];
+  const ok = await confirmDlg(`Move ${name} to the Trash?`,
+    `${path} (${fmtBytes(p.bytes)}).${names.length > 1 ? ` This file holds ${names.length} plugins, and all of them go: ${names.slice(0, 12).join(', ')}${names.length > 12 ? ` and ${names.length - 12} more` : ''}.` : ''} ${others.length ? `Still installed as ${others.join(', ')}.` : 'No other format of it is installed.'} Projects that use the ${fmt} version will not find it any more.${usedNote([p])} You can put it back from the Trash. macOS may ask for your admin password.`,
+    'Move to Trash');
+  if (!ok || !await confirmDlg('Really move it to the Trash?', `Last check: ${name} will be moved to the Trash now.`, 'Yes, move it')) return;
+  await runTrash([p], names.length > 1 ? 'plugin file' : name);
 }
 
 /** Moves plugins Live could not use (and broken bundles) to the Trash – after a warning that lists them. */
@@ -1488,10 +1510,10 @@ function cardMenu(f, x, y) {
     { label: 'Add to rack', sub: [...u.racks.map(r => ({ label: r.name, hint: `${r.items.length}`, fn: () => addToRack(r.id, f.key) })), ...(u.racks.length ? ['-'] : []), { label: 'New rack…', fn: () => newRack(f.key) }] },
     '-',
     { label: 'Details', fn: () => openInfo(f.key) },
-    ...(f.items.length ? [{ label: 'Show in Finder', fn: () => reveal((pickItem(f) || f.items[0]).path) }] : []),      // Live's own devices have no file
+    ...(f.items.length || f.path ? [{ label: 'Show in Finder', fn: () => reveal(f.path || (pickItem(f) || f.items[0]).path) }] : []),      // Live's own devices have no file
     ...(hostable(f) ? [{ label: S.pics.thumbs[f.key] ? 'Retake picture' : 'Take picture', fn: () => capture([f.key]) }] : []),
     ...(f.items.some(p => p.format === 'VST3') ? [isOut(f.key) ? { label: 'Use in chains again', fn: async () => { await useAgain([f.key]); toast(`${f.name} is used in chains again.`, 'ok'); } } : { label: 'Does not work here – leave out of chains', fn: () => notWorking(f) }] : []),
-    ...(S.pics.thumbs[f.key] ? [{ label: 'Remove picture', fn: () => deleteThumbs([f.key]) }] : []),
+    ...(S.pics.thumbs[f.key] && !f.max ? [{ label: 'Remove picture', fn: () => deleteThumbs([f.key]) }] : []),
     { label: u.hidden.includes(f.key) ? 'Show again' : 'Hide', fn: () => toggleHidden(f.key) },
   ]);
 }
@@ -1549,7 +1571,17 @@ async function refreshRone(force) {
 }
 
 async function refreshScript() {
-  try { S.script = await api.get('/api/ableton'); } catch { /* ignore */ }
+  try {
+    S.script = await api.get('/api/ableton');
+    // an update of the app may bring a newer script; Live takes it over at once
+    if (window.__plugshelfApp && S.script.installed && !S.script.current && (await api.post('/api/ableton/install')).ok) S.script = await api.get('/api/ableton');
+    // PlugShelf comes along with Live unless the user has said no in Setup
+    const st = S.script;
+    if (window.__plugshelfApp && settings().withLive === undefined && st.installed && st.current) {
+      if (!st.start) st.start = !!(await api.post('/api/ableton/start', { on: true })).ok;
+      if (st.start) { settings().withLive = true; saveUser(); }
+    }
+  } catch { /* ignore */ }
 }
 
 async function pollDaw() {
@@ -1631,7 +1663,11 @@ function bind() {
     qT = setTimeout(() => { if (chainListOn()) return chainSearch(e.target.value); S.f.q = e.target.value; S.sel = 0; if (S.view !== 'lib') show('lib'); else renderLib(); $('#main').scrollTop = 0; }, 70);
   });
   $('#qClear').onclick = () => { $('#q').value = ''; $('#qClear').hidden = true; if (chainListOn()) { chainSearch(''); return $('#q').focus(); } S.f.q = ''; renderLib(); $('#q').focus(); };
-  $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); };
+  $('#tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return;
+    // the first of the two views; a song that is being measured stays in sight
+    if (b.dataset.v === 'chains') settings().chainAlone = false;
+    if (b.dataset.v === 'analysis' && !songRun()) settings().analysisView = 'live';
+    show(b.dataset.v); };
   $('#daw').onclick = () => show('setup');
   $('#rescan').onclick = () => startScan();
   $('#scanStop').onclick = () => api.post('/api/scan/cancel');
@@ -1644,7 +1680,7 @@ function bind() {
 
   $('#sort').onchange = e => { S.f.sort = e.target.value; renderLib(); };
   $('#dblLoad').onchange = e => { settings().dblLoad = e.target.checked; saveUser(); if (!e.target.checked) { S.bigKey = null; S.bigPos = null; } renderLib(); };
-  $('#sideToggle').onclick = () => { if (docked()) settings().dockSide = sideOff(); else settings().sideHidden = !settings().sideHidden; saveUser(); applySide(); };
+  $('#sideToggle').onclick = () => { if (chainListOn()) return toggleTree(); if (docked()) settings().dockSide = sideOff(); else settings().sideHidden = !settings().sideHidden; saveUser(); applySide(); };
   document.addEventListener('keydown', e => { if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); $('#sideToggle').click(); } });
   $('#picsToggle').onclick = () => { settings().pics = !picsOn(); saveUser(); $('#picsToggle').classList.toggle('on', picsOn()); renderLib(); renderDrawer(); };
   $('#capStop').onclick = () => api.post('/api/capture/cancel');
@@ -1941,6 +1977,7 @@ function bindPages() {
     const uk = e.target.closest('[data-uadunkeep]'); if (uk) return uadKeep(uk.dataset.uadunkeep.split('|'), false);
     const ut = e.target.closest('[data-uadtab]'); if (ut) { UAD.tab = ut.dataset.uadtab; return renderHealth(); }
     if (e.target.closest('#trashFailed')) return trashFailed();
+    const one = e.target.closest('[data-hdel]'); if (one) return trashOne(one.dataset.hdel);
     if (e.target.closest('#trashIntel')) return trashIntel();
   });
   $('#setup').addEventListener('change', e => { if (e.target.id === 'updateCheck') { settings().updateCheck = e.target.checked; saveUser(); } });
@@ -2007,6 +2044,7 @@ function bindPages() {
       const on = e.target.checked;
       try {
         const r = await api.post('/api/ableton/start', { on });
+        if (r.ok) { settings().withLive = on; saveUser(); }
         toast(r.ok ? on ? 'From the next start of Live on, PlugShelf comes along.' : 'PlugShelf no longer starts with Live.' : r.msg, r.ok ? 'ok' : 'err');
         S.script = await api.get('/api/ableton');
       } catch { toast('PlugShelf could not save this.', 'err'); }
@@ -2028,7 +2066,7 @@ function onKey(e) {
   if (e.key === 'F5' || (e.key === 'r' && e.metaKey && e.shiftKey)) { e.preventDefault(); startScan(); return; }
   if (e.key === 'Escape') {
     if (!$('#menu').hidden) return closeAll();
-    if (chainListOn()) { if (CL.q) { $('#q').value = ''; $('#qClear').hidden = true; chainSearch(''); } else if (inField) document.activeElement.blur(); else if (!docked()) setChainView('chain'); return; }
+    if (chainListOn()) { if (CL.q) { $('#q').value = ''; $('#qClear').hidden = true; chainSearch(''); } else if (inField) document.activeElement.blur(); return; }
     if (S.f.q) { $('#q').value = ''; $('#qClear').hidden = true; S.f.q = ''; renderLib(); return; }
     if (S.drawer) { S.drawer = null; renderDrawer(); renderSide(); return; }
     if (inField) document.activeElement.blur();

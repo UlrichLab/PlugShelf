@@ -13,11 +13,9 @@ async function dockSend(body) {
   if (S.view === 'setup') renderSetup();
   return dockState;
 }
-/** The user's choice. In Live: the panel comes as soon as Live is in front. */
+/** The user's choice for now; Setup says how PlugShelf opens. In Live: the panel comes as soon as Live is in front. */
 async function setDock(on) {
   if (!window.__plugshelfApp) return;
-  settings().dock = on;
-  saveUser();
   const r = await dockSend({ on, front: true });
   if (on && r?.ok && !r.live) toast('Ableton Live is not open. PlugShelf moves over its browser as soon as Live is in front.', '');
   if (on && !r?.ok) toast('PlugShelf could not change the view.', 'err');
@@ -28,7 +26,12 @@ function dockChanged(on) {
   document.body.classList.toggle('docked', on);
   // the keyboard stays with Live until the user clicks into a field
   if (on) document.activeElement?.blur();
-  if (on && !DOCK_VIEWS.includes(S.view)) { dockBack = S.view; show('lib'); } else if (!on && dockBack) { const v = dockBack; dockBack = ''; if (S.view === 'lib') show(v); } else if (S.lib) show(S.view);
+  const open = CL.open;
+  CL.open = null; CL.drawn = null;      // the rows look different here and there, and a chain unfolded in the list belongs to the narrow view only
+  if (on && !DOCK_VIEWS.includes(S.view)) { dockBack = S.view; show('lib'); }
+  else if (S.lib) { const v = !on && dockBack && S.view === 'lib' ? dockBack : S.view; if (!on) dockBack = ''; show(v); }
+  // the chain unfolded there is the one shown here
+  if (!on && open && S.view === 'chains') { const i = CL.rows.findIndex(r => r.key === open); if (i >= 0) selectChain(i); }
   S.bigKey = null; S.bigPos = null;
   if (on && S.drawer) { S.drawer = null; renderDrawer(); }
   applySide();
@@ -51,7 +54,7 @@ renderLib = function (...a) { const r = _renderLibDock(...a); if (docked() && S.
 // what needs room opens the window
 const _showDock = show;
 show = function (v) {
-  if (docked() && !DOCK_VIEWS.includes(v)) { dockBack = v; setDock(false); return; }
+  if (docked() && !DOCK_VIEWS.includes(v)) { dockBack = v; dockSend({ window: true }); return; }
   if (S.view === 'analysis' && v !== 'analysis') songQuiet();
   _showDock(v);
   document.body.classList.toggle('nolib', v !== 'lib');      // the sidebar and the sorting belong to the library
@@ -59,8 +62,10 @@ show = function (v) {
 
 /** Without the permission the panel cannot see how wide the browser is: said where it shows, until it is given or waved away. */
 let askTimer = 0;
+// macOS can forget the permission with an update, so a "no" counts for one version
+const askedFor = () => settings().seenVersion || true;
 function dockAskBar() {
-  const need = docked() && dockState?.ok && !dockState.trusted && !settings().dockAskOff;
+  const need = docked() && dockState?.ok && !dockState.trusted && settings().dockAskOff !== askedFor();
   $('#dockAskBar').hidden = !need;
   clearTimeout(askTimer);
   if (need) askTimer = setTimeout(async () => { await dockSend(); dockAskBar(); }, 2000);
@@ -69,25 +74,26 @@ function dockAskBar() {
 /** Setup: which view, the permission that makes it follow exactly, and the shortcut. */
 function dockBox() {
   if (!window.__plugshelfApp) return '';
-  const on = !!settings().dock, r = dockState || {}, key = dockKeyOn();
+  const r = dockState || {}, on = !!r.on, key = dockKeyOn();
   return `<div class="box stripbox" id="dockBox">
       <h2>View</h2>
       <div class="ssel" role="group" aria-label="View">${[[0, 'Normal window'], [1, 'Over Live’s browser']].map(([v, l]) => `<button data-dock="${v}" class="${!!v === on ? 'on' : ''}" aria-pressed="${!!v === on}">${l}</button>`).join('')}</div>
       <div class="sbtext"><p>Over Live’s browser, PlugShelf lies on Live’s window like a part of it, as long as that browser is open.</p>${r.ok && !r.trusted ? '<p class="sbbad">For the exact place, macOS has to allow PlugShelf to see Live’s window. Until then, drag its edges once to fit.</p>' : ''}</div>
-      <div class="sbdo">${r.ok && !r.trusted ? '<button class="btn sm" id="dockAsk">Allow…</button>' : ''}<label class="check"><input type="checkbox" id="dockKey" ${key ? 'checked' : ''}> Shortcut ${esc(r.label || '⌃⌥B')}</label>${key && r.ok && !r.key ? '<span class="tag warn">taken by another app</span>' : ''}</div>
+      <div class="sbdo">${r.ok && !r.trusted ? '<button class="btn sm" id="dockAsk">Allow…</button>' : ''}<label class="check"><input type="checkbox" id="dockOpen" ${opensInLive() ? 'checked' : ''}> Open over Live’s browser</label><label class="check"><input type="checkbox" id="dockKey" ${key ? 'checked' : ''}> Shortcut ${esc(r.label || '⌃⌥B')}</label>${key && r.ok && !r.key ? '<span class="tag warn">taken by another app</span>' : ''}</div>
     </div>`;
 }
-/** Called once at the start: the shortcut, and the view of the last time. */
+const opensInLive = () => settings().dockOpen !== false;
+/** Called once at the start: the shortcut, and the view. */
 async function startDock() {
   if (!window.__plugshelfApp) return;
-  const r = await dockSend({ key: dockKeyOn(), ...(settings().dock ? { on: true } : {}) });
+  const r = await dockSend({ key: dockKeyOn(), ...(opensInLive() ? { on: true, open: true } : {}) });
   // a page that was loaded anew while it lies over the browser
   if (r?.docked) dockChanged(true); else dockButton();
 }
 (function () {
   $('#dockBtn').onclick = () => setDock(!docked());
   $('#dockAskGo').onclick = () => dockSend({ ask: true });
-  $('#dockAskNo').onclick = () => { settings().dockAskOff = true; saveUser(); dockAskBar(); };
+  $('#dockAskNo').onclick = () => { settings().dockAskOff = askedFor(); saveUser(); dockAskBar(); };
   $('#dockSide').onclick = () => $('#sideToggle').click();
   $('#dockMore').onclick = e => {
     const b = e.currentTarget.getBoundingClientRect();
@@ -100,6 +106,7 @@ async function startDock() {
     if (e.target.id === 'dockAsk') dockSend({ ask: true });
   });
   $('#setup').addEventListener('change', async e => {
+    if (e.target.id === 'dockOpen') { settings().dockOpen = e.target.checked; saveUser(); }
     if (e.target.id !== 'dockKey') return;
     settings().dockKey = e.target.checked; saveUser();
     await dockSend({ key: e.target.checked }); dockButton();

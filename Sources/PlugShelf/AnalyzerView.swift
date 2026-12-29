@@ -1,3 +1,4 @@
+import Accelerate
 import AppKit
 import Metal
 import MetalKit
@@ -18,6 +19,8 @@ struct AnalyzerLook: Codable, Equatable {
     var plot = true, corr = true, stereoWide = 118.0, levelsWide = 148.0, loudWide = 270.0, low = 0.45, loudScale = "fit", polar = false
     /// The marked frequencies: those that stand out now, or on average.
     var peaksNow = true
+    /// A click takes hold of a curve instead of marking a peak.
+    var pick = false
     /// What an older version has saved lacks the newer fields: those keep what they are here.
     static func read(_ d: Data?) -> AnalyzerLook {
         guard let d, let saved = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let own = try? JSONEncoder().encode(AnalyzerLook()),
@@ -126,28 +129,122 @@ struct Polar {
     }
 }
 /// A track as it lies over the others, in its own colour.
-struct AnalyzerLayer { let number: Int, name: String, tint: SIMD4<Float>, strand: Strand, offset: Double; var smooth = 0.0, sides = AnalyzerLook.Sides.both }
-/// Where two tracks are in each other's way: both strong at the same frequency.
-enum Overlap {
-    /// 0 … 1 for every filter. `rows`: the average level of each track in dB, already moved by its offset.
-    static func of(_ rows: [[Float]]) -> [Float] {
-        let n = FilterBank.count, use = rows.filter { $0.count == n && ($0.max() ?? -150) > -90 }
-        guard use.count > 1 else { return [Float](repeating: 0, count: n) }
-        let floor = use.map { ($0.max() ?? 0) - 30 }
-        return (0..<n).map { i in
-            var a: Float = -200, b: Float = -200
-            for k in use.indices where use[k][i] > floor[k] { let v = use[k][i]; if v > a { b = a; a = v } else if v > b { b = v } }
-            return b > -199 ? max(0, 1 - (a - b) / 12) : 0
+struct AnalyzerLayer { let number: Int, name: String, tint: SIMD4<Float>, strand: Strand, offset: Double; var smooth = 0.0, sides = AnalyzerLook.Sides.both, id = "", above: [String] = [] }
+/// How much of a track's loudness the others take away. Nothing of it is our own: the model of partial loudness by Moore, Glasberg and Baer
+/// (J. Audio Eng. Soc. 45, 1997, equations 17 to 20) with ear, filters and frequency scale of ANSI S3.4-2007, as the open github.com/deeuu/loudness describes them.
+/// What is shown, the loudness alone less the loudness beside the others, is what masking meters call loudness loss.
+enum Masking {
+    struct Place: Equatable { var from: Double, to: Double, who: Int, by: Int }
+    /// The model needs to know how loud it is listened to: −20 dBFS as 83 dB SPL, the level mixing rooms are set to.
+    static let playback = 103.0
+    static let count = 75, pool = 8
+    static func hz(_ cam: Double) -> Double { (pow(10, cam / 21.366) - 1) / 0.004368 }
+    static func cam(_ hz: Double) -> Double { 21.366 * log10(0.004368 * hz + 1) }
+    static let middles = (0..<count).map { hz(1.8 + Double($0) / 2) }, edges = (0...count).map { max(20, hz(1.55 + Double($0) / 2)) }
+    /// The spectrum in parts of 1/24 octave.
+    static let parts = (0..<FilterBank.count / pool).map { FilterBank.hz((Double($0) + 0.5) * Double(pool) - 0.5) }
+    private static func table(_ x: [Double], _ y: [Double], _ f: Double) -> Double {
+        guard f > x[0] else { return y[0] }; guard let i = x.firstIndex(where: { $0 >= f }) else { return y.last! }
+        return y[i - 1] + (y[i] - y[i - 1]) * log(f / x[i - 1]) / log(x[i] / x[i - 1])
+    }
+    /// From the free field in front of the head to the inner ear, in dB.
+    private static let ear: [Double] = {
+        let f: [Double] = [20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 750, 800, 1000, 1250, 1500, 1600, 2000, 2500, 3000, 3150, 4000, 5000, 6000, 6300, 8000, 9000, 10000, 11200, 12500, 14000, 15000, 16000, 18000, 20000]
+        let outer: [Double] = [0, 0, 0, 0, 0, 0, 0, 0, 0.1, 0.3, 0.5, 0.9, 1.4, 1.6, 1.7, 2.5, 2.7, 2.6, 2.6, 3.2, 5.2, 6.6, 12, 16.8, 15.3, 15.2, 14.2, 10.7, 7.1, 6.4, 1.8, -0.9, -1.6, 1.9, 4.9, 2, -2, 2.5, 2.5, 2.5]
+        let middle: [Double] = [-39.6, -32, -25.85, -21.4, -18.5, -15.9, -14.1, -12.4, -11, -9.6, -8.3, -7.4, -6.2, -4.8, -3.8, -3.3, -2.9, -2.6, -2.6, -4.5, -5.4, -6.1, -8.5, -10.4, -7.3, -7, -6.6, -7, -9.2, -10.2, -12.2, -10.8, -10.1, -12.7, -15, -18.2, -23.8, -32.3, -45.5, -50]
+        return parts.map { table(f, zip(outer, middle).map(+), $0) }
+    }()
+    /// Of every band: the threshold in quiet, the ratio to a masker at which a sound is just heard, and the shape of the compression.
+    private static let shape: [(quiet: Float, k: Float, g: Float, a: Float, alpha: Float)] = middles.map { f in
+        let x: [Double] = [50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 750, 1000]
+        let quiet = table(x, [28.2539, 23.709, 19.3287, 15.7288, 12.6818, 9.9515, 8.0098, 6.496, 5.3017, 4.3888, 3.73, 3.73, 3.73, 3.73], f)
+        let k = table(x, [13.5041, 10.0394, 7.1253, 4.9186, 3.127, 1.5425, 0.4028, -0.5127, -1.2692, -1.8837, -2.328, -2.67, -2.8507, -3], f)
+        let a = table(x, [8.8473, 7.7117, 6.8734, 6.2441, 5.7643, 5.3963, 5.1717, 5.0115, 4.8876, 4.7893, 4.721, 4.721, 4.721, 4.721], f)
+        let alpha = table(x, [0.2652, 0.2507, 0.2377, 0.2278, 0.22, 0.2134, 0.209, 0.2057, 0.2031, 0.2013, 0.2, 0.2, 0.2, 0.2], f)
+        return (Float(pow(10, quiet / 10)), Float(pow(10, k / 10)), Float(pow(10, (3.73 - quiet) / 10)), Float(a), Float(alpha))
+    }
+    /// The filters lie closer than they are wide: the power in each part, every sound counted once, as it reaches the inner ear.
+    static func power(_ p: [Float], _ d: FilterBank.Detail) -> [Float] {
+        parts.indices.map { i in
+            let hz = parts[i], sum = p[i * pool..<(i + 1) * pool].reduce(0, +)
+            return sum * Float(hz * log(2) / Double(FilterBank.perOctave) / d.width(hz) * pow(10, (playback + ear[i]) / 10))
         }
     }
-    /// The widest places, low to high.
-    static func ranges(_ o: [Float], most: Int = 3) -> [(Double, Double)] {
-        var found: [(Int, Int, Float)] = [], from = -1, sum: Float = 0, gap = 0
-        for i in 0...o.count {
-            if i < o.count, o[i] > 0.35 { if from < 0 { from = i; sum = 0 }; sum += o[i]; gap = 0 }
-            else if from >= 0 { gap += 1; if gap > 12 || i == o.count { let to = i - gap; if to - from >= 16 { found.append((from, to, sum)) }; from = -1 } }
+    /// What the filters of the ear pass on of each track. They get wider with the level of everything that sounds, `all`.
+    static func excite(_ e: [[Float]], all: [Float]) -> [[Float]] {
+        let cams = parts.map(cam), level = parts.indices.map { i -> Double in
+            var sum: Float = 0; for j in max(0, i - 40)...min(parts.count - 1, i + 40) where abs(cams[j] - cams[i]) <= 0.5 { sum += all[j] }
+            return max(-100, 10 * log10(Double(max(sum, 1e-10)))) - 51
         }
-        return found.sorted { $0.2 > $1.2 }.prefix(most).sorted { $0.0 < $1.0 }.map { (FilterBank.hz(Double($0.0)), FilterBank.hz(Double($0.1))) }
+        let one = 4000 / (24.673 * (4.368 + 1))
+        var out = e.map { _ in [Float](repeating: 0, count: count) }
+        for b in 0..<count {
+            let f = middles[b], p = 4 * f / (24.673 * (0.004368 * f + 1))
+            for i in parts.indices {
+                let g = (parts[i] - f) / f; if g > 2 { break }
+                let x = g < 0 ? -max(0.1, p - 0.35 * p / one * level[i]) * g : p * g
+                guard x < 20 else { continue }
+                let w = Float((1 + x) * exp(-x)); for t in e.indices { out[t][b] += w * e[t][i] }
+            }
+        }
+        return out
+    }
+    /// The loudness of a sound in one band beside a noise.
+    static func loudness(_ sound: Float, beside noise: Float, _ b: Int) -> Float {
+        guard sound > 1e-10 else { return 0 }
+        let s = shape[b], heard = s.k * noise + s.quiet, c: Float = 0.046871, low = pow(s.a, s.alpha)
+        func f(_ e: Float) -> Float { sound + noise > 1e10 ? pow(e / 1.04e6, 0.5) : pow(e * s.g + s.a, s.alpha) - low }
+        let quiet = pow(s.quiet * s.g + s.a, s.alpha) - low
+        if sound >= heard { return max(0, c * (f(sound + noise) - (f(noise + heard) - quiet) * pow(heard / sound, 0.3))) }
+        return c * pow(2 * sound / (sound + heard), 1.5) * quiet / (f(noise + heard) - f(noise)) * (f(sound + noise) - f(noise))
+    }
+    /// For every track the loudness of its bands alone, and how much of it is lost beside the others. `others`: which tracks count against it.
+    static func of(_ e: [[Float]], others: [[Int]]) -> (loud: [[Float]], lost: [[Float]], heard: [[Float]]) {
+        guard !e.isEmpty else { return ([], [], []) }
+        let x = excite(e, all: e.dropFirst().reduce(e[0]) { vDSP.add($0, $1) })
+        let loud = x.map { t in t.indices.map { loudness(t[$0], beside: 0, $0) } }
+        return (loud, x.indices.map { k in (0..<count).map { b in
+            let n = others[k].reduce(Float(0)) { $0 + x[$1][b] }
+            return n > 0 ? max(0, loud[k][b] - loudness(x[k][b], beside: n, b)) : 0
+        } }, x)
+    }
+    /// What counts against each track: not the group it is in or the tracks in it, for that is the same sound; and of a group and a track in it only the group.
+    static func others(_ l: [AnalyzerLayer]) -> [[Int]] {
+        l.indices.map { k in
+            let free = l.indices.filter { $0 != k && !l[$0].above.contains(l[k].id) && !l[k].above.contains(l[$0].id) }
+            return free.filter { j in !free.contains { l[j].above.contains(l[$0].id) } }
+        }
+    }
+}
+/// The loss over the last seconds: a kick that hides the bass for a moment is not the same as one that always does.
+struct Masked {
+    static let seconds = 3.0
+    private var loud: [[Float]] = [], lost: [[Float]] = [], heard: [[Float]] = [], others: [[Int]] = []
+    var isEmpty: Bool { loud.isEmpty }
+    /// `e`: the power of every track; `k`: how much this moment counts.
+    mutating func take(_ e: [[Float]], _ o: [[Int]], _ k: Float) {
+        let n = Masking.of(e, others: o); others = o
+        guard loud.count == e.count else { loud = n.loud; lost = n.lost; heard = n.heard; return }
+        func mix(_ a: inout [[Float]], _ b: [[Float]]) { for i in a.indices { for j in a[i].indices { a[i][j] += (b[i][j] - a[i][j]) * k } } }
+        mix(&loud, n.loud); mix(&lost, n.lost); mix(&heard, n.heard)
+    }
+    /// 0 … 1 for every band: the loudness lost, beside the loudest band of the same track; and whose it is.
+    var rows: [(value: Float, who: Int)] {
+        // 0.003 sone is the threshold of hearing: half a step of the scale, two ears
+        let most = loud.map { $0.reduce(0, +) > 0.003 ? $0.max() ?? 0 : 0 }
+        return isEmpty ? [] : (0..<Masking.count).map { b in loud.indices.map { (most[$0] > 0 ? lost[$0][b] / most[$0] : 0, $0) }.max { $0.0 < $1.0 }! }
+    }
+    /// The three places with the most, low to high.
+    var places: [Masking.Place] {
+        let r = rows; var found: [(Masking.Place, Float)] = [], b = 0
+        while b < r.count {
+            guard r[b].value > 0.4 else { b += 1; continue }
+            var e = b, sum: Float = 0; let who = r[b].who
+            while e < r.count, r[e].value > 0.4, r[e].who == who { sum += r[e].value; e += 1 }
+            let by = others[who].max { x, y in heard[x][b..<e].reduce(0, +) < heard[y][b..<e].reduce(0, +) } ?? who
+            found.append((.init(from: Masking.edges[b], to: Masking.edges[e], who: who, by: by), sum)); b = e
+        }
+        return found.sorted { $0.1 > $1.1 }.prefix(3).map(\.0).sorted { $0.from < $1.from }
     }
 }
 /// A curve to compare with: how loud every sixth of an octave from 20 Hz is, where a flat line is pink noise.
@@ -385,12 +482,12 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         var live: [[Float]] = [], energy: [[Float]] = [], hold: [[Float]] = []
         var stage: [(at: Float, wide: Float, power: Float, against: Float)] = [], calm: [(at: Float, wide: Float, power: Float, against: Float)] = []
         var levels = Analyzer.Levels(), trace: [SIMD2<Float>] = [], seconds = 0.0
-        var layers: [(live: [[Float]], energy: [[Float]], hold: [[Float]])] = [], overlap: [Float] = []
+        var layers: [(live: [[Float]], energy: [[Float]], hold: [[Float]])] = [], masked = Masked()
         var stills: [(energy: [[Float]], hold: [[Float]])] = [], diff: [Float] = [], ends: [(name: String, tint: SIMD4<Float>)] = []
     }
     private struct Boxes { var plot = CGRect.zero, stereo: CGRect?, bars: CGRect?, table: CGRect?, corr: CGRect?, scope: CGRect?, polar: CGRect?, loud: CGRect?, gaps: [(at: CGRect, left: AnalyzerPanes.Pane?, right: AnalyzerPanes.Pane?)] = [] }
     let source: Analyzer, painter: AnalyzerRenderer
-    var look = AnalyzerLook() { didSet { source.curves.fall = look.fall; scale.range = look.range; renew = true; if look.peaksNow != oldValue.peaksNow { marks = []; calm = [] }; arrange() } }
+    var look = AnalyzerLook() { didSet { source.curves.fall = look.fall; scale.range = look.range; renew = true; if look.peaksNow != oldValue.peaksNow { marks = []; calm = [] }; if !look.pick { picked = nil }; arrange() } }
     var reference: AnalyzerReference? { didSet { rediff = true; stale = true; stir() } }
     /// A few times a second while it draws.
     var beat: (() -> Void)?
@@ -399,7 +496,9 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
     /// The tracks on top of each other, and whether the master is there as well.
     var layers: [AnalyzerLayer] = [] { didSet {
         // the same tracks once more: nothing is taken away, or the picture would flicker
-        if !oldValue.elementsEqual(layers, by: { $0.strand === $1.strand }) { frame_.layers = []; frame_.overlap = []; marks = []; calm = [] }
+        if !oldValue.elementsEqual(layers, by: { $0.strand === $1.strand }) { frame_.layers = []; frame_.masked = Masked(); marks = []; calm = []; picked = nil }
+        // other levels or sides are another comparison, also in a pause
+        else if !oldValue.elementsEqual(layers, by: { $0.sides == $1.sides && $0.offset == $1.offset && $0.above == $1.above }) { frame_.masked = Masked() }
         renew = true; stale = true; stir()
     } }
     var master = true { didSet { stale = true; stir() } }
@@ -419,9 +518,10 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
     var compared: [String] { differs ? frame_.ends.map(\.name) : [] }
     /// The difference in dB at a frequency.
     func difference(at hz: Double) -> Double? { let i = Int(FilterBank.band(hz).rounded()); return frame_.diff.indices.contains(i) && !frame_.diff[i].isNaN ? Double(frame_.diff[i]) : nil }
-    /// Where the tracks shown are in each other's way.
-    var overlaps: [(Double, Double)] { averages && !differs ? Overlap.ranges(frame_.overlap) : [] }
-    /// The overlap and the marked frequencies come from the average. In a pause they only make sense while that average, Energy, is to be seen as well.
+    /// Where a track shown is hidden by the others.
+    var hides: [Masking.Place] { averages && !differs ? frame_.masked.places : [] }
+    private var maskedAt = 0.0
+    /// The masking and the marked frequencies come from the average. In a pause they only make sense while that average, Energy, is to be seen as well.
     var averages: Bool { look.energy || source.moving }
     private(set) var scale = AnalyzerScale()
     private var boxes = Boxes(), frame_ = Frame(), count = 0, until = Date(), cursor: CGPoint?, lift: Double?
@@ -444,7 +544,10 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
     private(set) var pins: [Pin] = [] { didSet { stale = true; stir() } }
     /// What lies dark behind the labels of the marks.
     private var plates: [CGRect] = []
-    private var press: CGPoint?, unpinned: [Pin]?
+    private var press: CGPoint?, unpinned: [Pin]?, unpicked: Int??
+    /// The curve the user has taken hold of, 0 the master, and how it was at that moment. It lies in front of the others until it is let go; they, and its own curve, go on.
+    private(set) var picked: Int? { didSet { if picked != oldValue { grip = held?.live ?? []; stale = true; stir() } } }
+    private(set) var grip: [[Float]] = []
     /// Ranges of the stereo picture: 24 in every octave.
     static let rows = 240
     private static let near = (0...7).map { exp(-Float($0 * $0) / 12) }
@@ -453,6 +556,7 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
     /// How much of a warning a row is: a wide bass is one, and at every frequency what cancels itself out in mono.
     static func warns(_ row: Int, _ wide: Float, _ against: Float = 0) -> Float { max(bass[row] * min(1, max(0, (wide - 0.2) / 0.25)), min(1, max(0, (against - 0.15) / 0.25))) }
     static let ground = SIMD4<Float>(0.066, 0.066, 0.066, 1), orange = SIMD4<Float>(1, 0.682, 0.329, 1), blue = SIMD4<Float>(0.42, 0.72, 1, 1), white = SIMD4<Float>(1, 1, 1, 1)
+    static let light = SIMD4<Float>(0.85, 0.85, 0.85, 1)
 
     /// Letters on top of the picture; they change far less often than it does.
     final class Overlay: NSView {
@@ -465,6 +569,7 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
     init(_ source: Analyzer, _ painter: AnalyzerRenderer) {
         self.source = source; self.painter = painter
         super.init(frame: NSRect(x: 0, y: 0, width: 1000, height: 460), device: painter.device)
+        colorspace = CGColorSpace(name: CGColorSpace.sRGB)               // as the list below, or the same colour is a stronger one here
         colorPixelFormat = AnalyzerRenderer.format; sampleCount = AnalyzerRenderer.samples; preferredFramesPerSecond = 60
         clearColor = MTLClearColor(red: 0.106, green: 0.106, blue: 0.106, alpha: 1); delegate = self
         text.wantsLayer = true; addSubview(text); text.paint = { [unowned self] _ in letters() }
@@ -579,8 +684,18 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
             let c = layers[k].strand.curves, p = layers[k].sides.parts, live = p.map { row(c.live($0), k) }
             return slow ? (live, p.map { row(c.energy($0), k) }, p.map { row(c.hold($0), k) }) : (live, frame_.layers[k].energy, frame_.layers[k].hold)
         }
-        // where they meet is what was measured, however smooth the curves are drawn; of a track that shows one side only, that side counts
-        if slow { frame_.overlap = Overlap.of(layers.indices.map { k in let p = layers[k].sides.parts, one = p.count == 1; return one && layers[k].smooth == 0 ? frame_.layers[k].energy[0] : row(layers[k].strand.curves.energy(one ? p[0] : .all), k, 0) }) }
+        guard layers.count > 1, frame_.masked.isEmpty || count % 12 == 0 else { return }
+        // what was measured, however smooth the curves are drawn; of a track that shows one side only, that side counts. The first look is at the average, then moment by moment;
+        // in a pause no time goes by
+        let t = layers.map(\.strand.curves.seconds).max() ?? 0, first = frame_.masked.isEmpty; if t < maskedAt { maskedAt = 0 }
+        guard first || t > maskedAt else { return }
+        let e = layers.map { l in
+            let p = l.sides.parts.count == 1 ? l.sides.parts[0] : .all, c = l.strand.curves; var x = first ? c.energy(p) : c.recent(p)
+            // the sides of a mono sound are only what the calculation rounds off
+            if p != .all { let all = first ? c.energy(.all) : c.recent(.all); for i in x.indices where x[i] < all[i] * 1e-6 { x[i] = 0 } }
+            return vDSP.multiply(Float(pow(10, l.offset / 10)), Masking.power(x, source.detailNow))
+        }
+        frame_.masked.take(e, Masking.others(layers), Float(1 - exp((maskedAt - t) / Masked.seconds))); maskedAt = t
     }
     private func subtract() {
         rediff = false
@@ -610,27 +725,39 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         if !s.box.isEmpty, !differs { for v in stride(from: 0.0, through: -s.range, by: -10) { back.rect(CGRect(x: s.box.minX, y: s.y(v).rounded(), width: s.box.width, height: 1), v.truncatingRemainder(dividingBy: 20) == 0 ? strong : faint) } }
         if differs { contrast(&back, &front) } else {
         if master { compare(&back) }
-        // under tracks the master is only a thin line: they are what is compared
-        if master && !layers.isEmpty { for (i, l) in frame_.live.enumerated() { curves.append(.init(kind: .line, db: l, width: 1.2, alpha: i == 0 ? 0.4 : 0.22, tint: AnalyzerView.white)) } }
-        for i in frame_.live.indices where master && layers.isEmpty {
-            let own: SIMD4<Float>? = parts.count == 1 ? (look.rainbow ? nil : AnalyzerView.orange) : i == 0 ? AnalyzerView.orange : AnalyzerView.blue
+        // Every curve keeps its place, the one held as well. All lines lie over all areas, and of two curves the main one on top, or what is in front would change the colours.
+        var lines: [AnalyzerRenderer.Curve] = [], edge: [AnalyzerRenderer.Curve] = []
+        /// As it was when it was taken: nearly solid with a white edge, and pale over it how it goes on.
+        func hold(_ live: [[Float]], _ tint: SIMD4<Float>?, solid: Float = 0.88) {
+            let c = { (i: Int) in i == 0 ? tint : tint.map(AnalyzerView.pale) }
+            for (i, l) in grip.enumerated().reversed() { curves.append(.init(kind: .fill, db: l, width: 0, alpha: i == 0 ? solid : 0.5, tint: c(i))); edge.append(.init(kind: .line, db: l, width: i == 0 ? 1.5 : 1, alpha: 1, tint: AnalyzerView.white)) }
+            let own = AnalyzerView.pale(tint ?? AnalyzerView.white)
+            for l in live.reversed() { curves.append(.init(kind: .fill, db: l, width: 0, alpha: 0.35 * solid / 0.88, tint: own)); lines.append(.init(kind: .line, db: l, width: 1, alpha: 0.7, tint: own)) }
+        }
+        var over = false                          // the held curve is already drawn: what comes after it lies on it
+        if picked == 0, let h = held { hold(h.live, h.tint, solid: layers.isEmpty ? 0.88 : 0.45); over = true }
+        // under tracks the master is only a line: it holds all of them and would cover them
+        else if master && !layers.isEmpty { for (i, l) in frame_.live.enumerated().reversed() { lines.append(.init(kind: .line, db: l, width: 1.5, alpha: i == 0 ? 0.6 : 0.3, tint: AnalyzerView.light)) } }
+        else if master { for i in frame_.live.indices.reversed() {
+            let own: SIMD4<Float>? = i > 0 ? AnalyzerView.blue : parts.count == 1 && look.rainbow ? nil : AnalyzerView.orange
             curves.append(.init(kind: .fill, db: frame_.live[i], width: 0, alpha: parts.count == 1 ? 0.62 : 0.4, tint: own))
-            curves.append(.init(kind: .line, db: frame_.live[i], width: 1, alpha: 0.75, tint: own))
-        }
-        for i in frame_.live.indices where master && layers.isEmpty && frame_.seconds > 0 {
-            let own: SIMD4<Float>? = parts.count == 1 ? (look.rainbow ? nil : AnalyzerView.orange) : i == 0 ? AnalyzerView.orange : AnalyzerView.blue
-            if look.hold { curves.append(.init(kind: .line, db: frame_.hold[i], width: parts.count == 1 ? 1.6 : 1.2, alpha: 1, tint: own)) }
-            if look.energy { curves.append(.init(kind: .dash, db: frame_.energy[i], width: 2, alpha: 1, tint: own)) }
-        }
+            lines.append(.init(kind: .line, db: frame_.live[i], width: 1, alpha: 0.75, tint: own))
+            if look.hold, frame_.seconds > 0 { lines.append(.init(kind: .line, db: frame_.hold[i], width: parts.count == 1 ? 1.6 : 1.2, alpha: 1, tint: own)) }
+            if look.energy, frame_.seconds > 0 { lines.append(.init(kind: .dash, db: frame_.energy[i], width: 2, alpha: 1, tint: own)) }
+        } }
+        // from three tracks on the averages of all are too much: only that of the one under the mouse
+        let near = layers.count > 2 ? cursor.flatMap(under) : nil
         for (k, f) in frame_.layers.enumerated() where k < layers.count {
+            if layers[k].number == picked { hold(f.live, layers[k].tint); over = true; continue }
             // the second of two curves, the sides or the right, is a paler one
-            for i in f.live.indices {
+            for i in f.live.indices.reversed() {
                 let c = i == 0 ? layers[k].tint : AnalyzerView.pale(layers[k].tint)
-                curves.append(.init(kind: .fill, db: f.live[i], width: 0, alpha: i == 0 ? 0.42 : 0.25, tint: c)); curves.append(.init(kind: .line, db: f.live[i], width: 1.2, alpha: 0.9, tint: c))
-                if look.energy, i < f.energy.count { curves.append(.init(kind: .dash, db: f.energy[i], width: 1.8, alpha: 1, tint: c)) }
-                if look.hold && layers.count == 1, i < f.hold.count { curves.append(.init(kind: .line, db: f.hold[i], width: 1.4, alpha: 0.8, tint: c)) }
+                curves.append(.init(kind: .fill, db: f.live[i], width: 0, alpha: over ? 0.08 : i == 0 ? 0.42 : 0.15, tint: c)); lines.append(.init(kind: .line, db: f.live[i], width: 1.2, alpha: 0.95, tint: c))
+                if look.energy, picked == nil, layers.count < 3 || near == layers[k].number, i < f.energy.count { lines.append(.init(kind: .dash, db: f.energy[i], width: 1.8, alpha: 1, tint: c)) }
+                if look.hold && layers.count == 1, i < f.hold.count { lines.append(.init(kind: .line, db: f.hold[i], width: 1.4, alpha: 0.8, tint: c)) }
             }
         }
+        curves += lines + edge
         for (k, f) in frame_.stills.enumerated() where k < stills.count {
             for i in f.energy.indices {
                 let c = i == 0 ? stills[k].tint : AnalyzerView.pale(stills[k].tint)
@@ -640,21 +767,30 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         }
         clash(&front)
         }
-        if look.peaks, averages, !differs { for m in marks { guard let db = height(m) else { continue }; let hz = FilterBank.hz(Double(m.band)), x = s.x(hz), y = s.y(db + tilt(hz)); if db > -s.range, s.box.contains(CGPoint(x: x, y: y)) { dot(&front, x, y, m.tint) } } }
+        for p in tops { front.rect(CGRect(x: p.at.x - 0.5, y: p.at.y - 8, width: 1, height: 8), AnalyzerView.orange); dot(&front, p.at.x, p.at.y, AnalyzerView.orange, 3.6) }
+        if look.peaks, averages, !differs, picked == nil { for m in marks { guard let db = height(m) else { continue }; let hz = FilterBank.hz(Double(m.band)), x = s.x(hz), y = s.y(db + tilt(hz)); if db > -s.range, s.box.contains(CGPoint(x: x, y: y)) { dot(&front, x, y, m.tint) } } }
         for p in pins { if let (at, _, c) = spot(p) {
             front.rect(CGRect(x: at.x.rounded(), y: at.y, width: 1, height: max(0, s.box.maxY - at.y)), c * SIMD4(1, 1, 1, 0.35)); dot(&front, at.x, at.y, AnalyzerView.white, 5); dot(&front, at.x, at.y, c, 3.4)
         } }
         if let f = pointed, !s.box.isEmpty, s.x(f) >= s.box.minX, s.x(f) <= s.box.maxX { front.rect(CGRect(x: s.x(f).rounded(), y: s.box.minY, width: 1, height: s.box.height), SIMD4(1, 1, 1, 0.45)) }
         if let i = grab?.gap ?? hover, boxes.gaps.indices.contains(i) { let g = boxes.gaps[i].at, up = g.height > g.width; front.rect(up ? g.insetBy(dx: 2, dy: 0) : g.insetBy(dx: 0, dy: 2), AnalyzerView.orange * SIMD4(1, 1, 1, grab == nil ? 0.55 : 1)) }
         stage(&front); bars(&front); let trace = round(&back); circle(&front, &back); let spreads = loudness(&front, &back)
-        if stale { stale = false; plate = nil; plates = []; painter.letters.write(pixels.width / max(1, bounds.width)) { numbers(); readout() } }
+        if stale { stale = false; plate = nil; plates = []; tags = []; painter.letters.write(pixels.width / max(1, bounds.width)) { numbers(); readout() } }
         for p in plates + (plate.map { [$0] } ?? []) { front.rect(p, SIMD4(0.1, 0.1, 0.1, 0.88)) }
+        for t in tags { front.rect(t, AnalyzerView.orange) }
         painter.draw(pass, size: bounds.size, pixels: pixels, scale: s, slope: look.slope, behind: back, curves: curves, front: front, spreads: spreads, trace: trace, show: show, wait: wait)
     }
     /// A red line along the bottom, brighter the closer two tracks are to each other there.
     private func clash(_ out: inout AnalyzerRenderer.Shapes) {
-        let o = frame_.overlap, b = scale.box; guard averages, layers.count > 1, o.contains(where: { $0 > 0 }) else { return }
-        let rows = stride(from: 0, to: o.count, by: 6).compactMap { i -> (CGFloat, Float)? in let x = scale.x(FilterBank.hz(Double(i))); return x >= b.minX && x <= b.maxX ? (x, o[i..<min(o.count, i + 6)].max() ?? 0) : nil }
+        let r = averages ? frame_.masked.rows : [], b = scale.box; guard r.contains(where: { $0.value > 0 }) else { return }
+        // between the middles of two bands it goes over from one to the other
+        let mid = r.indices.map { FilterBank.band(Masking.middles[$0]) }
+        var k = 0
+        let rows = stride(from: 0.0, through: FilterBank.band(Masking.edges[r.count]), by: 6).compactMap { i -> (CGFloat, Float)? in
+            while k < r.count - 2, mid[k + 1] < i { k += 1 }
+            let x = scale.x(FilterBank.hz(i)), t = Float(min(1, max(0, (i - mid[k]) / max(1, mid[k + 1] - mid[k])))), v = r[k].value * (1 - t) + r[k + 1].value * t
+            return x >= b.minX && x <= b.maxX ? (x, min(1, v)) : nil
+        }
         out.strip(rows.map { x, v in let c = SIMD4<Float>(1, 0.30, 0.30, v); return (SIMD2(Float(x), Float(b.maxY - 6)), SIMD2(Float(x), Float(b.maxY)), c, c) })
         out.strip(rows.map { x, v in (SIMD2(Float(x), Float(b.minY)), SIMD2(Float(x), Float(b.maxY - 6)), SIMD4(1, 0.30, 0.30, 0), SIMD4(1, 0.30, 0.30, v * 0.20)) })
     }
@@ -701,13 +837,45 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         close()
     }
 
+    // MARK: one curve in the hand
+
+    /// The colour of the master: beside tracks, which have colours of their own, it is a light line.
+    private var own: SIMD4<Float> { layers.isEmpty ? AnalyzerView.orange : AnalyzerView.light }
+    /// What is held as it lies in the picture. Its colour is nil where the master has all colours.
+    private var held: (name: String, live: [[Float]], tint: SIMD4<Float>?)? {
+        guard let n = picked, !differs else { return nil }
+        if n == 0 { return master ? ("Master", frame_.live, layers.isEmpty && look.rainbow && parts.count == 1 ? nil : own) : nil }
+        return layers.firstIndex { $0.number == n }.flatMap { frame_.layers.indices.contains($0) ? (layers[$0].name, frame_.layers[$0].live, layers[$0].tint) : nil }
+    }
+    /// Its strongest frequencies.
+    private var tops: [(at: CGPoint, hz: Double)] {
+        guard held != nil, let l = grip.first, l.count == FilterBank.count else { return [] }
+        return AnalyzerView.peaks(l, 5, Float(look.range)).compactMap { b in
+            let hz = FilterBank.hz(Double(b)), at = CGPoint(x: scale.x(hz), y: scale.y(Double(l[b]) + tilt(hz)))
+            return at.x >= scale.box.minX && at.x <= scale.box.maxX ? (at, hz) : nil
+        }
+    }
+    private var tags: [CGRect] = []
+    /// The curve a place belongs to: the one whose edge is the closest above it.
+    func under(_ p: CGPoint) -> Int? {
+        guard scale.box.contains(p), !differs else { return nil }
+        let hz = scale.hz(p.x), i = min(FilterBank.count - 1, max(0, Int(FilterBank.band(hz).rounded())))
+        let all = (master ? [(0, picked == 0 ? grip : frame_.live)] : []) + zip(layers, frame_.layers).map { ($0.number, $0.number == picked ? grip : $1.live) }
+        return all.compactMap { n, l -> (Int, CGFloat)? in
+            guard let l = l.first, l.indices.contains(i), Double(l[i]) > -look.range else { return nil }
+            let below = p.y - scale.y(Double(l[i]) + tilt(hz)); return below > -5 ? (n, abs(below) + (n == 0 ? 6 : 0)) : nil       // where the master runs along a track, the track is meant
+        }.min { $0.1 < $1.1 }?.0
+    }
+    /// A click on a curve holds it; on the same one, or beside all of them, it is let go.
+    func pick(_ p: CGPoint) { let n = under(p); picked = n == picked ? nil : n }
+
     // MARK: the user's own marks
 
     /// The curves that can be marked: the average of what is shown, or what it is now where the average is switched off.
     private func curve(_ number: Int, _ part: Int) -> (db: [Float], tint: SIMD4<Float>)? {
-        func one(_ l: [[Float]], _ c: SIMD4<Float>) -> ([Float], SIMD4<Float>)? { l.indices.contains(part) ? (l[part], part == 0 ? c : number == 0 ? AnalyzerView.blue : AnalyzerView.pale(c)) : nil }
+        func one(_ l: [[Float]], _ c: SIMD4<Float>) -> ([Float], SIMD4<Float>)? { l.indices.contains(part) ? (l[part], part == 0 ? c : number == 0 && layers.isEmpty ? AnalyzerView.blue : AnalyzerView.pale(c)) : nil }
         if differs { return (frame_.diff, AnalyzerView.orange) }
-        if number == 0 { return master ? one(look.energy && layers.isEmpty ? frame_.energy : frame_.live, AnalyzerView.orange) : nil }
+        if number == 0 { return master ? one(look.energy && layers.isEmpty ? frame_.energy : frame_.live, own) : nil }
         if number < 0 { return stills.firstIndex { $0.number == number }.flatMap { frame_.stills.indices.contains($0) ? one(frame_.stills[$0].energy, stills[$0].tint) : nil } }
         return layers.firstIndex { $0.number == number }.flatMap { frame_.layers.indices.contains($0) ? one(look.energy ? frame_.layers[$0].energy : frame_.layers[$0].live, layers[$0].tint) : nil }
     }
@@ -883,7 +1051,7 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
     }
     /// The frequencies that stand out of the average, strongest first.
     private func mark() {
-        guard !frozen else { return }
+        guard !frozen, picked == nil else { return }
         let old = marks, same = follows == marksNow; marks = []; marksNow = follows
         guard look.peaks else { calm = []; return }
         let all: [(layer: Int, curve: [Float], most: Int, tint: SIMD4<Float>)] = layers.isEmpty
@@ -1027,7 +1195,16 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         if differs, cursor.map({ !s.box.contains($0) }) ?? true, frame_.ends.count == 2 {
             ink(frame_.ends[0].name + " is louder", CGPoint(x: s.box.minX + 8, y: s.box.minY + 6), bold, frame_.ends[0].tint); ink(frame_.ends[1].name + " is louder", CGPoint(x: s.box.minX + 8, y: s.box.maxY - 20), bold, frame_.ends[1].tint)
         }
-        if look.peaks, averages, !differs {
+        if let h = held {
+            for p in tops {
+                let t = p.hz < 1000 ? "\(Int(p.hz.rounded())) Hz" : String(format: "%.1f kHz", p.hz / 1000), w = painter.letters.width(t, bold) + 12
+                let r = CGRect(x: min(max(s.box.minX, p.at.x - w / 2), s.box.maxX - w), y: max(s.box.minY, p.at.y - 26), width: w, height: 18)
+                if taken.contains(where: { $0.intersects(r) }) { continue }
+                taken.append(r); tags.append(r); ink(t, CGPoint(x: r.minX + 6, y: r.minY + 2.5), bold, SIMD4(0.05, 0.05, 0.05, 1))
+            }
+            ink(h.name + " · held", CGPoint(x: s.box.minX + 8, y: s.box.maxY - 20), bold, AnalyzerView.white)
+        }
+        if look.peaks, averages, !differs, picked == nil {
             for m in marks { guard let db = height(m), db > -s.range else { continue }; let hz = FilterBank.hz(Double(m.band)), x = s.x(hz), y = s.y(db + tilt(hz)), n = hz < 1000 ? "\(Int(hz.rounded()))" : String(format: "%.1fk", hz / 1000), r = CGRect(x: x - 16, y: y - 18, width: 32, height: 13)
                 if s.box.contains(CGPoint(x: x, y: y)) && r.minY > s.box.minY && !taken.contains(where: { $0.intersects(r) }) { taken.append(r); ink(n, CGPoint(x: x, y: r.minY), .systemFont(ofSize: 9.5, weight: .semibold), SIMD4(0.95, 0.95, 0.95, 1), align: 0.5) } }
         }
@@ -1062,7 +1239,7 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
     override func mouseMoved(with e: NSEvent) {
         let p = at(e), g = boxes.gaps.firstIndex { $0.at.insetBy(dx: $0.at.height > $0.at.width ? -3 : 0, dy: $0.at.height > $0.at.width ? 0 : -3).contains(p) }
         if g != hover { hover = g; stir() }
-        if let g { (boxes.gaps[g].at.height > boxes.gaps[g].at.width ? NSCursor.resizeLeftRight : .resizeUpDown).set() } else { NSCursor.arrow.set() }
+        if let g { (boxes.gaps[g].at.height > boxes.gaps[g].at.width ? NSCursor.resizeLeftRight : .resizeUpDown).set() } else { (look.pick && under(p) != nil ? NSCursor.pointingHand : .arrow).set() }
         cursor = g == nil && (scale.box.contains(p) || floor?.0.contains(p) == true) ? p : nil; stale = true; stir()
     }
     override func mouseExited(with e: NSEvent) { cursor = nil; hover = nil; NSCursor.arrow.set(); stale = true; stir() }
@@ -1076,7 +1253,7 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         } else if scale.box.contains(at(e)) {
             if home?.contains(at(e)) == true { press = nil; whole(); return }
             // the first of two clicks has set a mark that nobody wanted
-            if e.clickCount == 2 { if let u = unpinned { pins = u }; unpinned = nil; press = nil; whole() } else if e.clickCount == 1 { press = at(e) }
+            if e.clickCount == 2 { if let u = unpinned { pins = u }; if let u = unpicked { picked = u }; unpinned = nil; unpicked = nil; press = nil; whole() } else if e.clickCount == 1 { press = at(e) }
         }
     }
     /// A border as it is at the start.
@@ -1107,7 +1284,7 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         press = nil; guard scale.box.contains(at(e)) else { return }; scale.move(-e.deltaX); cursor = nil; text.needsDisplay = true; stale = true; stir()
     }
     override func mouseUp(with e: NSEvent) {
-        if let p = press { press = nil; unpinned = pins; pin(p) }
+        if let p = press { press = nil; unpinned = nil; unpicked = nil; if look.pick { unpicked = .some(picked); pick(p) } else { unpinned = pins; pin(p) } }
         guard grab != nil else { return }; grab = nil; resized?(look); mouseMoved(with: e) }
     override func scrollWheel(with e: NSEvent) {
         let p = at(e); guard scale.box.contains(p) else { return }

@@ -51,22 +51,30 @@ final class AnalyzerTests: XCTestCase {
         let red = SIMD4<Float>(1, 0.42, 0.38, 1), blue = SIMD4<Float>(0.36, 0.72, 1, 1)
         v.layers = [AnalyzerLayer(number: 1, name: "Kick", tint: red, strand: kick, offset: 0), AnalyzerLayer(number: 2, name: "Bass", tint: blue, strand: bass, offset: 0)]
         try keep("tracks-narrow"); v.setFrameSize(NSSize(width: 1380, height: 640)); try keep("tracks")
-        let o = v.overlaps; XCTAssertFalse(o.isEmpty); XCTAssertTrue(o[0].0 < 55 && o[0].1 > 50, "both are strong around 50 Hz: \(o)")
-        XCTAssertFalse(o.contains { $0.1 > 1000 }, "\(o)")
-        let both = v.layers; v.layers = both; XCTAssertEqual(v.overlaps.map(\.0), o.map(\.0), "the same tracks once more leave everything as it is")
-        for i in v.layers.indices { v.layers[i].sides = i == 0 ? .side : .ms }; _ = v.picture(); XCTAssertTrue(v.overlaps.isEmpty, "the sides of a kick in the middle are silent"); for i in v.layers.indices { v.layers[i].sides = .both }; _ = v.picture()
-        for i in v.layers.indices { v.layers[i].smooth = 0.33 }; try keep("tracks-smooth"); XCTAssertEqual(v.overlaps.map(\.0), o.map(\.0), "smooth curves meet where the others do")
+        let o = v.hides; XCTAssertFalse(o.isEmpty)
+        let both = v.layers; v.layers = both; XCTAssertEqual(v.hides, o, "the same tracks once more leave everything as it is")
+        for i in v.layers.indices { v.layers[i].sides = i == 0 ? .side : .ms }; _ = v.picture(); XCTAssertTrue(v.hides.isEmpty, "the sides of a kick in the middle are silent"); for i in v.layers.indices { v.layers[i].sides = .both }; _ = v.picture()
+        // one track in the hand: it stays as it was while everything goes on behind it, itself as well, and lets go on a second click
+        v.look.pick = true; let on = CGPoint(x: 700, y: 560), who = try XCTUnwrap(v.under(on)); v.pick(on); XCTAssertEqual(v.picked, who); let grip = v.grip; try keep("tracks-taken"); XCTAssertEqual(v.colorspace?.name, CGColorSpace.sRGB)
+        play(kick) { 0.5 * sin(2 * .pi * 4000 * $0) }; play(bass) { 0.4 * sin(2 * .pi * 900 * $0) }; usleep(200_000); try keep("tracks-held")
+        XCTAssertEqual(v.grip, grip, "it stands still"); let moved = v.under(CGPoint(x: 700, y: 560)); XCTAssertEqual(moved, who); v.pick(on); XCTAssertNil(v.picked); XCTAssertTrue(v.grip.isEmpty)
+        v.pick(on); v.look.pick = false; XCTAssertNil(v.picked, "the button lets go as well")
+        // the master can be held beside tracks: above the tracks, below its line
+        v.look.pick = true; let free = try XCTUnwrap(stride(from: 40.0, to: 600, by: 4).lazy.map { CGPoint(x: 160, y: $0) }.first { v.under($0) != nil }); XCTAssertEqual(v.under(CGPoint(x: free.x, y: free.y + 8)), 0); v.pick(CGPoint(x: free.x, y: free.y + 8)); XCTAssertEqual(v.picked, 0); XCTAssertFalse(v.grip.isEmpty); try keep("master-held"); v.look.pick = false
+        play(kick) { t in let u = t.truncatingRemainder(dividingBy: 0.5), p = 2 * Double.pi * (50 * u + 6 * (1 - exp(-u * 40))); return 0.7 * exp(-u * 9) * sin(p) + 0.1 * exp(-u * 300) * sin(2 * .pi * 3000 * u) }
+        play(bass) { t in (1...12).reduce(0) { $0 + 0.35 / Double($1) * sin(2 * .pi * 55 * Double($1) * t) } }; usleep(200_000); _ = v.picture()
+        for i in v.layers.indices { v.layers[i].smooth = 0.33 }; try keep("tracks-smooth"); XCTAssertEqual(v.hides, o, "smooth curves meet where the others do")
         v.layers = []; try keep("wide"); v.look.smooth = 0.33; try keep("smooth"); v.look.smooth = 0; v.look.polar = true; try keep("polar"); v.look.scope = false; v.look.levelsWide = 200; try keep("polar-alone"); v.look = AnalyzerLook()
         // stopped: with Energy the overlap is still to be seen, without it there is no red over an empty picture
         let rate = a.strand.rate, none = [Float](repeating: 0, count: 480)
         func pause(_ seconds: Double) { for _ in 0..<Int(rate / 480 * seconds) { a.feed(rate: rate, none, none); for s in [kick, bass] { _ = s.take(none, none, fresh: false) } }; usleep(200_000) }
         pause(3.5)
-        v.look.polar = true; v.layers = both; try keep("pause-energy"); let still = v.overlaps, first = v.picture()?.tiffRepresentation; XCTAssertTrue(still.contains { $0.0 < 55 && $0.1 > 45 }, "\(still)")
-        pause(1); XCTAssertNotNil(first); XCTAssertEqual(v.picture()?.tiffRepresentation, first, "a second later it is the same picture"); XCTAssertEqual(v.overlaps.map(\.0), still.map(\.0)); v.look.energy = false; v.look.hold = false; try keep("pause"); XCTAssertTrue(v.overlaps.isEmpty)
+        v.look.polar = true; v.layers = both; try keep("pause-energy"); let still = v.hides, first = v.picture()?.tiffRepresentation; XCTAssertFalse(still.isEmpty)
+        pause(1); XCTAssertNotNil(first); XCTAssertEqual(v.picture()?.tiffRepresentation, first, "a second later it is the same picture"); XCTAssertEqual(v.hides, still); v.look.energy = false; v.look.hold = false; try keep("pause"); XCTAssertTrue(v.hides.isEmpty)
         v.look = AnalyzerLook(); XCTAssertEqual(a.levels.rms, [0, 0]); XCTAssertNotNil(a.levels.integrated)
         let l = AnalyzerList { _ in }, tint = { (t: SIMD4<Float>) in NSColor(red: CGFloat(t.x), green: CGFloat(t.y), blue: CGFloat(t.z), alpha: 1) }
         l.put([.init(number: 0, name: "Master", tint: .white, on: true, solo: false, offset: 0), .init(number: 1, name: "Kick", tint: tint(red), on: true, solo: false, offset: 0, smooth: 0.33, sides: .mid), .init(number: 2, name: "Bass with a rather long name", tint: tint(blue), on: false, solo: true, offset: -3)])
-        l.levels { $0 == 0 ? a.levels : $0 == 1 ? kick.levels : bass.levels }; l.idle("Overlap  42–61 Hz", true)
+        l.levels { $0 == 0 ? a.levels : $0 == 1 ? kick.levels : bass.levels }; l.idle("Hidden  Bass by Kick 42–61 Hz", true)
         for (w, n) in [(1368.0, "list"), (560, "list-middle"), (444, "list-narrow")] {
             l.frame = CGRect(x: 0, y: 0, width: w, height: l.height); l.layoutSubtreeIfNeeded()
             let r = try XCTUnwrap(l.bitmapImageRepForCachingDisplay(in: l.bounds)); l.cacheDisplay(in: l.bounds, to: r)
@@ -104,6 +112,21 @@ final class AnalyzerTests: XCTestCase {
         XCTAssertEqual(AnalyzerWindow.heard(Array(1...10), hidden: [10], solo: [10]), [10, 1, 2, 3, 4, 5, 6, 7])
     }
     /// The marks lie on the curve as it is now; in a pause, or when that is chosen, on the average.
+    /// Without its button nobody finds what a click can do, so it stays however narrow the view is, and nothing is cut off.
+    func testPickIsAlwaysThere() throws {
+        guard AnalyzerRenderer() != nil else { throw XCTSkip("No graphics chip here") }
+        let own = "plugshelf.pick.\(getpid())", store = UserDefaults(suiteName: own)!; defer { store.removePersistentDomain(forName: own) }
+        let w = AnalyzerWindow(store: store, engine: Analyzer(), folder: FileManager.default.temporaryDirectory.appendingPathComponent(own)), box = try XCTUnwrap(w.make()), host = NSView(frame: NSRect(x: 0, y: 0, width: 1300, height: 500)); host.addSubview(box)
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        box.translatesAutoresizingMaskIntoConstraints = true
+        // 446 with the wide edge of the own window is as much room as 420 in the tab
+        for x in [446.0, 480, 599, 601, 679, 681, 839, 841, 1100] {
+            box.frame = NSRect(x: 0, y: 0, width: x, height: 400); w.windowDidResize(Notification(name: NSWindow.didResizeNotification)); box.layoutSubtreeIfNeeded()
+            let chips = all(box).compactMap { $0 as? AnalyzerWindow.Chip }.filter { $0.superview is NSStackView && !$0.isHidden && !$0.title.isEmpty }
+            XCTAssertTrue(chips.contains { $0.title == "Pick" }, "\(x)")
+            for c in chips { XCTAssertGreaterThanOrEqual(c.frame.width, c.intrinsicContentSize.width - 0.5, "\(c.title) at \(x)"); XCTAssertLessThanOrEqual(c.convert(c.bounds, to: box).maxX, x, "\(c.title) at \(x)") }
+        }
+    }
     func testMarksFollowTheMoment() throws {
         guard let p = AnalyzerRenderer() else { throw XCTSkip("No graphics chip here") }
         let a = Analyzer(), v = AnalyzerView(a, p); v.setFrameSize(NSSize(width: 900, height: 400)); var at = 0
@@ -163,15 +186,36 @@ final class AnalyzerTests: XCTestCase {
         XCTAssertGreaterThan(d[900], d[885]); XCTAssertGreaterThan(d[885], d[870]); XCTAssertGreaterThan(d[870], d[855])
         XCTAssertEqual(Curves.db([Float](repeating: 0.01, count: 1920), smooth: 1).map { abs($0 + 20) }.max()!, 0, accuracy: 0.01)
     }
-    func testOverlap() {
-        let n = FilterBank.count, quiet = [Float](repeating: -90, count: n)
-        func hill(_ at: Double, _ top: Float) -> [Float] { let c = FilterBank.band(at); return (0..<n).map { top - Float(abs(Double($0) - c)) * 0.3 } }
-        XCTAssertEqual(Overlap.of([hill(50, -10)]).max(), 0, "one alone is in nobody's way")
-        XCTAssertEqual(Overlap.of([hill(50, -10), quiet]).max()!, 1, accuracy: 1)
-        XCTAssertEqual(Overlap.of([hill(50, -10), hill(2000, -10)]).max(), 0)
-        let o = Overlap.of([hill(60, -10), hill(70, -12)]), r = Overlap.ranges(o)
-        XCTAssertEqual(r.count, 1); XCTAssertLessThan(r[0].0, 66); XCTAssertGreaterThan(r[0].1, 62)
-        XCTAssertGreaterThan(Overlap.of([hill(60, -10), hill(60, -14)])[Int(FilterBank.band(60))], Overlap.of([hill(60, -10), hill(60, -20)])[Int(FilterBank.band(60))])
+    /// Against what the model is known to say: 1 kHz at 40 dB is one sone, ten dB more about twice as loud, and a sound the noise hides is nearly gone.
+    func testMasking() {
+        let n = Masking.parts.count, detail = FilterBank.Detail.high, none = [Float](repeating: 0, count: n)
+        func level(_ f: (Double) -> Double?) -> [Float] { Masking.parts.map { hz in f(hz).map { db in
+            // turned back into what the filters of the analyzer would show
+            let x = [Float](repeating: Float(pow(10, (db - Masking.playback) / 10)) / 8, count: FilterBank.count), i = Masking.parts.firstIndex(of: hz)!
+            return Masking.power(x, detail)[i] / Float(hz * log(2) / Double(FilterBank.perOctave) / detail.width(hz))
+        } ?? 0 } }
+        let near = Masking.parts.min { abs($0 - 1000) < abs($1 - 1000) }!
+        func tone(_ db: Double) -> [Float] { level { $0 == near ? db : nil } }
+        func sone(_ e: [Float]) -> Float { Masking.of([e, none], others: [[1], [0]]).loud[0].reduce(0, +) }          // half a step wide, and two ears
+        for (db, s) in [(40.0, 1.0), (50, 2), (60, 4), (70, 8)] { XCTAssertEqual(Double(sone(tone(db))), s, accuracy: s * 0.12, "\(db) dB") }
+        XCTAssertLessThan(sone(tone(0)), 0.02)
+        let noise = level { _ in 55 }
+        func left(_ db: Double) -> Float { let m = Masking.of([level { _ in db }, noise], others: [[1], [0]]); return 1 - m.lost[0].reduce(0, +) / m.loud[0].reduce(0, +) }
+        XCTAssertLessThan(left(35), 0.05, "20 dB under a noise of the same kind"); XCTAssertGreaterThan(left(80), 0.9, "25 dB over it"); XCTAssertGreaterThan(left(60), left(55)); XCTAssertEqual(left(55), 0.3, accuracy: 0.2)
+        // a low sound reaches further up than a high one down
+        func tones(_ a: Double, _ b: Double) -> Float { let l = level { abs($0 / a - 1) < 0.015 ? 85 : nil }, h = level { abs($0 / b - 1) < 0.015 ? 50 : nil }, m = Masking.of([h, l], others: [[1], [0]]); return m.lost[0].reduce(0, +) / m.loud[0].reduce(0, +) }
+        XCTAssertGreaterThan(tones(500, 800), tones(800, 500) + 0.2); XCTAssertLessThan(tones(100, 5000), 0.05)
+        // hidden for a third of the time, and all the time
+        let quiet = level { _ in 30 }; var m = Masked(); m.take([noise, none], [[1], [0]], 1); XCTAssertTrue(m.places.isEmpty)
+        for k in 0..<240 { m.take([noise, k % 6 < 2 ? noise : none], [[1], [0]], 0.03) }; let some = m.rows[36].value
+        for _ in 0..<240 { m.take([noise, noise], [[1], [0]], 0.03) }; XCTAssertGreaterThan(m.rows[36].value, some); XCTAssertGreaterThan(some, 0.05)
+        for _ in 0..<240 { m.take([noise, quiet], [[1], [0]], 0.03) }; let p = m.places; XCTAssertFalse(p.isEmpty); XCTAssertTrue(p.allSatisfy { $0.who == 1 && $0.by == 0 })
+
+    }
+    func testAGroupDoesNotHideItsOwnTracks() {
+        func one(_ id: String, _ above: [String]) -> AnalyzerLayer { AnalyzerLayer(number: 1, name: id, tint: .one, strand: Strand(), offset: 0, id: id, above: above) }
+        XCTAssertEqual(Masking.others([one("group", []), one("drums", ["group"])]), [[], []])
+        XCTAssertEqual(Masking.others([one("group", []), one("drums", ["group"]), one("bass", [])]), [[2], [2], [0]], "for the bass the drums count once, in their group")
     }
     func testSettingsOfAnOlderVersionStay() {
         let old = Data(#"{"sides":"ms","energy":false,"hold":true,"peaks":true,"rainbow":true,"stereo":true,"meters":true,"scope":true,"onTop":false,"autoClear":true,"detail":"ultra","slope":1.5,"fall":0.15,"smooth":0,"range":60,"reference":"Rock","source":"live"}"#.utf8)

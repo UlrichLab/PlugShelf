@@ -587,6 +587,7 @@ details.fails li span { color: var(--dim); }
 .hpanel td { padding: 7px 16px; border-top: 1px solid var(--line); vertical-align: middle; }
 .hpanel td.p { color: var(--dim); font-size: 11px; font-family: var(--mono); max-width: 0; width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hpanel .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.hpanel td.hacts { white-space: nowrap; } .hacts .btn { margin-left: 5px; vertical-align: middle; } .hacts .btn svg { width: 13px; height: 13px; vertical-align: -2px; }
 .hpanel td .fm { font: 700 11px var(--mono); color: var(--accent); }
 .uadbody { padding: 0 16px 14px; }
 .uadbody .seg { grid-template-columns: 1fr 1fr; margin: 0; width: max-content; }
@@ -685,8 +686,8 @@ details.fails li span { color: var(--dim); }
 .cvbar small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--dim); }
 .cvbar button:hover { color: var(--tx); background: var(--panel2); }
 .cvbar button.on { color: var(--accent2); border-bottom-color: var(--accent); }
-#chains.aslist { display: grid; grid-template-columns: 206px minmax(0, 1fr) minmax(300px, 25vw); padding: 0; overflow: hidden; }
-.cltree { overflow-y: auto; padding: 14px 10px 30px; border-right: 1px solid var(--line); }
+#chains.aslist { display: grid; grid-template-columns: 206px minmax(0, 1fr); padding: 0; overflow: hidden; }
+.cltree { overflow: hidden auto; padding: 14px 10px 30px; border-right: 1px solid var(--line); }
 .cltree > div { margin-bottom: 9px; }
 .cltree > div button { display: flex; width: 100%; justify-content: space-between; gap: 8px; background: none; border: 0; border-radius: 6px; padding: 4px 9px; font-size: 12.5px; font-weight: 600; color: var(--tx); text-align: left; }
 .cltree > div button.sub { padding-left: 20px; font-weight: 500; color: var(--tx2); }
@@ -745,7 +746,7 @@ details.fails li span { color: var(--dim); }
 .cldetail .btns .btn { padding: 7px 10px; }
 .cltree > div button { white-space: nowrap; }
 .clkeys { border-top: 1px solid var(--line); padding-top: 10px; }
-@media (max-width: 1080px) { .cldetail .btns { gap: 4px; } .cldetail .btns .btn { padding: 7px 8px; font-size: 12px; } .cltree { padding: 14px 6px 30px; } .cltree > div button { font-size: 12px; } #chains.aslist { grid-template-columns: 182px minmax(0, 1fr) 280px; } .clhead, .clrow { grid-template-columns: 26px minmax(110px, 1fr) minmax(0, 1.2fr) 40px; } .clhead .c-proof, .clrow > .prf { display: none; } }
+@media (max-width: 1080px) { .cldetail .btns { gap: 4px; } .cldetail .btns .btn { padding: 7px 8px; font-size: 12px; } .cltree { padding: 14px 6px 30px; } .cltree > div button { font-size: 12px; } #chains.aslist { grid-template-columns: 182px minmax(0, 1fr); } .clhead, .clrow { grid-template-columns: 26px minmax(110px, 1fr) minmax(0, 1.2fr) 40px; } .clhead .c-proof, .clrow > .prf { display: none; } }
 @media (max-width: 1900px) { .byuse :is(.clhead, .clrow) { grid-template-columns: 30px minmax(0, 1.8fr) minmax(0, 1fr) 46px 84px; } .byuse :is(.clhead .c-path, .clrow > .path) { display: none; } }
 @media (max-width: 1080px) { .byuse :is(.clhead, .clrow) { grid-template-columns: 26px minmax(0, 1.5fr) minmax(0, 1fr) 40px; } }
 
@@ -1064,7 +1065,7 @@ textarea, .field { background: var(--deep); }
 .docked .drawer { position: absolute; inset: 0 0 0 auto; width: min(340px, 100%); z-index: 40; box-shadow: -14px 0 30px rgba(0,0,0,.5); }
 .docked .dbody .card { --card: 100%; }
 .docked .toasts { bottom: 10px; width: calc(100vw - 20px); }
-.docked .cvbar, .docked .cltree { display: none; }
+.docked .cvbar { display: none; }
 .docked #chains.aslist { display: flex; flex-direction: column; }
 .docked .clbar { display: block; padding: 7px 10px; } .docked .clbar select { width: 100%; min-width: 0; max-width: none; font-size: 12px; padding: 5px 7px; }
 .dcline { display: flex; gap: 6px; } .dcline select { flex: 1; } .dcline .cchip { flex: none; font-size: 12px; padding: 4px 12px; border-radius: 7px; }
@@ -1228,3 +1229,41 @@ textarea, .field { background: var(--deep); }
 .mgrid .offer.in { border: 1px solid hsl(var(--m) 85% 64%); } .mgrid .offer.in b { border-top-color: hsl(var(--m) 85% 64%); color: var(--tx); }
 .pk .t small { display: block; color: var(--dim); font-size: 11px; white-space: normal; }
 #clInline .mrack .rkoffer { display: flex; margin: 8px 0 0; padding: 0; border: 0; }
+
+/* over Live's browser: small buttons for the list with the signal path and the rack from a song */
+@media (max-width: 329px) { .dcline .song { display: none; } }
+.docked .dcline .dcico { width: 27px; padding: 0; justify-content: center; } .dcico svg { width: 14px; height: 14px; } .docked .dcline .dcico.sel { background-color: #404040; border-color: #404040; color: #f0f0f0; }
+.docked #clInline .dcmods + .mrack { margin-top: 7px; }
+.docked .table .clhead { display: flex; gap: 14px; padding: 2px 10px 5px 32px; } .docked .table :is(.c-src, .c-proof, .c-aim) { display: none; } .docked .table .c-ready { margin-left: auto; }
+.docked .table .clrow:not(.open) > .path { color: var(--tx2); }
+@media (min-width: 460px) {
+  .docked .table .clhead { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 40px; gap: 6px; padding-right: 10px; }
+  .docked .table .clrow:not(.open) { grid-template: auto / 26px minmax(0, 1fr) minmax(0, 1.5fr) 40px; height: 30px; contain-intrinsic-size: auto 30px; }
+  .docked .table .clrow:not(.open) > :is(.star, .path, .rdy) { grid-area: auto; }
+}
+.docked #msPanel { margin: 0 0 6px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 0; background: none; font-size: 12px; } .docked #msPanel .msTop { gap: 6px 10px; margin: 0 0 4px; } .docked #msPanel .msTop:only-of-type { margin: 0; } .docked #msPanel b { font-size: 12.5px; }
+.docked .secBox { margin: 6px 0; padding: 7px 9px; border-radius: 0; border-color: var(--line); background: none; }
+
+/* the list on top, the chosen chain below it with the cards of the chain view, only smaller */
+body:not(.docked) .clmain > .clrows { flex: none; height: clamp(96px, var(--rows, 25vh), 100% - 260px); }
+.clsplit { flex: none; height: 9px; cursor: row-resize; touch-action: none; border-top: 1px solid var(--line2); display: grid; place-items: center; } .docked .clsplit { display: none; }
+.clsplit::before { content: ''; width: 44px; height: 3px; border-radius: 2px; background: var(--line2); } .clsplit:is(:hover, :active, :focus-visible)::before { background: var(--accent); }
+#chains.aslist.notree { grid-template-columns: minmax(0, 1fr); } .notree .cltree { display: none; }
+.cvbar .cvside { padding: 10px 8px 9px; margin-right: 4px; } .cvbar .cvside.sel { color: var(--accent2); }
+.byuse .clrow > b span { color: inherit; } .byuse .clrow > b i { margin: 0 5px; color: var(--dim); font-style: normal; }
+.clstage { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px 30px; } .docked .clstage { display: none; }
+.clstage .chaininfo { margin-bottom: 12px; gap: 8px 16px; } .clstage .chaininfo h1 { font-size: 18px; margin: 1px 0 3px; } .clstage .chaininfo p { font-size: 12px; } .clstage .chaininfo .btn { padding: 6px 10px; font-size: 12px; } .clstage .btn.star { display: grid; place-items: center; }
+.clstage .flow { gap: 10px 12px; } .clstage .cslot { padding: 8px; gap: 6px; } .clstage .cslot::before { display: none; }
+.clstage .cs-face { max-height: 118px; border-radius: 6px; } .clstage .cs-face.plate .fn { font-size: 14px; } .clstage .cs-name b { font-size: 12.5px; }
+.clstage .cs-info { font-size: 11.5px; } .clstage .cs-info h6 { margin-top: 6px; } .clstage .cs-set { gap: 4px; } .clstage .cs-set span, .clstage .cs-set.mac span { font-size: 11px; padding: 1px 5px; }
+.clstage .cfoot { margin-top: 12px; } .cs-main:disabled { cursor: default; } .cs-main:disabled:hover .cs-face { border-color: var(--line); }
+.cs-info > small { display: block; margin: 7px 0 3px; color: var(--dim); }
+/* the sidebar over Live's browser: below the line with its button, beside the rows or, where it is narrow, over them */
+.docked #chains.aslist:not(.notree) { display: grid; grid-template: auto auto minmax(0, 1fr) / 172px minmax(0, 1fr); }
+.docked .aslist:not(.notree) .clmain { display: contents; } .docked .aslist:not(.notree) .clbar { grid-area: 1 / 1 / 2 / 3; }
+.docked .aslist:not(.notree) .clhead { grid-area: 2 / 2; } .docked .aslist:not(.notree) .clrows { grid-area: 3 / 2; min-height: 0; }
+.docked .cltree { grid-area: 2 / 1 / 4 / 2; min-height: 0; padding: 8px 5px 24px; background: var(--panel); } .docked .cltree > div button { border-radius: 0; font-size: 12px; padding: 3px 7px; } .docked .cltree > div button.sub { padding-left: 16px; }
+@media (max-width: 459px) {
+  .docked #chains.aslist:not(.notree) { grid-template-columns: minmax(0, 1fr); } .docked .aslist:not(.notree) :is(.clbar, .clhead, .clrows) { grid-column: 1; }
+  .docked .cltree { grid-column: 1; z-index: 5; width: min(230px, 80%); box-shadow: 14px 0 30px rgba(0,0,0,.5); }
+}

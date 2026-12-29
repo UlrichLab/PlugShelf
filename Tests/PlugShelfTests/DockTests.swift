@@ -89,6 +89,12 @@ final class DockTests: XCTestCase {
         XCTAssertNil(Dock.pick([10, 20], answering: nil))
         XCTAssertNil(Dock.pick([], answering: 20))
     }
+    func testANarrowBrowserShowsThePageSmaller() {
+        XCTAssertEqual(Dock.zoom(420), 1)
+        XCTAssertEqual(Dock.zoom(Dock.least.width), 1)
+        XCTAssertEqual(Dock.zoom(130), 0.5)                     // 130 points hold the 260 the page needs
+        XCTAssertGreaterThan(Dock.zoom(0), 0)
+    }
     func testScreenCoordinates() {
         let r = CGRect(x: 12, y: 142, width: 572, height: 634)
         XCTAssertEqual(Dock.flip(r, height: 1125), CGRect(x: 12, y: 349, width: 572, height: 634))
