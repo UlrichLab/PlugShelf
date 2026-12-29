@@ -110,6 +110,37 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         sync(); changed?(state)
     }
     func use(_ l: [AnalyzerReference]) { references = l; pickReference() }
+
+    // MARK: for a program next to PlugShelf (GroovePilot)
+
+    private var before: (solo: Set<Int>, diff: [Int])?
+    var soloed: Set<Int> { solo }
+    private func number(_ name: String) -> Int? { name.isEmpty ? 0 : engine.tracks.all.first { $0.info.name.caseInsensitiveCompare(name) == .orderedSame }?.number }
+    /// Only this track in the picture, or only the master for an empty name; nil: everything as it was. False when the track has no PlugShelf Track: then it is the master.
+    @discardableResult
+    func alone(_ name: String?) -> Bool {
+        defer { pickTracks(); view?.stir() }
+        guard let name else { if let b = before { solo = b.solo; diff = b.diff; before = nil }; return true }
+        if before == nil { before = (solo, diff) }
+        let n = number(name); solo = [n ?? 0]; diff = []
+        return n != nil
+    }
+    func clear() { engine.clear() }
+    /// What has been measured since the last Clear: 120 levels from 20 Hz, twelve to an octave, as Song Analysis has them (white noise is flat), and the meters.
+    func values(_ name: String) -> [String: Any]? {
+        guard let n = number(name), let s = n == 0 ? engine.strand : engine.tracks.all.first(where: { $0.number == n })?.strand, s.curves.seconds > 0 else { return nil }
+        return AnalyzerWindow.values(s)
+    }
+    static func values(_ s: Strand) -> [String: Any] {
+        let e = s.curves.energy(.all), per = FilterBank.perOctave / 12, l = s.levels
+        let curve = (0..<e.count / per).map { i -> Double in
+            let p = Double(e[i * per..<(i + 1) * per].reduce(0, +)) / Double(per), f = FilterBank.hz((Double(i) + 0.5) * Double(per))
+            return max(-160, 10 * log10(max(p, 1e-16)) - 10 * log10(f / 1000))
+        }
+        var o: [String: Any] = ["average": curve, "seconds": s.curves.seconds, "truePeak": Double(l.truePeak), "short": l.short, "correlation": l.correlation]
+        if let i = l.integrated { o["integrated"] = i }
+        return o
+    }
     /// Seen, it listens; there is no button for it. A dialog that covers it for a moment, or a quick look at another tab, does not end the measurement.
     private func sync() {
         leave?.cancel(); leave = nil

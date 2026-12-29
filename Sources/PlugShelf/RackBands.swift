@@ -122,6 +122,8 @@ extension RackBuilder {
                 out.append(BandKnob(label: label, param: k.param, target: k.target, fixed: fixed))
             } else {
                 fixed.append((pid(freq), octaves(hertz(set, bandHz[label], b.hz), freq)))
+                // FabFilter's width knob: Q 0.025 to 40, evenly spaced in octaves
+                if let key = bandQ[label], let want = set[key]?.0, want > 0, let q = named["Band \(n) Q"] { fixed.removeAll { $0.id == pid(q) }; fixed.append((pid(q), Swift.min(1, Swift.max(0, log(want / 0.025) / log(1600))))) }
                 let most = b.side == .both ? 12.0 : 3.0
                 let k = limited(gain, from: -most, to: most, at: set[label]?.0 ?? 0)
                 out.append(BandKnob(label: label, param: k.param, target: k.target, fixed: fixed))
@@ -166,7 +168,7 @@ extension RackBuilder {
             let lo = !cut ? range.0 : weissPosition(b.band == .highCut ? 1000 : 20), hi = !cut ? range.1 : weissPosition(b.band == .highCut ? 20000 : b.side == .both ? 1000 : 300)
             return channels(label, b, lo: lo, hi: hi, at: cut ? weissPosition(hz) : plainValue(boost, set[label]?.0 ?? 0, "dB") ?? num(boost, "cur"), common: common) { c in
                 guard let on = named["Filter On/Off \(n) Ch.\(c)"], let freq = named["Frequency \(n) Ch.\(c)"], let gain = named["Boost \(n) Ch.\(c)"] else { return nil }
-                return ChannelBand(knob: cut ? freq : gain, fixed: [(pid(on), 1)] + (cut ? [] : [(pid(freq), weissPosition(hz))]))
+                return ChannelBand(knob: cut ? freq : gain, fixed: [(pid(on), 1)] + (cut ? [] : [(pid(freq), place(freq, hz: hz)?.at ?? weissPosition(hz))]) + (named["Q \(n) Ch.\(c)"].flatMap { width(set, label, $0) }.map { [$0] } ?? []))
             }
         }
     }
@@ -213,9 +215,15 @@ extension RackBuilder {
             return channels(label, b, lo: range.0, hi: range.1, at: plainValue(main, set[label]?.0 ?? 0, "dB") ?? num(main, "cur"), common: common) { c in
                 guard let knob = named["EQ Band \(name) \(c) Gain"], let type = named["EQ Band \(name) \(c) Type"], let freq = named["EQ Band \(name) \(c) Frequency"], let q = named["EQ Band \(name) \(c) Q"] else { return nil }
                 // the wide shelf and the usual bell of the first channel, so both sound the same
-                return ChannelBand(knob: knob, fixed: [(pid(type), shelf), (pid(freq), at(hz, lo, hi)), (pid(q), shelf == 1 ? 0 : 0.32)])
+                return ChannelBand(knob: knob, fixed: [(pid(type), shelf), (pid(freq), at(hz, lo, hi)), width(set, label, q) ?? (pid(q), shelf == 1 ? 0 : 0.32)])
             }
         }
+    }
+
+    /// The width a chain asks for, on a knob that labels its positions.
+    private static func width(_ set: [String: (Double, String)], _ label: String, _ p: [String: Any]) -> (id: UInt32, value: Double)? {
+        guard let key = bandQ[label], let want = set[key]?.0, let at = solve(p, value: want, unit: "") else { return nil }
+        return (pid(p), plain(p, at: at) ?? at)
     }
 
     // MARK: multiband compressors

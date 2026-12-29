@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 /// Everything the page can ask for. Static files from web/, JSON under /api/.
 final class API {
+    let scan = MixScan()
     let listen = Listen()
     let user = UserStore()
     let scanner = Scanner()
@@ -35,6 +36,7 @@ final class API {
     var dock: (([String: Any]) -> [String: Any])?
     /// The analyzer window: open, always on, curves to compare with.
     var analyzer: (([String: Any]) -> [String: Any])?
+    var freq: (([String: Any]) -> Void)?
     /// The shortcut for the search strip: (on, key, modifiers) → nil, or why it cannot be used. `showStrip` opens the strip.
     var setStrip: ((Bool, String, [String]) -> String?)?
     var showStrip: (() -> Void)?
@@ -196,6 +198,33 @@ final class API {
                   let lib = Ableton.userLibrary() else { return .error(404, "Rack not found") }
             lock.lock(); let l = library; lock.unlock()
             return .json(RackInfo.info(lib.appendingPathComponent(rel), library: l))
+        case ("GET", "/api/userracks/shelf"):
+            guard let root = Ableton.userLibrary() else { return .json([Any]()) }
+            lock.lock(); let l = library; lock.unlock()
+            return .json(RackFile.shelf(API.userRacks(), root: root, library: l))
+        case ("POST", "/api/userracks/plan"), ("POST", "/api/userracks/build"):
+            let b = r.json(), want = b["id"] as? String ?? ""
+            guard let root = Ableton.userLibrary(), let x = API.userRacks().first(where: { $0["id"] as? String == want }), let rel = x["rel"] as? String, let kind = x["kind"] as? String else { return .error(404, "Rack not found") }
+            lock.lock(); let l = library; lock.unlock()
+            let key = { (o: Any?) in Dictionary(uniqueKeysWithValues: ((o as? [String: Any]) ?? [:]).compactMap { k, v in Int(k).map { ($0, v) } }) }
+            let swaps = key(b["swaps"]).compactMapValues { v -> (family: String, role: String)? in (v as? [String: String]).flatMap { s in s["family"].map { ($0, s["role"] ?? "") } } }
+            let save = r.path.hasSuffix("build")
+            let name = b["name"] as? String ?? x["name"] as? String ?? "Rack"
+            var res = RackFile.work(root.appendingPathComponent(rel), swaps: swaps, roles: key(b["roles"]).compactMapValues { $0 as? String }, offer: b["offer"] as? Bool ?? false, builder: racks, library: l,
+                                    save: save ? (name, root.appendingPathComponent(API.rackFolders[kind]!)) : nil)
+            if save, res["ok"] as? Bool == true, b["load"] as? Bool == true, let file = res["name"] as? String, let folder = res["folder"] as? String {
+                let got = RackBuilder.loadInstrumentIntoLive(file, folder: folder, instrument: kind == "inst" || kind == "drum")
+                res["loaded"] = got["ok"] as? Bool ?? false; res["msg"] = got["msg"] ?? ""; res["offline"] = got["offline"] as? Bool ?? false
+            }
+            return .json(res)
+        case ("POST", "/api/eq/fit"):
+            // can this plugin set the same bands? asked for one plugin at a time, the first time it is opened for it
+            let b = r.json()
+            var set: [String: (Double, String)] = [:]
+            for (k, v) in (b["set"] as? [String: [Any]]) ?? [:] { if let n = (v.first as? NSNumber)?.doubleValue { set[k] = (n, v.count > 1 ? v[1] as? String ?? "" : "") } }
+            lock.lock(); let l = library; lock.unlock()
+            guard let f = racks.fit(RackBuilder.Slot(family: b["family"] as? String ?? "", role: b["role"] as? String ?? "eq", label: "", set: set), library: l) else { return .json(["ok": false]) }
+            return .json(["ok": true, "placed": f.placed, "of": f.of, "notes": f.notes])
         case ("POST", "/api/userracks/load"):
             let want = r.json()["id"] as? String ?? ""
             guard let x = API.userRacks().first(where: { $0["id"] as? String == want }) else { return .error(404, "Rack not found") }
@@ -287,6 +316,13 @@ final class API {
             return .json(Ableton.installScript())
         case ("POST", "/api/ableton/start"):
             return .json(Ableton.setStartsWithLive(r.json()["on"] as? Bool ?? false))
+        case ("POST", "/api/mix/layout"):
+            do { return .json(try scan.layout(r.json()["full"] as? Bool == true)) }
+            catch { return .json(["error":error.localizedDescription]) }
+        case ("POST", "/api/mix/start"):
+            return .json(scan.start(r.json(), listen))
+        case ("POST", "/api/mix/status"):
+            return .json(scan.status(r.json()))
         case ("GET", "/api/listen/sources"):
             return .json(listen.sources())
         case ("GET", "/api/listen"):
@@ -296,7 +332,15 @@ final class API {
         case ("POST", "/api/listen/start"):
             let b = r.json()
             switch b["kind"] as? String {
-            case "live": listen.startLive()
+            case "live":
+                if scan.status([:])["busy"] as? Bool == true { return .json(["ok":false]) }
+                var source = b["source"] as? [String:Any] ?? [:]
+                if source.isEmpty, let tracks = (try? scan.layout(false))?["tracks"] as? [[String:Any]] {
+                    let solo = tracks.filter { $0["solo"] as? Bool == true }
+                    if solo.count == 1 { source = solo[0] }
+                    if solo.count > 1 { source = ["name":"Solo × \(solo.count)","kind":"group"] }
+                }
+                listen.startLive(source:source)
             case "mac": listen.startMac()
             case "web": listen.startWeb(b["name"] as? String ?? "", mute: b["mute"] as? Bool ?? false)
             case "input": listen.startInput(uid: b["uid"] as? String ?? "", pair: b["pair"] as? Int ?? 0)
@@ -445,6 +489,13 @@ final class API {
             var o: [String: Any] = [:]
             DispatchQueue.main.sync { o = analyzer(b) }
             return .json(o)
+        case ("POST", "/api/freq"):
+            // a measured curve and what an EQ would make of it, shown in Freq Charts
+            guard let freq else { return .json(["ok": false, "msg": "Only in the app"]) }
+            let b = r.json()
+            guard (b["now"] as? [Any])?.count == 120 else { return .error(400, "120 levels are needed") }
+            DispatchQueue.main.sync { freq(b) }
+            return .json(["ok": true])
         case ("GET", "/api/dock"), ("POST", "/api/dock"):
             guard let dock else { return .json(["ok": false, "msg": "Only in the app"]) }
             let b = r.method == "POST" ? r.json() : [:]
@@ -557,17 +608,19 @@ final class API {
 
     // MARK: Kontakt
 
+    static let rackFolders = ["inst": "Presets/Instruments/Instrument Rack", "drum": "Presets/Instruments/Drum Rack", "fx": "Presets/Audio Effects/Audio Effect Rack", "midi": "Presets/MIDI Effects/MIDI Effect Rack"]
+
     /// Racks saved in the User Library's standard rack folders (Presets › Instruments › Instrument Rack etc.).
     static func userRacks() -> [[String: Any]] {
         guard let lib = Ableton.userLibrary() else { return [] }
-        let kinds: [(String, String)] = [("inst", "Presets/Instruments/Instrument Rack"), ("drum", "Presets/Instruments/Drum Rack"),
-                                         ("fx", "Presets/Audio Effects/Audio Effect Rack"), ("midi", "Presets/MIDI Effects/MIDI Effect Rack")]
         var out: [[String: Any]] = []
-        for (kind, sub) in kinds {
+        for (kind, sub) in rackFolders {
             let base = lib.appendingPathComponent(sub)
             guard let en = FileManager.default.enumerator(at: base, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
             for case let u as URL in en where u.pathExtension.lowercased() == "adg" {
-                let rel = String(u.path.dropFirst(lib.path.count + 1))
+                // from the folder's own name on: the listing may spell a linked folder above it differently
+                guard let at = u.path.range(of: "/\(sub)/") else { continue }
+                let rel = String(u.path[at.lowerBound...].dropFirst())
                 let folder = u.deletingLastPathComponent().lastPathComponent
                 let mtime = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970) ?? 0
                 out.append(["id": Classify.stableId(rel), "rel": rel, "name": u.deletingPathExtension().lastPathComponent, "kind": kind,

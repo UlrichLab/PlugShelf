@@ -157,6 +157,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             guard let d = try? JSONSerialization.data(withJSONObject: s) else { return }
             self?.web.evaluateJavaScript("typeof analyzerChanged === 'function' && analyzerChanged(\(String(decoding: d, as: UTF8.self)))")
         }
+        api.freq = { [weak self] b in
+            guard let self, let d = try? JSONSerialization.data(withJSONObject: b) else { return }
+            // Freq Charts has no place over Live's browser
+            if b["front"] as? Bool == true { self.comeUp(asWindow: true) }
+            self.web.evaluateJavaScript("typeof freqAdvice === 'function' && freqAdvice(\(String(decoding: d, as: UTF8.self)))")
+        }
         api.analyzer = { [weak self] b in
             guard let self else { return ["ok": false] }
             if let l = b["references"] as? [[String: Any]] {
@@ -171,7 +177,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 let p = (b["place"] as? [Double]) ?? []
                 self.analyzer.place(p.count == 4 ? CGRect(x: p[0], y: p[1], width: p[2], height: p[3]) : nil)
             }
+            // for a program next to PlugShelf: one track alone in the picture, and what is measured
+            if b["clear"] as? Bool == true { self.analyzer.clear() }
+            var found: Bool?
+            if b.keys.contains("alone") {
+                if let n = b["alone"] as? String { self.web.evaluateJavaScript("typeof showAnalyzer === 'function' && showAnalyzer()"); found = self.analyzer.alone(n) } else { found = self.analyzer.alone(nil) }
+            }
+            if b["front"] as? Bool == true { self.comeUp() }
             var s = self.analyzer.state; s["ok"] = true
+            if let found { s["found"] = found }
+            if let n = b["values"] as? String, let v = self.analyzer.values(n) { s["values"] = v }
             return s
         }
         analyzer.atStart()
@@ -214,6 +229,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window?.makeKeyAndOrderFront(nil)
     }
 
+    /// Another program wants PlugShelf to be seen. Over Live's browser it already is, and the window behind it is empty then: it only comes when the view needs it.
+    private func comeUp(asWindow: Bool = false) {
+        guard dock.inPanel else { return window.orderFrontRegardless() }
+        if dock.aside { dock.stepAside(false) }
+        if asWindow { dock.cameForward(); NSApp.activate(ignoringOtherApps: true) }
+    }
     private var dockKeyOK = false
     /// The shortcut asks the page, which remembers the choice and tells the app.
     private func switchDock() {

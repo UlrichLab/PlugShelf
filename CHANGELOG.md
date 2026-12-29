@@ -3,6 +3,28 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.16.1 – 2026-12-29
+
+### Chains
+- **Your own racks are in the list:** every rack in Live’s User Library stands under **My racks**, no matter where it was built, with its devices, what lies on its macros and the values behind them. The list is read again whenever PlugShelf opens or comes to the front.
+- **Changed settings are offered as macros:** PlugShelf finds what is not in its original position and names the free macros it would go on. **Changed settings on free macros** loads the rack that way, as a copy.
+- **Exchange a device in a rack:** the new one takes over the settings and the macros. Your own rack file is never changed. Racks saved by Live 13 can be loaded, but not changed yet.
+- **Another equalizer with the same settings:** gain, frequency and Q go to the bands that reach them. Only equalizers that can take all the bands are offered, and what one cannot meet exactly is said, like “300 Hz instead of 311 Hz”. This also holds for the racks from Song Analysis.
+- **Rack from a song** leads from the chains to Song Analysis, which builds a rack with its values set.
+- Fixed: on the Weiss EQ MP and similar equalizers one channel could stay at the plugin’s own frequency.
+
+### Analysis
+- **Live Set in Song Analysis:** together with GroovePilot, PlugShelf reads the tracks and groups of your set and measures the ones you choose, one after the other. Each gets its loudness, what stands out, and where it helps a small rack of Live’s own devices. **Keep as A to compare** shows what a change has done.
+- **Sections:** a measured song is divided into intro, break, build-up and drop, with loudness and balance for each. In Live Set the sections come from your clips and locators, and each can be measured on its own.
+- **A soloed track is recognized** by its name. What you choose under **What is it?** comes first.
+- **The limiter gets as much gain as there is room:** up to the ceiling, and at most 2 dB beyond it. What is still missing is said, instead of asking the limiter for all of it.
+- **The new rack for a whole song is shorter:** multiband, bus compressor and mid/side come only when the measurement gives a reason.
+
+### Together with GroovePilot
+- **A measured sound in Freq Charts:** GroovePilot can show how a track or the mix is now, and dashed over it what its EQ suggestion would make of it. The ranges it changes are marked. It lies over the map, everything else works as before; **Hide suggestion** takes it away.
+- **One track alone in the Live Analyzer:** while GroovePilot listens to a track, the analyzer shows only this one. Afterwards Solo is as it was.
+- GroovePilot can read what the Live Analyzer has measured. Only programs on this Mac can ask.
+
 ## 0.14.0 – 2026-12-26
 
 ### Analysis

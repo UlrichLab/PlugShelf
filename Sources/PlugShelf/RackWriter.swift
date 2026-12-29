@@ -80,7 +80,7 @@ enum RackWriter {
         return "\n" + lines.joined(separator: "\n") + "\n"
     }
 
-    private static func deviceXML(_ d: Device, index: Int) -> String {
+    static func deviceXML(_ d: Device, index: Int) -> String {
         if let unit = d.stock { return unit.xml(index: index, macros: Dictionary(d.params.map { (Int($0.paramId), $0.macro) }, uniquingKeysWith: { a, _ in a })) }
         let params = d.params.enumerated().map { k, p in
             "<PluginParameterSettings Id=\"\(k)\"><Index Value=\"\(k)\" /><VisualIndex Value=\"\(k)\" /><ParameterId Value=\"\(p.paramId)\" />"

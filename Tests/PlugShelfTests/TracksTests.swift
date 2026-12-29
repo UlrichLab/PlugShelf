@@ -86,4 +86,16 @@ final class TracksTests: XCTestCase {
         usleep(1_500_000); XCTAssertLessThan(Curves.db(a[0].strand.curves.live(.all))[i(50)], -40)
         t.set([]); XCTAssertTrue(t.all.isEmpty); usleep(100_000); XCTAssertFalse(t.playing)
     }
+
+    /// Another program shows one track alone; afterwards Solo is as the user had it.
+    @MainActor func testOneTrackAlone() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("No graphics chip here") }
+        let store = try XCTUnwrap(UserDefaults(suiteName: "plugshelf.test.alone")); store.removePersistentDomain(forName: "plugshelf.test.alone"); defer { store.removePersistentDomain(forName: "plugshelf.test.alone") }
+        let e = Analyzer(), w = AnalyzerWindow(store: store, engine: e, folder: FileManager.default.temporaryDirectory.appendingPathComponent("plugshelf-alone-\(UUID().uuidString)"))
+        e.tracks.set([.init(id: "a", name: "Kick", color: 0, number: 21), .init(id: "b", name: "Bass", color: 0, number: 22)])
+        XCTAssertTrue(w.alone("bass")); XCTAssertEqual(w.soloed, [22])
+        XCTAssertFalse(w.alone("Snare"), "no ear on it"); XCTAssertEqual(w.soloed, [0])
+        XCTAssertTrue(w.alone(nil)); XCTAssertEqual(w.soloed, [])
+        XCTAssertNil(w.values("Bass"), "nothing measured")
+    }
 }

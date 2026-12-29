@@ -126,6 +126,14 @@ configure Python themselves.
   runs on your Mac.
 - **My Chains** – save chains with your plugins, presets and settings, and share them as `.plugshelf` files. Plugins
   missing on the other Mac are replaced by the closest kind.
+- **My racks** – every rack in Live's User Library stands in the list too, no matter where it was built, with its devices,
+  its macros and the values behind them. What is not in its original position is named, and can be loaded on the free
+  macros. The list is read again whenever PlugShelf opens or comes to the front. Your rack files are never changed: a
+  changed rack is a copy.
+- **Exchange a device** – put another plugin in the place of one in your rack; it takes over the macros and the settings.
+  An equalizer hands on gain, frequency and Q, up to four bands and two cuts. Only equalizers that can take all the bands
+  are offered, and what one cannot meet exactly is said. Racks saved by Live 13 can be loaded, but not changed yet, and
+  Max for Live devices stay as they are.
 - **Two views** – *Chain* shows one chain with its plugins and macros; *List* shows all of them, sorted by what they are
   made for (lead vocal, kick, mix bus …), with the plugins each one would load on your Mac.
 - **By name or by purpose** – one switch turns the chain list around: what a chain does to the sound comes first, sorted by its main use: clean
@@ -234,6 +242,7 @@ style of the song, and your ears decide.
 - **3D waterfall** – the 60 bands of the spectrum with the last eight seconds behind them, in place of the stage.
 - **Balance and dynamics** – the average of every range against what you compare with, and around it a band that shows how
   far each range moves between quiet and loud.
+- **Sections** – intro, break, build-up and drop, with loudness and balance for each.
 - **Correlation meter** – from −1 to +1, live and for every second, with a note on what gets lost in mono. Seconds
   below zero are marked on the timeline.
 - **Key and tempo** – for example G minor, 115 BPM. With 91 tagged songs the key was right in about 6 of 10, and half of the
@@ -257,7 +266,11 @@ style of the song, and your ears decide.
 
 - **Findings** – what stands out, strongest first, each with a setting to try, fitting plugins you own and ready-made chains.
 - **A rack from the findings** – a new rack with the values set and the important knobs on macros, from Live's devices, UAD
-  or the makers you choose.
+  or the makers you choose. *Rack from a song* in the Chains leads here.
+
+**Together with GroovePilot**, PlugShelf reads the tracks and groups of your set and measures the ones you choose, one after the
+other, each with what stands out and, where it helps, a small rack of Live's own devices. GroovePilot can also show a measured
+sound and its EQ suggestion in Freq Charts. Only programs on this Mac can ask PlugShelf for its measurements.
 
 Listening to Live, to a video or to the Mac needs macOS 14.2 or later. macOS asks for permission the first time. Only
 measurements are kept, and none of them leave the Mac. YouTube is contacted only when you start a video.

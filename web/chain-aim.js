@@ -25,6 +25,7 @@ const AIM_SAID = {
 
 /** One line: what the chain does to the sound. */
 function chainAim(t) {
+  if (t.urack) return t.aim;
   if (AIM_SAID[t.name]) return AIM_SAID[t.name];
   if (!aimBare(t)) return t.desc || '';
   const jobs = [];

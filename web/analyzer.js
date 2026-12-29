@@ -8,6 +8,9 @@ const azOn = () => !!window.__plugshelfApp && azState?.able !== false && setting
 function analyzerChanged(s) { azState = { ...azState, ...s }; azDraw(); }
 async function azCall(body) { try { const r = body ? await api.post('/api/analyzer', body) : await api.get('/api/analyzer'); if (r?.ok) analyzerChanged(r); } catch { toast('PlugShelf is not responding', 'err'); } }
 
+/** Another program wants to show something in the Live Analyzer. */
+function showAnalyzer() { settings().analysisView = 'live'; show('analysis'); }
+
 /** Every style and every saved reference of a whole song, as 60 levels from 20 Hz to 20 kHz; level is pink noise. */
 function azReferences() {
   const l = f => Array.from({ length: 60 }, (_, b) => +f(20 * 2 ** ((b + .5) / 6)).toFixed(2));

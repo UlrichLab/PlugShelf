@@ -11,6 +11,7 @@ final class Listen {
 
     private let lock = NSLock(), work = DispatchQueue(label: "plugshelf.listen", qos: .userInitiated), io = DispatchQueue(label: "plugshelf.listen.io", qos: .userInteractive)
     // under the lock
+    private var source = [String:Any]()
     private var state = State.idle, message = "", name = "", total = 0.0, run = 0, heard = 0.0, silence = 0.0, zeros = true, held = false, still = 0.0, ready = false
     private var kind = ""
     // on `work`
@@ -80,10 +81,10 @@ final class Listen {
     // MARK: start and stop
 
     static let mark = "plugshelf-listen-"
-    private func begin(_ kind: String, _ name: String, _ state: State, held: Bool = false) -> Int {
+    private func begin(_ kind: String, _ name: String, _ state: State, held: Bool = false, source: [String:Any] = [:]) -> Int {
         work.async { self.player?.stop(); self.player = nil }
         lock.lock(); defer { lock.unlock() }
-        run += 1; self.kind = kind; self.name = name; self.state = state; message = ""; total = 0; heard = 0; silence = 0; zeros = true; self.held = held; still = 0; ready = false
+        self.source = source; run += 1; self.kind = kind; self.name = name; self.state = state; message = ""; total = 0; heard = 0; silence = 0; zeros = true; self.held = held; still = 0; ready = false
         return run
     }
     private func fail(_ n: Int, _ why: String) {
@@ -117,8 +118,8 @@ final class Listen {
     private static let noTap = "No sound arrives. Is it playing? If it is, allow PlugShelf in System Settings › Privacy & Security › Screen & System Audio Recording, then start again."
 
     /// What Live plays, read from its own output device without changing how it sounds.
-    func startLive() {
-        let n = begin("live", "Ableton Live", .waiting)
+    func startLive(source: [String:Any] = [:], held: Bool = false) {
+        let n = begin("live", "Ableton Live", .waiting, held:held, source:source)
         guard #available(macOS 14.2, *) else { return fail(n, "Listening to Live directly needs macOS 14.2 or later. Use an input of the sound card or an audio file.") }
         let live = Listen.live()
         guard !live.isEmpty else { return fail(n, "Live is not running, or has not played anything yet. Open Live, press play once, then start again.") }
@@ -267,7 +268,7 @@ final class Listen {
     }
     func status(from: Int, run seen: Int) -> [String: Any] {
         lock.lock()
-        var o: [String: Any] = ["state": state.rawValue, "msg": message, "name": name, "kind": kind, "run": run, "total": total, "ready": ready, "sound": !zeros]
+        var o: [String: Any] = ["source":source, "state": state.rawValue, "msg": message, "name": name, "kind": kind, "run": run, "total": total, "ready": ready, "sound": !zeros]
         let s = state, same = seen == run
         lock.unlock()
         if s == .running { work.sync { if let m = measure { o["live"] = m.live(from: same ? from : 0) } } }

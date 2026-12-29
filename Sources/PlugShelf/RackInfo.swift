@@ -4,7 +4,7 @@ import Foundation
 /// VST3 plugins are named from their class id (matched against the scanned library), Live's own devices
 /// by their device type; parameter names come from PlugShelf's parameter cache when a plugin was read before.
 enum RackInfo {
-    private static let nativeNames: [String: String] = [
+    static let nativeNames: [String: String] = [
         "Compressor2": "Compressor", "GlueCompressor": "Glue Compressor", "Eq8": "EQ Eight", "FilterEQ3": "EQ Three",
         "MultibandDynamics": "Multiband Dynamics", "Limiter": "Limiter", "Saturator": "Saturator", "Overdrive": "Overdrive",
         "Pedal": "Pedal", "DrumBuss": "Drum Buss", "Redux2": "Redux", "Erosion": "Erosion", "Vinyl": "Vinyl Distortion",

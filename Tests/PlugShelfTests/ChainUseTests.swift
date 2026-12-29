@@ -11,7 +11,7 @@ final class ChainUseTests: XCTestCase {
         // the same files in the same order as the page
         let page = try String(contentsOf: web.appendingPathComponent("index.html"), encoding: .utf8)
         let names = page.components(separatedBy: "<script src=\"").dropFirst().compactMap { $0.components(separatedBy: "\"").first }
-        let wanted = names.filter { $0.hasPrefix("chain-") && !["chain-list.js", "chain-paths.js", "chain-find.js", "chain-standins.js", "chain-icons.js"].contains($0) }
+        let wanted = names.filter { $0.hasPrefix("chain-") && !["chain-list.js", "chain-paths.js", "chain-find.js", "chain-standins.js", "chain-icons.js", "chain-racks.js"].contains($0) }
         XCTAssert(wanted.contains("chain-uses.js"))
         for n in wanted {
             js.evaluateScript(try String(contentsOf: web.appendingPathComponent(n), encoding: .utf8))

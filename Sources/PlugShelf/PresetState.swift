@@ -18,6 +18,7 @@ enum PresetState {
         let ext = file.pathExtension.lowercased()
         var out: [(String, [UInt8])] = []
 
+        if ext == "plugshelfstate" { return [("state", d)] }          // the state of a plugin in a saved rack (see RackFile)
         if ext == "vstpreset", let comp = vstpresetChunk(d, "Comp") { out.append(("vstpreset", comp)) }
         if d.starts(with: Array("22 serialization::archive".utf8)) { out.append(("archive", d)) }
         if d.count > 60, d.starts(with: Array("CcnK".utf8)), d[8..<12] == ArraySlice("FPCh".utf8) {

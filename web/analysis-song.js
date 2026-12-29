@@ -11,12 +11,13 @@ function anSongShow() {
   if (!SONG.styled) { SONG.styled = true; const v = settings().songStyle; if (AN_GENRES.some(g => g[0] === v)) SONG.genre = v; if (settings().songWho === 'ref') { SONG.who = 'ref'; SONG.src = SONG.kept.ref; } }
   if (!$('#sgBody')) {
     $('#anSong').innerHTML = `<header><div><h2>Song Analysis</h2><p>Play a song once from start to end. PlugShelf measures loudness, true peak, balance and resonances, and shows where the sound differs from your comparison. Only the measurements are kept, never the sound.</p></div></header>
-      <div class="sgset"><div id="sgTools"></div><div id="sgWeb" hidden></div><div id="sgGo"></div></div><div class="prow" id="sgRefs" hidden></div>
+      <section id="msPanel"></section><div class="sgset"><div id="sgTools"></div><div id="sgWeb" hidden></div><div id="sgGo"></div></div><div class="prow" id="sgRefs" hidden></div>
       <div class="sglive" id="sgLive" hidden><div><h3><b id="lvTitle">Live spectrum</b> <span><i style="--c:#17804a"></i>Loudness <i style="--c:#7dffb0"></i>Peaks <i style="--c:#c9ccd1"></i>Balance to compare with</span></h3><canvas id="lvSpec"></canvas></div>
       <div><h3><button class="linkbtn" id="lvMode" aria-controls="lvStage" style="float:right">3D waterfall</button><b id="lvName">Stereo stage</b> <span id="lvAxes">left to right · height = pitch · width = loudness · depth = time</span></h3><canvas id="lvStage" aria-labelledby="lvAxes"></canvas></div></div><div id="sgBody"></div>`;
-    bindSong();
+    bindSong(); msBind();
   }
-  songTools(); songBody();
+  songTools(); songBody(); msDraw();
+  if(MS.busy)return;
   api.get('/api/listen/sources').then(s => { SONG.sources = s; songTools(); }).catch(() => {});
   if (!SONG.busy) songPoll();
 }
@@ -79,11 +80,21 @@ async function songStart(extra, own) {
   SONG.until = Date.now() + (body.kind === 'file' ? 120000 : 5000);      // the file is still being chosen
   if (!SONG.busy) songPoll();
 }
+const songSpecTitle = () => (!SONG.d || SONG.d.what === 'mix' ? 'Spectrum of the whole song' : `Spectrum · ${SONG.d.label || 'Track'}`);
+/** What a soloed track is: what the user chose for it, else what its name says, else the last choice. */
+function songPick(source) {
+  const p = SONG.picked?.what !== 'mix' ? SONG.picked : null, id = source.id || source.name, named = msRole(source);
+  if (p && (!p.id || p.id === id)) return p.what;
+  return anInst(named) ? named : null;
+}
 /** Follows the measurement, also while another tab is open. */
 async function songPoll() {
   SONG.busy = true;
   try {
     const d = SONG.d, run = d && !d.done ? d.run : -1, r = await api.get(`/api/listen?from=${d?.shorts.length || 0}&run=${run}`), was = SONG.st.state, fresh = r.run !== SONG.run;
+    const source = r.source?.name && r.source.id !== 'M' ? r.source : null;
+    const picked = source ? songPick(source) : null;
+    if (picked) SONG.what = picked;
     SONG.st = r; SONG.run = r.run; ytFollow(r);
     if (fresh && r.state === 'running') lvReset();
     if (r.state === 'running' && r.live) {
@@ -95,7 +106,8 @@ async function songPoll() {
     }
     if (r.state === 'done' && r.result && (fresh || was !== 'done' || !SONG.d?.done)) {
       const same = SONG.d?.run === r.run, what = same ? SONG.d.what : SONG.what, who = same ? SONG.d.who : songWho(r.kind);
-      SONG.d = { ...r.result, run: r.run, what, who, label: r.name, kind: r.kind, done: true }; SONG.sel = null;
+      SONG.d = { ...r.result, run: r.run, what: source ? SONG.what : what, source, manual: !!picked && !anInst(msRole(source)), who: source ? "own" : who, label: source?.name || r.name, kind: r.kind, done: true }; SONG.sel = null;
+      if (source && SONG.picked && !SONG.picked.id) SONG.picked.id = source.id || source.name;
       if (d === null || !AN.refs.seen) { AN.refs.seen = true; AN.refs.add('song'); }
     }
     if (was !== r.state || fresh) songTools();
@@ -152,12 +164,18 @@ function songFindings(d) {
       title: `${up ? 'More' : 'Less'} ${zone.name.toLowerCase()} than ${refNow(d.what) ? 'the reference' : 'usual'}`, why: `${anDb(v)} around ${anHz(hz)}, compared with ${songVsText(d)}. That can be the style of the song. If it is not meant to be: ${low(up ? zone.much : zone.little)}.`,
       move: shelf === 'high-pass' ? `High-pass at about ${anHz(Math.max(20, Math.min(35, hz)))}.` : shelf ? `High shelf from ${anHz(lo)}, ${anDb(gain)}.` : `EQ at ${anHz(hz)}, ${anDb(gain)}, Q ${q.toFixed(1)}.`, tip: zone.tip, ...songFix(zone.id, up) });
   }
+  if (!mix) {
+    for(let i=out.length-1;i>=0;i--){
+      const v=out[i];
+      if((['cym','hats'].includes(d.what)&&v.hz<1000)||(!v.up&&['808','synb','bassg'].includes(d.what)&&v.hz>1500)||Math.abs(v.v)>15) out.splice(i,1);
+    }
+  }
   out.sort((a, b) => b.size - a.size); out.length = Math.min(out.length, 5);
   // resonances
-  const res = (d.resonances || []).filter(r => r.hz < Math.min(15500, high) && r.db >= (mix ? 8 : 6)).slice(0, mix ? 2 : 4);
+  const res = msPeaks(d,d.what).filter(r => r.hz < Math.min(15500, high) && r.db >= (mix ? 8 : 6)).slice(0, mix ? 2 : 4);
   if (res.length) out.push({ kind: 'res', size: 3 + res[0].db / 4, hz: res[0].hz, res, lo: res[0].hz / 1.06, hi: Math.min(high, 15500, res[0].hz * 1.06), zone: AN_ZONES.reduce((x, y) => (Math.abs(Math.log2(y.ex / res[0].hz)) < Math.abs(Math.log2(x.ex / res[0].hz)) ? y : x)),
     title: res.length > 1 ? 'Possible resonances' : 'A possible resonance', why: `${res.map(r => `${anHz(r.hz)} (${anNote(r.hz)}, ${anDb(r.db)})`).join(', ')} ${res.length > 1 ? 'stand' : 'stands'} out most of the time.${mix ? ' Solo the tracks to find out where it comes from.' : ''} A note that is held all the way through looks the same.`,
-    move: `Narrow cut at ${anHz(res[0].hz)}, −3 dB, Q 8 – or a dynamic EQ there.`, tip: 'Boost the place first and listen: only cut it if it really whistles or booms.', fix: [['dyneq', 'Soothe'], ['eq', 'Pro-Q']], words: /resonan|smooth|soothe|harsh|clean/i });
+    move: `Narrow cut at ${anHz(res[0].hz)}, −2 dB, Q 8 – or a dynamic EQ there.`, tip: 'Boost the place first and listen: only cut it if it really whistles or booms.', fix: [['dyneq', 'Soothe'], ['eq', 'Pro-Q']], words: /resonan|smooth|soothe|harsh|clean/i });
   // level and stereo
   if (mix) out.push(...goalFindings(d), ...goalPhone(d, f => songAt(c, f)));
   if (d.lowCorrelation !== undefined && d.lowCorrelation !== null && d.lowCorrelation < .5 && (mix || ['bass', 'drums'].includes(anInst(d.what)?.g))) out.push({ kind: 'mono', size: 4, title: 'Low end is not in the middle', why: `Below 120 Hz left and right differ a lot (correlation ${d.lowCorrelation.toFixed(2)}). On a club system or a mono speaker the bass gets weaker.`, move: 'Utility on the bus or on the bass: Bass Mono on, 120 Hz.', tip: '', stock: 'Utility', fix: [['width', 'Imager']], words: /mono|width|low end|mid.?side/i });
@@ -213,9 +231,15 @@ const songTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padSta
 function songBody(whole = true) {
   const el = $('#sgBody'), st = SONG.st, d = SONG.d;
   if (!el) return;
+  if (d?.done && d.source && !anInst(msRole(d.source)) && !d.manual && !songRun()) {
+    $('#sgLive').hidden=true;
+    const x=msJudge(d,msRole(d.source));
+    el.innerHTML='<article class="find"><h3>'+esc(d.label)+' · '+d.integrated+' LUFS · '+d.truePeak+' dBTP</h3>'+x.notes.map(n=>'<p>'+esc(n)+'</p>').join('')+'<p>Choose under “What is it?” which instrument this is, and it is compared with its curve.</p></article>';
+    return;
+  }
   $('#sgLive').hidden = !(songRun() || (d?.done && st.state !== 'error'));
   if (st.state === 'running') lvPoll();
-  $('#lvTitle').textContent = songRun() ? 'Live spectrum' : 'Spectrum of the whole song';
+  $('#lvTitle').textContent = songRun() ? 'Live spectrum' : songSpecTitle();
   if (whole && d?.done && !songRun()) {
     if (LV.fields !== d.fields) LV.pin = null;
     lvAt(LV.pin);
@@ -225,7 +249,7 @@ function songBody(whole = true) {
   if (!d && docked()) { el.innerHTML = ''; return; }
   if (!d) { el.innerHTML = `<div class="sgmsg"><b>Nothing measured yet</b><p>${SONG.who === 'ref' ? 'Choose where the reference plays and press Start. It is measured once from beginning to end.' : 'Choose where your song plays and press Start. Under “Compare with” choose where it should go: techno is built differently than jazz. For a single element, solo its track and choose under “What is it?” what is playing.'}</p></div>`; return; }
   if (whole || !$('#sgLoud')) {
-    el.innerHTML = `<div class="tiles sgtiles" id="sgTiles"></div><p class="sgmeans" id="sgMeans" hidden></p>
+    el.innerHTML = `${secSongBox(d)}<div class="tiles sgtiles" id="sgTiles"></div><p class="sgmeans" id="sgMeans" hidden></p>
       <div class="sgcols" id="sgOver"><div id="sgLine" hidden><span></span></div><div><h3>Loudness over time <span id="sgLegend"><i style="--c:#45e08a"></i>Short-term LUFS <i style="--c:#ffae54"></i>True peak <i style="--c:#eceef1"></i>Whole song${songNegativeSeconds(d.correlations || []).count ? ' <i style="--c:#c19dff"></i>Out of phase' : ''}</span></h3><svg id="sgLoud"></svg>
       <h3>Every range over time <span>bright = loud</span></h3><canvas id="sgGrid"></canvas>
       <h3>Presence over time <span>2–6 kHz against the middle, compared with the song’s average</span></h3><svg id="sgPres"></svg></div></div>
@@ -360,7 +384,7 @@ function songMark(sec) {
   const on = sec !== null && SONG.d?.done; l.hidden = !on;
   if (on) { l.style.left = SONG.x(sec + .5) + 6 + 'px'; const d = SONG.d; l.firstElementChild.textContent = `${songTime(sec)} · ${songNum(d.shorts[sec])} LUFS · ${songNum(d.peaks[sec])} dBTP`; l.classList.toggle('left', sec > d.shorts.length * .7); }
   songNeedle(on ? SONG.d.correlations?.[sec] : SONG.d?.done ? SONG.d.correlation : LV.c);
-  $('#lvTitle').textContent = songRun() ? 'Live spectrum' : on ? `Spectrum at ${songTime(sec)}` : 'Spectrum of the whole song';
+  $('#lvTitle').textContent = songRun() ? 'Live spectrum' : on ? `Spectrum at ${songTime(sec)}` : songSpecTitle();
 }
 function songBalance() {
   const d = SONG.d, el = $('#sgBal'), w = el.clientWidth, h = Math.max(docked() ? 180 : 230, Math.min(330, w * .3));
@@ -426,7 +450,7 @@ function songList() {
         ${p.length ? `<div class="fr"><span>Plugins</span><div>${p.map(x => `<button class="btn sm" data-loadp="${esc(x.key)}" title="Load ${esc(x.name)} onto the selected track in Live">${esc(x.name)}</button>`).join('')}</div></div>` : ''}
         ${c.length ? `<div class="fr"><span>Chains</span><div>${c.map(r => `<div class="fch"><b>${esc(r.t.name)}</b><small>${r.ch.slots.map(slotPlugin).map(esc).join(' › ')}</small><button class="btn sm" data-loadc="${r.n}">${docked() ? "Load" : "Load in Live"}</button><button class="btn sm" data-openc="${r.n}">Open</button></div>`).join('')}</div></div>` : ''}</article>`; }).join('')}
     ${rackBox()}${mix ? goalBox() : ''}
-    ${mix ? '<p class="hint">For the single elements: solo a track in Live, choose what it is at the top and measure again. Resonances can only be told apart there.</p>' : ''}`;
+    ${mix ? '<p class="hint">Live Set above measures groups and tracks separately.</p>' : ''}`;
 }
 
 /* ---------- events ---------- */
@@ -465,6 +489,7 @@ function bindSong() {
     const t = e.target.closest('button, [data-find]');
     if (!t) return;
     const d = t.dataset, row = () => chainIndex().find(r => r.n === +(d.loadc ?? d.openc));
+    if(t.dataset.secAt!==undefined){LV.pin=+t.dataset.secAt;lvAt(LV.pin);songMark(LV.pin);return}
     if (t.id === 'lvMode') {
       LV.waterfall = !LV.waterfall;
       t.textContent = LV.waterfall ? 'Stereo stage' : '3D waterfall';
@@ -489,6 +514,7 @@ function bindSong() {
     if (refClick(t)) return;
     if (t.id === 'ytOut') return ytOutside();
     if (t.id === 'sgBreak') { ytEnd(); return api.post('/api/listen/stop', {}).catch(() => {}); }
+    if (MS.busy && t.id === 'sgStart') return toast('Live scan running','err');
     if (t.id === 'sgStart') return SONG.src === 'yt' ? ytStart() : songStart();
     if (t.id === 'sgStop' && YT.id) ytSay('pauseVideo');      // or a muted video is heard for a moment
     if (t.id === 'sgStop') return api.post('/api/listen/stop', {}).then(() => { SONG.until = Date.now() + 3000; if (!SONG.busy) songPoll(); }).catch(() => {});
@@ -519,10 +545,10 @@ function bindSong() {
     if (t.id === 'sgIn') { SONG.src = v; SONG.uid = v.slice(3); SONG.pair = null; }
     if (t.id === 'sgAloud') SONG.aloud = t.checked;
     if (t.id === 'sgPair') SONG.pair = +v;
-    if (t.id === 'sgWhat') { SONG.what = v; if (SONG.d?.done) SONG.d.what = v; }
+    if (t.id === 'sgWhat') { SONG.what = v; SONG.picked = { what: v, id: SONG.d?.done && SONG.d.source ? SONG.d.source.id || SONG.d.source.name : null }; if (SONG.d?.done) { SONG.d.what = v; SONG.d.manual = true; } }
     if (t.id === 'sgGenre') { if (v.startsWith('ref:')) SONG.ref = v.slice(4); else if (v === 'example') SONG.ref = null; else { SONG.genre = settings().songStyle = v; SONG.ref = null; saveUser(); } }
     if (t.id === 'sgGoal') { settings().songGoal = v; saveUser(); }
     songTools();
-    if (/sgWhat|sgGenre|sgGoal/.test(t.id)) songBody();
+    if (/sgWhat|sgGenre|sgGoal/.test(t.id)) { songBody(); msDraw(); if(MS.set)msPublish().catch(()=>{}); }
   });
 }

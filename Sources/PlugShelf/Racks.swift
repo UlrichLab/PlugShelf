@@ -267,8 +267,44 @@ final class RackBuilder {
         return build(name: "plan", annotation: "", slots: slots, returns: returns, library: library, load: false, autoGain: autoGain, paths: paths, dry: true)
     }
 
+    /// One device as a rack would get it, with its macros, for a rack that exists already (see RackFile).
+    func one(_ slot: Slot, library: Library?) -> (device: RackWriter.Device, macros: [RackWriter.Macro], prefix: String, notes: [String])? {
+        planLock.lock(); defer { planLock.unlock() }
+        var got: (RackWriter.Device, [RackWriter.Macro], String)?
+        let r = build(name: "one", annotation: "", slots: [slot], returns: false, library: library, load: false, dry: true) { d, m, p in if d.count == 1 { got = (d[0], m, p[0]) } }
+        return got.map { ($0.0, $0.1, $0.2, (r["slotNotes"] as? [String: [String]])?["0"] ?? []) }
+    }
+
+    /// An equalizer with a frequency for one of its gains.
+    static func tuned(_ slot: Slot) -> Bool { ["eq", "dyneq", "preamp"].contains(slot.role) && bandHz.contains { slot.set[$0.key] != nil && slot.set[$0.value] != nil } }
+
+    /// The low and high cut a slot asks for where the plugin has no knob for them.
+    static func missingCuts(_ all: [[String: Any]], _ slot: Slot) -> [String] {
+        let open = openBands(all, role: slot.role, macros: ["HPF", "Tone"], set: slot.set).map(\.label) + tunedBands(all, set: slot.set).knobs.map(\.label)
+        return [("HPF", "low"), ("Tone", "high")].compactMap { l, word in
+            guard let v = slot.set[l], !open.contains(l), match(all, macroSpecs["eq"]?.first { $0.0 == l }?.1 ?? more[l] ?? [], []) == nil else { return nil }
+            return "No \(word) cut: \(hzText(v.0)) left out"
+        }
+    }
+
+    /// Can this plugin do what the slot asks for? The bands it misses or only nearly reaches, in words; nil when it cannot be opened.
+    func fit(_ slot: Slot, library: Library?) -> (placed: Int, of: Int, notes: [String])? {
+        let asked = RackBuilder.bandHz.filter { slot.set[$0.key] != nil && slot.set[$0.key]!.0 != 0 && slot.set[$0.value] != nil }.map(\.key)
+        if slot.family.hasPrefix("live:") {
+            guard let spec = StockDevices.specs.first(where: { $0.key.lowercased() == slot.family.dropFirst(5) })?.value else { return nil }
+            let ok = asked.filter { l in spec.knobs.contains { $0.label == l } && spec.knobs.contains { $0.label == RackBuilder.bandHz[l] } }
+            return (ok.count, asked.count, ok.count == asked.count ? [] : ["Has no band for \(asked.count - ok.count) of the frequencies"])
+        }
+        guard let p = library?.plugins.first(where: { $0.family == slot.family && $0.format == "VST3" && $0.status == "ok" && $0.liveFailed != true }),
+              let all = readParams(p, bands: true)?["params"] as? [[String: Any]] else { return nil }
+        let cuts = RackBuilder.missingCuts(all, slot), all4 = asked.count + slot.set.keys.filter { $0 == "HPF" || $0 == "Tone" }.count
+        if !RackBuilder.openBands(all, role: slot.role, macros: [], set: slot.set).isEmpty { return (all4 - cuts.count, all4, cuts) }
+        let t = RackBuilder.tunedBands(all, set: slot.set)
+        return (asked.filter { l in t.knobs.contains { $0.label == l } }.count + all4 - asked.count - cuts.count, all4, t.notes + cuts)
+    }
+
     /// `autoGain`: nil without, else whether its switch starts on (see AutoGain).
-    private func build(name: String, annotation: String, slots: [Slot], returns: Bool, library: Library?, load: Bool, core: String? = nil, autoGain: Bool? = nil, paths wanted: [RackWriter.Path] = [], dry: Bool = false) -> [String: Any] {
+    private func build(name: String, annotation: String, slots: [Slot], returns: Bool, library: Library?, load: Bool, core: String? = nil, autoGain: Bool? = nil, paths wanted: [RackWriter.Path] = [], dry: Bool = false, take: (([RackWriter.Device], [RackWriter.Macro], [String]) -> Void)? = nil) -> [String: Any] {
         var byFamily: [String: [Plugin]] = [:]
         for p in library?.plugins ?? [] { byFamily[p.family, default: []].append(p) }
 
@@ -287,6 +323,7 @@ final class RackBuilder {
         var allParams: [[[String: Any]]] = []      // per device: every parameter, for filling up the macros
         var exactOf: [Bool] = []                   // per device: only the knobs the chain names
         var slotOf: [Int] = []                     // per device: its slot in `slots`
+        var slotNotes: [String: [String]] = [:]     // per slot: values the plugin cannot take exactly
         var unusable: [String] = []                // families whose plugin cannot be opened (crashes, licence)
 
         for (slotIndex, slot) in slots.enumerated() {
@@ -341,7 +378,7 @@ final class RackBuilder {
                     info = readParams(p)
                 }
             } else {
-                info = readParams(p)
+                info = readParams(p, bands: RackBuilder.tuned(slot))
             }
             guard let info else { skipped.append("\(display) (cannot be opened)"); unusable.append(slot.family); continue }
 
@@ -363,11 +400,14 @@ final class RackBuilder {
             // A stand-in that lacks most of the named knobs gets the usual ones of its kind instead.
             let exact = slot.exact && 2 * slot.macros.filter { m in bands.contains { $0.label == m } || (RackBuilder.allSpecs[m].flatMap { RackBuilder.match(params, $0, []) }) != nil }.count >= slot.macros.count
             var specs = (RackBuilder.macroSpecs[slot.role] ?? []).filter { !exact || slot.macros.contains($0.0) || slot.set[$0.0] != nil }
-            for label in slot.macros + Array(slot.set.keys) where !specs.contains(where: { $0.0 == label }) {
+            for label in slot.macros + slot.set.keys.sorted() where !specs.contains(where: { $0.0 == label }) {
                 if let pats = RackBuilder.allSpecs[label] { specs.append((label, pats)) }
             }
+            // Any other equalizer whose gains come with a frequency: the bands that reach them.
+            let tuned = presetApplied || !bands.isEmpty || !RackBuilder.tuned(slot) ? (knobs: [], blocked: [], notes: []) : RackBuilder.tunedBands(all, set: slot.set)
+            if !tuned.notes.isEmpty { slotNotes[String(slotIndex)] = tuned.notes }
             if !presetApplied {
-                for b in bands {
+                for b in bands + tuned.knobs {
                     used.insert(RackBuilder.pid(b.param))
                     knobs.append((b.label, b.param, b.target))
                     for a in b.also { used.insert(a.id) }
@@ -376,8 +416,10 @@ final class RackBuilder {
             }
             let hasLevels = slot.role == "reverb" || slot.role == "delay"
             // Where the bands are opened here, a band knob without one would only turn a filter that is off, or one channel.
-            let banded = !knobs.isEmpty && slot.role != "multiband"
-            for (label, patterns) in specs where !knobs.contains(where: { $0.0 == label }) && !(banded && RackBuilder.eqBands[label] != nil) {
+            let banded = !bands.isEmpty && !knobs.isEmpty && slot.role != "multiband"
+            // the frequencies and widths of those bands are set already; looked up by name they would land on another band
+            let placed = banded || !tuned.knobs.isEmpty || !tuned.blocked.isEmpty
+            for (label, patterns) in specs where !knobs.contains(where: { $0.0 == label }) && !(banded && RackBuilder.eqBands[label] != nil) && !tuned.blocked.contains(label) && !(placed && RackBuilder.bandKeys.contains(label)) {
                 guard let prm = RackBuilder.match(params, patterns + (RackBuilder.more[label] ?? []) + (hasLevels && label == "Mix" ? RackBuilder.wetLevels : []), used,
                                                   stepped: RackBuilder.steppedOK.contains(label)) else { continue }
                 used.insert(RackBuilder.pid(prm))
@@ -535,7 +577,11 @@ final class RackBuilder {
                 if let t = RackBuilder.twin(of: prm, in: allParams[d]) { used[d].insert(RackBuilder.pid(t)) }
             }
         }
-        let picks = allParams.map { RackBuilder.extraKnobs($0) }
+        // not the frequency or switch of an opened band: on a macro of its own it would start at the plugin's value again
+        let picks = allParams.enumerated().map { d, ps in
+            let held = Set(opened.filter { $0.d == d }.flatMap { $0.fixed.map(\.id) })
+            return RackBuilder.extraKnobs(ps).filter { !held.contains(RackBuilder.pid($0)) }
+        }
         func addExtra(_ d: Int) -> Bool {
             guard macros.count < room, let prm = picks[d].first(where: { !used[d].contains(RackBuilder.pid($0)) }) else { return false }
             used[d].insert(RackBuilder.pid(prm))
@@ -619,7 +665,8 @@ final class RackBuilder {
             devices = AutoGain.wrap(devices, macro: macros.count, on: on)
             macros.append(RackWriter.Macro(name: AutoGain.macro, value: on ? 127 : 0))
         }
-        if dry { return ["ok": true, "autoGain": levelled ? macros.count : 0, "levelReady": levelReady, "paths": Dictionary(uniqueKeysWithValues: paths.map { ($0.id, ($0.macro ?? -1) + 1) }), "macros": macros.map(\.name), "macroValues": macros.map(\.value), "slotMacros": slotMacros, "slotNumbers": slotNumbers, "slotKnobs": slotKnobs, "skipped": skipped, "unusable": unusable] }
+        take?(devices, macros, prefixes)
+        if dry { return ["ok": true, "slotNotes": slotNotes, "autoGain": levelled ? macros.count : 0, "levelReady": levelReady, "paths": Dictionary(uniqueKeysWithValues: paths.map { ($0.id, ($0.macro ?? -1) + 1) }), "macros": macros.map(\.name), "macroValues": macros.map(\.value), "slotMacros": slotMacros, "slotNumbers": slotNumbers, "slotKnobs": slotKnobs, "skipped": skipped, "unusable": unusable] }
 
         guard let lib = Ableton.userLibrary() else { return ["ok": false, "msg": "No Ableton User Library found"] }
         let instrument = devices.first?.instrument == true
@@ -638,7 +685,7 @@ final class RackBuilder {
             return ["ok": false, "msg": "Cannot save the rack"]
         }
 
-        var out: [String: Any] = ["ok": true, "path": file.path, "name": safe, "macros": macros.map(\.name),
+        var out: [String: Any] = ["ok": true, "slotNotes": slotNotes, "path": file.path, "name": safe, "macros": macros.map(\.name),
                                   "devices": slotOf.count, "autoGain": levelled && levelReady, "levelNote": levelNote, "skipped": skipped, "instrument": instrument, "slotMacros": slotMacros, "unusable": unusable]
         if let core, !instrument {
             // no instrument plug-in for this chain: one of Live's own Drum Racks goes first (e.g. a percussion kit)
@@ -670,10 +717,10 @@ final class RackBuilder {
     }
 
     /// An Instrument Rack goes onto a MIDI track without an instrument (a new one after the selected track if needed).
-    static func loadInstrumentIntoLive(_ name: String) -> [String: Any] {
+    static func loadInstrumentIntoLive(_ name: String, folder: String = "PlugShelf Instruments", instrument: Bool = true) -> [String: Any] {
         var r: [String: Any] = [:]
         for attempt in 0..<12 {
-            r = Ableton.send(["op": "load_user", "folder": "PlugShelf Instruments", "name": name + ".adg", "instrument": true], timeout: 1.5)
+            r = Ableton.send(["op": "load_user", "folder": folder, "name": name + ".adg", "instrument": instrument], timeout: 1.5)
             if r["ok"] as? Bool == true || r["offline"] as? Bool == true { return r }
             if attempt == 3 { _ = Ableton.send(["op": "rescan_browser"], timeout: 1) }
             Thread.sleep(forTimeInterval: 0.8)
@@ -879,11 +926,12 @@ final class RackBuilder {
 
     /// Parameters and default state of a VST3 plugin, from cache or a helper process (two tries:
     /// the very first launch of a freshly installed app can be slowed down by macOS' checks).
-    func readParams(_ p: Plugin, preset: String? = nil) -> [String: Any]? {
+    /// `bands`: with the scales of an equalizer's frequency and width knobs, which older caches lack.
+    func readParams(_ p: Plugin, preset: String? = nil, bands: Bool = false) -> [String: Any]? {
         let start = Date()
-        if let o = readParamsOnce(p, preset: preset) { return o }
+        if let o = readParamsOnce(p, preset: preset, bands: bands) { return o }
         // once more after a crash; a plugin that hung (a licence window nobody can answer) would only hang again
-        return Date().timeIntervalSince(start) > 20 ? nil : readParamsOnce(p, preset: preset)
+        return Date().timeIntervalSince(start) > 20 ? nil : readParamsOnce(p, preset: preset, bands: bands)
     }
 
     /// How long a plugin that could not be opened is left alone. Not for ever: a licence can come back without the file changing.
@@ -896,7 +944,7 @@ final class RackBuilder {
         try? FileManager.default.removeItem(at: cacheDir.appendingPathComponent(Classify.stableId(p.path, p.liveName, String(Int(p.mtime))) + ".failed"))
     }
 
-    private func readParamsOnce(_ p: Plugin, preset: String? = nil) -> [String: Any]? {
+    private func readParamsOnce(_ p: Plugin, preset: String? = nil, bands: Bool = false) -> [String: Any]? {
         var key = Classify.stableId(p.path, p.liveName, String(Int(p.mtime)))
         if let preset {
             let mt = (try? FileManager.default.attributesOfItem(atPath: preset)[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
@@ -905,7 +953,8 @@ final class RackBuilder {
         let cache = RackBuilder.cacheDir.appendingPathComponent(key + ".json")
         var before: [String: Any]?          // an older cache without the scale of its EQ knobs: good enough if the plugin does not open now
         if let d = try? Data(contentsOf: cache), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
-            let old = ((o["v"] as? NSNumber)?.intValue ?? 0) < 4 && ((o["params"] as? [[String: Any]]) ?? []).contains {
+            let v = (o["v"] as? NSNumber)?.intValue ?? 0
+            let old = bands && v < 5 || v < 4 && ((o["params"] as? [[String: Any]]) ?? []).contains {
                 $0["samples"] == nil && ($0["title"] as? String ?? "").range(of: ParamsMode.later, options: [.regularExpression, .caseInsensitive]) != nil
             }
             if !old { return o }

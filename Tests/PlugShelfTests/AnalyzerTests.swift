@@ -309,4 +309,17 @@ final class AnalyzerTests: XCTestCase {
         let c = AnalyzerWindow.colours([0xFF3636, 0xFF3A30, 0x101010, 0x5480E4])
         for i in c.indices { XCTAssertGreaterThan(max(c[i].redComponent, c[i].greenComponent, c[i].blueComponent), 0.75); for k in 0..<i { XCTAssertGreaterThan(abs(c[i].redComponent - c[k].redComponent) + abs(c[i].greenComponent - c[k].greenComponent) + abs(c[i].blueComponent - c[k].blueComponent), 0.4) } }
     }
+
+    /// For a program next to PlugShelf: the numbers are laid out like those of Song Analysis, where white noise is flat, and a tone is at its place.
+    func testValuesForOthers() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("No graphics chip here") }
+        let a = Analyzer(), noise = (0..<48000 * 6).map { _ in Float.random(in: -0.3...0.3) }
+        for i in stride(from: 0, to: noise.count, by: 512) { let x = Array(noise[i..<min(noise.count, i + 512)]); a.feed(rate: 48000, x, x) }
+        let v = AnalyzerWindow.values(a.strand), c = try XCTUnwrap(v["average"] as? [Double]); XCTAssertEqual(c.count, 120)
+        let mid = c[36..<112].reduce(0, +) / 76; for x in c[36..<112] { XCTAssertEqual(x, mid, accuracy: 2.5) }
+        XCTAssertNotNil(v["integrated"])
+        a.clear(); usleep(50_000)
+        for i in 0..<400 { let x = (0..<512).map { Float(0.4 * sin(2 * .pi * 300 * Double(i * 512 + $0) / 48000)) }; a.feed(rate: 48000, x, x) }
+        let t = try XCTUnwrap(AnalyzerWindow.values(a.strand)["average"] as? [Double]); XCTAssertEqual(t.firstIndex(of: t.max()!), Int(12 * log2(300.0 / 20)))
+    }
 }

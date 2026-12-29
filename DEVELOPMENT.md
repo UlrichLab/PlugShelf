@@ -74,7 +74,7 @@ file; a push alone does not notify anyone.
 | Scanner, names, categories, Live plugin database | `Scanner.swift`, `Classify.swift`, `LiveDB.swift` |
 | Live connection and user data | `Ableton.swift`, `Store.swift` |
 | Plugin pictures and parameters | `Thumbs.swift`, `Capture.swift`, `Params.swift` |
-| Rack macros, starting values, `.adg` writer | `Racks.swift`, `RackWriter.swift`, `RackTemplates.swift`, `StockDevices.swift` |
+| Rack macros, starting values, `.adg` writer | `Racks.swift`, `RackWriter.swift`, `RackTemplates.swift`, `StockDevices.swift`; reading racks and exchanging devices: `RackFile.swift`, `EQBands.swift` |
 | UAD licence check and demo clean-up | `UADCheck.swift` |
 | Kontakt libraries, presets, preset builder | `Kontakt.swift`, `KontaktBuilder.swift`, `web/kontakt.js` |
 | iPad / iPhone remote (pairing, second server) | `Remote.swift`, `web/remote/` |

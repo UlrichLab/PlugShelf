@@ -11,6 +11,9 @@ enum ParamsMode {
     /// Added later: EQ knobs whose names do not say "gain". A cache written before (a lower "v") is read again when it has one.
     static let later = #"boost|^effect$|^presence$|^hi presence$|^(low|high|hi|mid|bass|treble|sub|air)$|^(lo|hi) peak$|shelf$|^hpf|^hp ?(freq|filt)|high-?pass|low ?cut|^damp ?a$|^[lh]gain$|^dry$|^wet$|^level (dry|stereo)$|^(volume|sustain) a$"#
 
+    /// The frequency and width knobs of equalizers, read since "v" 5.
+    static let bands = #"freq|\bq\b|quality|band ?width|^(eq )?band ?\d+ ?(shape|type)$|^\d+(\.\d+)? ?k?hz$"#
+
     static func run(_ args: [String]) -> Never {
         guard args.count >= 3 else { fail("Usage: --params <path> <name> <out.json>") }
         let (path, name, out) = (args[0], args[1], URL(fileURLWithPath: args[2]))
@@ -37,6 +40,7 @@ enum ParamsMode {
         var params: [[String: Any]] = []
         let n = min(Int(ph_vst3_param_count(h)), 3000)
         var title = [CChar](repeating: 0, count: 512), units = [CChar](repeating: 0, count: 128), text = [CChar](repeating: 0, count: 256)
+        var bandKnobs = 0
         for i in 0..<n {
             var id: UInt32 = 0, def = 0.0, steps: Int32 = 0, flags: Int32 = 0
             guard ph_vst3_param_info(h, Int32(i), &id, &title, Int32(title.count), &units, Int32(units.count), &def, &steps, &flags) != 0 else { continue }
@@ -50,7 +54,10 @@ enum ParamsMode {
             ]
             // For the knobs a chain cares about, how the plugin labels values across the range,
             // so the app can find e.g. the setting that reads "25 %" or "-1.0 dB".
-            if t.range(of: Self.interesting, options: [.regularExpression, .caseInsensitive]) != nil {
+            var wanted = t.range(of: Self.interesting, options: [.regularExpression, .caseInsensitive]) != nil
+            // the first of them: an equalizer with 24 bands has hundreds, and all its bands are alike
+            if !wanted, bandKnobs < 120, t.range(of: Self.bands, options: [.regularExpression, .caseInsensitive]) != nil { wanted = true; bandKnobs += 1 }
+            if wanted {
                 // Some plugins only label their current value, so turn the knob, read it, turn it back.
                 entry["samples"] = (0...100).map { k -> [Any] in
                     let n = Double(k) / 100
@@ -77,7 +84,7 @@ enum ParamsMode {
         }
 
         let obj: [String: Any] = [
-            "v": 4,
+            "v": 5,
             "class": String(cString: cname),
             "cid": cid.map { String(format: "%02X", $0) }.joined(),
             "params": params,

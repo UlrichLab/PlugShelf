@@ -27,6 +27,14 @@ const songGoal = () => (songIsRef() ? GOAL_NONE : goalSet());
 /** The ceiling for this song: Spotify wants more room when a master is louder than its level. */
 const goalPeak = (d = SONG.d) => { const g = songGoal(); return g.id === 'spotify' && d?.integrated > g.lufs + .5 ? -2 : g.tp; };
 
+/** How much gain into the limiter: up to the ceiling for free, and from there the limiter takes no more than 2 dB off the peaks. */
+const limitGain = (d, tp, want) => Math.round(Math.max(0, Math.min(want, tp - d.truePeak + 2)) * 10) / 10;
+function goalPush(d, tp, want) {
+  const up = limitGain(d, tp, want), rest = want - up;
+  if (up < .5) return `No more gain: the peaks already reach ${songNum(d.truePeak)} dBTP. Tame the loudest peaks in the mix first, then measure again.`;
+  return `${up.toFixed(1)} dB more gain into the limiter, ceiling ${songNum(tp)} dB.${rest >= .5 ? ` The other ${rest.toFixed(1)} dB would cost punch: tame the loudest peaks in the mix first, then measure again.` : ''}`;
+}
+
 /** What the goal says about level, as findings. */
 function goalFindings(d) {
   const g = songGoal(), tp = goalPeak(d), out = [], off = g.lufs === null ? null : d.integrated - g.lufs, n = v => Math.abs(v).toFixed(1);
@@ -34,7 +42,7 @@ function goalFindings(d) {
     move: g.raw ? `Turn the main track down by ${n(d.truePeak - tp)} dB – no limiter.` : `Limiter at the end with True Peak on, ceiling ${songNum(tp)} dB.`, tip: '', fix: g.raw ? [] : [['limiter', 'Pro-L']], stock: g.raw ? 'Utility' : null, words: g.raw ? null : /limit|loud|ceiling|true peak/i });
   if (off !== null && d.integrated > -60) {
     if (g.exact && Math.abs(off) > .5) out.push({ kind: 'level', size: 4.5, title: off > 0 ? 'Too loud for broadcast' : 'Too quiet for broadcast', why: `${songNum(d.integrated)} LUFS, ${g.lufs.toFixed(0).replace('-', '−')} is asked for.`, move: `Turn the whole song ${off > 0 ? 'down' : 'up'} by ${n(off)} dB.`, tip: '', stock: 'Utility', fix: [], words: null });
-    else if (!g.exact && off < -1.5) out.push({ kind: 'level', size: 3, title: `Quieter than ${g.name}`, why: `${songNum(d.integrated)} LUFS, ${n(off)} dB below. ${g.id === 'spotify' ? `It can only be raised by ${n(Math.max(0, Math.min(-off, -1 - d.truePeak)))} dB before its peaks reach the limit.` : g.id === 'youtube' || g.phone ? 'Nobody raises it, so it sounds quieter than what comes before and after.' : ''}`, move: `${n(off)} dB more gain into the limiter, ceiling ${songNum(tp)} dB.`, tip: 'Listen at the same volume: if it gets smaller instead of bigger, stop earlier.', fix: [['limiter', 'Pro-L']], words: /limit|loud/i });
+    else if (!g.exact && off < -1.5) out.push({ kind: 'level', size: 3, title: `Quieter than ${g.name}`, why: `${songNum(d.integrated)} LUFS, ${n(off)} dB below. ${g.id === 'spotify' ? `It can only be raised by ${n(Math.max(0, Math.min(-off, -1 - d.truePeak)))} dB before its peaks reach the limit.` : g.id === 'youtube' || g.phone ? 'Nobody raises it, so it sounds quieter than what comes before and after.' : ''}`, move: goalPush(d, tp, -off), tip: 'Listen at the same volume: if it gets smaller instead of bigger, stop earlier.', fix: [['limiter', 'Pro-L']], words: /limit|loud/i });
     else if (!g.exact && off > 4) out.push({ kind: 'level', size: 2.6, title: 'Loudness that nobody hears', why: `${songNum(d.integrated)} LUFS is turned down by ${n(off)} dB${g.own ? '' : ' or so'}. What stays is the squashed sound, not the volume.`, move: 'Give the limiter 2–3 dB less and compare at the same volume.', tip: 'A dense sound can be a matter of taste – then leave it.', fix: [['limiter', 'Pro-L']], words: /limit|dynamic|punch/i });
   }
   return out;
@@ -91,38 +99,38 @@ function rackSlotsFor(d) {
   const mix = d.what === 'mix', g = songGoal(), tp = goalPeak(d), F = SONG.found || [], out = [], r1 = v => Math.round(v * 10) / 10, th = v => Math.max(-36, Math.min(-6, Math.round(v)));
   const add = (role, live, want, label, set, tip, more = {}) => out.push({ role, live, want, label, set, tip, macros: Object.keys(set).slice(0, 4), ...more });
   // 1. what is too much or too little, in one equalizer
-  const set = { HPF: [mix ? 25 : ['bass', 'drums'].includes(anInst(d.what)?.g) ? 30 : Math.max(30, Math.round((anInst(d.what)?.keys[0][0] || 60) * .7)), 'Hz'] }, said = [], q = {};
+  const set = { HPF: [mix ? 25 : ['bass', 'drums'].includes(anInst(d.what)?.g) ? 30 : Math.max(30, Math.round((anInst(d.what)?.keys[0][0] || 60) * .7)), 'Hz'] }, said = [];
   for (const f of F.filter(f => f.kind === 'range')) {
     if (f.zone.id === 'rumble') { set.HPF = [35, 'Hz']; said.push('less rumble'); continue; }
     if (f.zone.id === 'sibilance' && f.up) continue;
     const [k, hz] = rackBand(f.hz); if (set[k]) continue;
     set[k] = [r1(f.gain), 'dB']; set[hz] = [Math.round(k === 'High' ? Math.min(14000, Math.max(6000, f.lo)) : f.hz), 'Hz']; said.push(`${anDb(f.gain)} at ${anHz(f.hz)} (${f.zone.name.toLowerCase()})`);
-    if (k === 'Mud') q['Bands.2/ParameterA/Q'] = r1(f.q); if (k === 'Presence') q['Bands.3/ParameterA/Q'] = r1(f.q);
+    if (k === 'Mud') set.MudQ = [r1(f.q), '']; if (k === 'Presence') set.PresQ = [r1(f.q), ''];
   }
   // the knobs that correct something come first, then the others
-  const bands = Object.keys(set).filter(k => k !== 'HPF' && !/Freq$/.test(k));
+  const bands = Object.keys(set).filter(k => k !== 'HPF' && !/(Freq|Q)$/.test(k));
   for (const k of ['Low', 'Presence', 'High']) if (Object.keys(set).filter(x => /^(Low|Mud|Presence|High)$/.test(x)).length < 3 && !set[k]) { set[k] = [0, 'dB']; bands.push(k); }
   bands.push('HPF');
-  add('eq', 'EQ Eight', ['SSL', 'Massive Passive', 'Neve', 'Pultec'], 'Corrective EQ', set, said.length ? `From the analysis: ${said.join(', ')}. Half of what was measured – go on by ear.` : 'Nothing stood out: flat, with a low cut. The knobs are ready.', { macros: bands, raw: q, able: /pro-?q \d|bx_digital v3(?! mix)|weiss eq/i, only: said.length > 0 });
+  add('eq', 'EQ Eight', ['SSL', 'Massive Passive', 'Neve', 'Pultec'], 'Corrective EQ', set, said.length ? `From the analysis: ${said.join(', ')}. Half of what was measured – go on by ear.` : 'Nothing stood out: flat, with a low cut. The knobs are ready.', { macros: bands, able: /pro-?q \d|bx_digital v3(?! mix)|weiss eq/i, only: said.length > 0 });
   // 2. resonances and sharp sounds
   const res = F.find(f => f.kind === 'res'), hard = F.find(f => f.up && ['harsh', 'presence'].includes(f.zone?.id)), ess = F.find(f => f.up && f.zone?.id === 'sibilance');
-  if (res || hard) { const hz = Math.round((res || hard).hz), k = hz < 900 ? 'Mud' : 'Presence', n = k === 'Mud' ? 2 : 3;
-    add('dyneq', 'EQ Eight', 'Soothe', res ? `Resonance at ${anHz(hz)}` : 'Tame the harshness', { [k]: [res ? -3 : -2, 'dB'], [k === 'Mud' ? 'MudFreq' : 'PresFreq']: [hz, 'Hz'] }, `${res ? `A narrow place at ${anHz(hz)}` : `Hard around ${anHz(hz)}`}. With a dynamic EQ or resonance suppressor: 2–3 dB there, only when it sticks out.`, { macros: [k, 'Depth', 'Mix'], raw: { [`Bands.${n}/ParameterA/Q`]: res ? 8 : 1.5 } }); }
+  if ((res || hard) && !F.some(f=>f.kind==='range'&&Math.abs(Math.log2(f.hz/(res||hard).hz))<.4)) { const hz = Math.round((res || hard).hz), k = hz < 900 ? 'Mud' : 'Presence', n = k === 'Mud' ? 2 : 3;
+    add('dyneq', 'EQ Eight', 'Soothe', res ? `Resonance at ${anHz(hz)}` : 'Tame the harshness', { [k]: [-2, 'dB'], [k === 'Mud' ? 'MudFreq' : 'PresFreq']: [hz, 'Hz'] }, `${res ? `A narrow place at ${anHz(hz)}` : `Hard around ${anHz(hz)}`}. With a dynamic EQ or resonance suppressor: 2–3 dB there, only when it sticks out.`, { macros: [k, 'Depth', 'Mix'], raw: { [`Bands.${n}/ParameterA/Q`]: res ? 8 : 1.5 } }); }
   if (ess) add('deess', 'Multiband Dynamics', 'De-esser', 'De-esser', { High: [-1, 'dB'], HighThresh: [-30, 'dB'], HighSplit: [5500, 'Hz'] }, `Sharp around ${anHz(ess.hz)}: 2–4 dB on the “s” and the hi-hats.`, { macros: ['Thresh', 'HighThresh', 'High', 'Freq'], raw: { ActiveLow: 0, ActiveMid: 0 } });
   // 3. the ranges against each other, then the whole
   const loud = d.shortMax ?? d.integrated;
-  if (mix) add('multiband', 'Multiband Dynamics', 'Pro-MB', 'Three ranges, gently', { Depth: [40, '%'], Low: [0, 'dB'], High: [0, 'dB'] }, 'Holds low, middle and high steady, 1–2 dB each. Depth is how much of it you hear.', { macros: ['Depth', 'Low', 'High'], raw: { AboveThresholdLow: th(loud - 4), AboveThresholdMid: th(loud - 5), AboveThresholdHigh: th(loud - 12), AboveRatioLow: -.5, AboveRatioMid: -.33, AboveRatioHigh: -.33 } });
-  if (mix && !F.some(f => f.kind === 'dyn')) add('comp', 'Glue Compressor', 'SSL bus', 'Bus glue', { Thresh: [th(loud - 1), 'dB'], Ratio: [2, ''], Attack: [30, 'ms'], Release: [200, 'ms'], Output: [0, 'dB'] }, 'Turn the threshold until the needle moves 1–2 dB on the loudest part.', { macros: ['Thresh', 'Output'] });
+  if (mix && F.filter(f=>f.kind==='range'&&f.up).length>=3 && d.seconds>45) add('multiband', 'Multiband Dynamics', 'Pro-MB', 'Three ranges, gently', { Depth: [40, '%'], Low: [0, 'dB'], High: [0, 'dB'] }, 'Holds low, middle and high steady, 1–2 dB each. Depth is how much of it you hear.', { macros: ['Depth', 'Low', 'High'], raw: { AboveThresholdLow: th(loud - 4), AboveThresholdMid: th(loud - 5), AboveThresholdHigh: th(loud - 12), AboveRatioLow: -.5, AboveRatioMid: -.33, AboveRatioHigh: -.33 } });
+  if (mix && d.lra>10 && d.seconds>45 && !F.some(f => f.kind === 'dyn')) add('comp', 'Glue Compressor', 'SSL bus', 'Bus glue', { Thresh: [th(loud - 1), 'dB'], Ratio: [2, ''], Attack: [30, 'ms'], Release: [200, 'ms'], Output: [0, 'dB'] }, 'Turn the threshold until the needle moves 1–2 dB on the loudest part.', { macros: ['Thresh', 'Output'] });
   if (!mix) { const v = anInst(d.what).g === 'voice', dr = ['drums', 'bass'].includes(anInst(d.what).g); add('comp', 'Compressor', v ? 'LA-2A' : '1176', v ? 'Even level' : dr ? 'Punch' : 'Hold together', { Thresh: [th(loud - 3), 'dB'], Ratio: [v ? 3 : 4, ''], Attack: [v ? 10 : dr ? 30 : 15, 'ms'], Release: [v ? 80 : 100, 'ms'] }, '3–5 dB of gain reduction on the loud notes.', { macros: ['Thresh', 'Ratio', 'Attack', 'Release'] }); }
   // 4. colour, only when something is missing
   const thin = F.find(f => !f.up && ['punch', 'warmth', 'mud'].includes(f.zone?.id)), dull = F.find(f => !f.up && ['presence', 'sibilance', 'brilliance', 'air'].includes(f.zone?.id)), phone = F.find(f => f.kind === 'phone');
   if (phone || thin) add('sat', 'Saturator', phone ? 'Saturn' : 'console', phone ? 'Overtones for small speakers' : 'Body', { Drive: [phone ? 4 : 3, 'dB'], Mix: [35, '%'] }, phone ? 'Makes the bass audible where a phone has no lows.' : 'A little saturation fills what an EQ can only lift.', { macros: ['Drive', 'Mix'], or: ['tape', 'exciter'] });
   else if (dull) add('exciter', 'Saturator', 'Aphex', 'Sheen', { Drive: [3, 'dB'], Mix: [20, '%'], Amount: [20, '%'] }, 'Adds highs that are not there yet. Turn the mix up until you hear it, then a little back.', { macros: ['Amount', 'Drive', 'Mix'], able: /exciter/i, or: ['tape', 'sat'] });
   // 5. middle and sides, 6. the end
-  if (mix) add('eq', 'EQ Eight', '', 'Middle and sides', { 'Side Low Cut': [F.some(f => f.kind === 'mono') ? 140 : 90, 'Hz'], 'Side Air': [0, 'dB'], 'Mid Presence': [0, 'dB'] }, `Lows only in the middle${F.some(f => f.kind === 'mono') ? ' – they were too wide' : ''}. Side Air opens the width, Mid Presence brings the voice forward.`, { macros: ['Side Low Cut', 'Side Air', 'Mid Presence'], able: /pro-?q \d|bx_digital v3(?! mix)|weiss eq/i, only: true });
+  if (mix && F.some(f=>f.kind==='mono')) add('eq', 'EQ Eight', '', 'Middle and sides', { 'Side Low Cut': [F.some(f => f.kind === 'mono') ? 140 : 90, 'Hz'], 'Side Air': [0, 'dB'], 'Mid Presence': [0, 'dB'] }, `Lows only in the middle${F.some(f => f.kind === 'mono') ? ' – they were too wide' : ''}. Side Air opens the width, Mid Presence brings the voice forward.`, { macros: ['Side Low Cut', 'Side Air', 'Mid Presence'], able: /pro-?q \d|bx_digital v3(?! mix)|weiss eq/i, only: true });
   if (F.some(f => f.kind === 'phase' || f.kind === 'mono') || g.raw || !mix) add('width', 'Utility', '', mix ? 'Mono low end and level' : 'Level', { ...(mix ? { BassMono: [120, 'Hz'] } : {}), Gain: [mix && g.raw && d.truePeak > tp ? r1(tp - d.truePeak) : 0, 'dB'], Width: [100, '%'] }, 'The last look: level, width and a bass in the middle.', { keepLive: true, macros: ['Gain', 'Width', 'BassMono'] });
-  if (mix && !g.raw) { const need = g.lufs === null ? 0 : r1(Math.max(0, Math.min(10, g.lufs - d.integrated)));
-    add('limiter', 'Limiter', 'Pro-L', 'Limiter', { Gain: [need, 'dB'], Thresh: [-need, 'dB'], Ceiling: [tp, 'dB'] }, `Ceiling ${songNum(tp)} dB for ${g.name}${need ? `, ${need.toFixed(1)} dB of gain to reach ${songNum(g.lufs)} LUFS` : ''}. Check that the plugin shows this ceiling, then measure again.`, { macros: ['Gain', 'Thresh', 'Ceiling'] }); }
+  if (mix && !g.raw) { const need = g.lufs === null ? 0 : limitGain(d, tp, g.lufs - d.integrated);
+    add('limiter', 'Limiter', 'Pro-L', 'Limiter', { Gain: [need, 'dB'], Thresh: [-need, 'dB'], Ceiling: [tp, 'dB'] }, `Ceiling ${songNum(tp)} dB for ${g.name}${need ? `, ${need.toFixed(1)} dB of gain towards ${songNum(g.lufs)} LUFS` : ''}. Check that the plugin shows this ceiling, then measure again.`, { macros: ['Gain', 'Thresh', 'Ceiling'] }); }
   return out;
 }
 function songRack() {

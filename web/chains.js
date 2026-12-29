@@ -197,7 +197,7 @@ let pickForSlot = function (slot, exclude) {
   return pool[pool.length - 1];
 };
 
-const SET_NAMES = { 'Low Ctrl': 'Low control', 'LowMid Ctrl': 'Low-mid control', 'Harsh Ctrl': 'Harsh control', 'High Ctrl': 'High control', MidThresh: 'Mid threshold', HighThresh: 'High threshold', MidRatio: 'Mid ratio', HighRatio: 'High ratio', HighSplit: 'High band from', BandLow: 'Band from', BandHigh: 'Band to', LowThresh: 'Low threshold', LowRatio: 'Low ratio', LowSplit: 'Low band up to', LowFreq: 'Low at', HighFreq: 'High at', PresFreq: 'Presence at', MudFreq: 'Low mids at', Mud: 'Low mids', BassMono: 'Mono below', BoomFreq: 'Boom at', HPF: 'High-pass', Thresh: 'Threshold', Ratio: 'Ratio', Attack: 'Attack', Release: 'Release', Mix: 'Mix', Decay: 'Decay', PreDly: 'Pre-delay', Feedback: 'Feedback', Ceiling: 'Ceiling' };
+const SET_NAMES = { MudQ: 'Low mids Q', PresQ: 'Presence Q', 'Low Ctrl': 'Low control', 'LowMid Ctrl': 'Low-mid control', 'Harsh Ctrl': 'Harsh control', 'High Ctrl': 'High control', MidThresh: 'Mid threshold', HighThresh: 'High threshold', MidRatio: 'Mid ratio', HighRatio: 'High ratio', HighSplit: 'High band from', BandLow: 'Band from', BandHigh: 'Band to', LowThresh: 'Low threshold', LowRatio: 'Low ratio', LowSplit: 'Low band up to', LowFreq: 'Low at', HighFreq: 'High at', PresFreq: 'Presence at', MudFreq: 'Low mids at', Mud: 'Low mids', BassMono: 'Mono below', BoomFreq: 'Boom at', HPF: 'High-pass', Thresh: 'Threshold', Ratio: 'Ratio', Attack: 'Attack', Release: 'Release', Mix: 'Mix', Decay: 'Decay', PreDly: 'Pre-delay', Feedback: 'Feedback', Ceiling: 'Ceiling' };
 function setLabel(k, [v, unit]) {
   const n = String(v);
   if (/Ratio$/.test(k)) return `${k === 'Ratio' ? '' : SET_NAMES[k] + ' '}${n}:1`;
@@ -611,19 +611,22 @@ function macroKnob(value) {
 function miniRack(ch) {
   const at = new Map();
   ch.slots.forEach((s, i) => (s._numbers || []).forEach((n, k) => at.set(n, { i, label: s._names?.[k] || s._macros[k], value: s._values?.[k] ?? 0, plugin: S.famBy.get(s.family)?.name || s.label })));
-  const ready = ch.slots.some(s => s._numbers), auto = ch._auto || 0, levels = new Map((ready && ch._levels || []).map(l => [l.n, l])), total = Math.max(auto, ...at.keys(), ...levels.keys()) > 8 ? 16 : 8, on = settings().autoGain !== false;
+  const ready = ch.slots.some(s => s._numbers), auto = ch._auto || 0, levels = new Map((ready && ch._levels || []).map(l => [l.n, l])), offers = new Map((ch._plan?.offers || []).map(o => [o.macro, o])), total = ch.urack ? Math.max(8, Math.ceil(Math.max(0, ...at.keys(), ...offers.keys()) / 8) * 8) : Math.max(auto, ...at.keys(), ...levels.keys()) > 8 ? 16 : 8, on = settings().autoGain !== false;
   const why = !ready ? '' : auto && !ch._autoReady ? 'Not in the racks yet: Live has to find it first. Restart Live once.' : auto ? (autoGainFor(ch) ? 'Keeps the rack as loud as what goes in. Switch it off with its macro.' : 'Starts switched off: a mastering chain is meant to get louder.') : ch.rubric === 'returns' ? 'Not used on return tracks: the send sets the level.' : ch.slots.every(s => ['inst', 'meter', 'tune', 'width'].includes(s.role)) ? 'Not needed here: nothing changes the level.' : 'No macro left: this chain uses all 16 for its own knobs.';
   const cell = n => {
     const m = at.get(n);
     if (n === auto) return `<div class="auto" title="Macro ${n}: Auto Gain – on or off"><b><i>${n}</i>Auto Gain</b>${macroKnob(autoGainFor(ch) ? 127 : 0)}<small>PlugShelf</small></div>`;
     const l = levels.get(n);
     if (l) return `<div class="lvl" title="Macro ${n}: level of the path “${esc(l.name)}”"><b><i>${n}</i>${esc(l.name)} Level</b>${macroKnob(l.value)}<small>Path</small></div>`;
+    const o = !m && offers.get(n);
+    if (o) return `<button class="offer${settings().rackOffer ? ' in' : ''}" data-mod="${o.device}" style="--m:${moduleHue(o.device)}" title="${esc(`${ch.slots[o.device]?.label}: ${o.title} ${o.text.trim()}${o.was ? `, usually ${o.was.trim()}` : ''}`)}"><b><i>${n}</i>${esc(o.title)}</b><small>${esc(o.text.trim())}</small></button>`;
     return m ? `<button data-mod="${m.i}" style="--m:${moduleHue(m.i)}" title="Macro ${n}: ${esc(m.label)} – ${esc(m.plugin)}"><b><i>${n}</i>${esc(m.label)}</b>${macroKnob(m.value)}<small><em>${m.i + 1}</em>${esc(m.plugin)}</small></button>`
       : `<div><b>Macro ${n}</b>${macroKnob(0)}</div>`;
   };
+  if (ch.urack && !at.size && !offers.size) return '';
   return `<div class="mrack"><h5>Macros in the rack<span>${ready ? `${at.size + levels.size + (auto ? 1 : 0)} of ${total} used` : 'working out…'}</span></h5>
-    <div class="mgrid" style="--cols:${total / 2}">${Array.from({ length: total }, (_, k) => cell(k + 1)).join('')}</div>
-    <div class="autog"><label class="check"><input type="checkbox" id="autoGain" ${on ? 'checked' : ''}> Auto Gain</label><span>${on ? why : 'Racks are built without it.'}</span></div></div>`;
+    <div class="mgrid" style="--cols:${total > 16 ? 8 : total / 2}">${Array.from({ length: total }, (_, k) => cell(k + 1)).join('')}</div>
+    ${ch.urack ? rackOfferLine(ch) : `<div class="autog"><label class="check"><input type="checkbox" id="autoGain" ${on ? 'checked' : ''}> Auto Gain</label><span>${on ? why : 'Racks are built without it.'}</span></div>`}</div>`;
 }
 
 /** Modules fill the width: in one row if they fit, else in rows of about the same length (8 modules: 4 + 4, not 6 + 2). */
@@ -650,6 +653,7 @@ function slotInfo(s, ch) {
   if (f && Array.isArray(s._macros)) {
     mac = `<div class="cs-set mac">${s._macros.map((m, k) => `<span title="Macro ${s._numbers?.[k] || ''} in the rack"><i>${s._numbers?.[k] || ''}</i>${esc(s._names?.[k] || m)}</span>`).join('') || '<small>none</small>'}</div>${knobNotes(s, ch).map(t => `<p class="dim">${esc(t)}</p>`).join('')}`;
   } else if (f) mac = '<p class="dim">working out…</p>';
+  mac += slotNotes(s);
   return `<div class="cs-info">${row('Original hardware', hw)}${row('Adjust', pre + how || '<p>Set to taste.</p>')}${row('Starting values', vals && `<div class="cs-set">${vals}</div>`, 'Set in the Ableton rack (via the macros)')}${row('Macros', mac)}</div>`;
 }
 /** General advice for this kind of chain. */
@@ -767,7 +771,7 @@ async function planOnce(ch, still) {
   ch._auto = plan.autoGain || 0;
   ch._autoReady = plan.levelReady !== false;
   ch._levels = paths.filter(p => plan.paths?.[p.id]).map(p => ({ n: plan.paths[p.id], id: p.id, name: p.name, value: plan.macroValues?.[plan.paths[p.id] - 1] ?? 0 }));
-  ordered.forEach((s, i) => { s._macros = plan.slotMacros?.[String(i)] || []; s._numbers = plan.slotNumbers?.[String(i)] || []; s._names = s._numbers.map(n => plan.macros?.[n - 1] || ''); s._knobs = plan.slotKnobs?.[String(i)] || []; s._values = s._numbers.map(n => plan.macroValues?.[n - 1] ?? 0); });
+  ordered.forEach((s, i) => { s._notes = plan.slotNotes?.[String(i)] || []; s._macros = plan.slotMacros?.[String(i)] || []; s._numbers = plan.slotNumbers?.[String(i)] || []; s._names = s._numbers.map(n => plan.macros?.[n - 1] || ''); s._knobs = plan.slotKnobs?.[String(i)] || []; s._values = s._numbers.map(n => plan.macroValues?.[n - 1] ?? 0); });
   return { ok: true };
 }
 function planMacros() {
@@ -867,15 +871,16 @@ function outDlg() {
 
 /* ---------- picking by hand ---------- */
 
-function openPicker(i) {
-  const s = C.chain.slots[i];
+/** `done`: gets the choice instead of the chain in the chain view (racks). */
+function openPicker(i, ch = C.chain, done = null) {
+  const s = ch.slots[i];
   const idx = roleIndex();
   const byName = (a, b) => a.name.localeCompare(b.name, 'de');
   const fits = (idx[s.role] || []).map(k => S.famBy.get(k)).filter(Boolean).sort(byName);
   // The same kind of device first: emulations of the named hardware, plugins of the slot's style
   // (another preamp for a preamp, another opto compressor for an opto) and models of the same original.
   // a saved chain keeps the style it was made with; take the template's current one when it still exists
-  const ts = CHAIN_TEMPLATES.find(t => t.id === C.chain.template)?.slots.find(x => x.role === s.role && x.label === s.label);
+  const ts = CHAIN_TEMPLATES.find(t => t.id === ch.template)?.slots.find(x => x.role === s.role && x.label === s.label);
   const prefer = ts ? (ts.prefer ? ts.prefer.source : '') : s.prefer;
   const same = new Set(deviceMatches(ts ? { device: ts.device ? ts.device.source : '' } : s));
   if (prefer) { const re = new RegExp(prefer, 'i'); for (const f of fits) if (re.test([f.name, ...f.items.map(p => p.name)].join(' '))) same.add(f.key); }
@@ -905,10 +910,17 @@ function openPicker(i) {
   const rest = fits.filter(f => !shown.has(f.key) && !top.has(f.key) && !ranked.has(f.key));
   const roleName = CHAIN_ROLES[s.role]?.name || 'Plugins';
   const m = $('#modal');
-  const row = f => `<button class="pk${f.key === s.family ? ' on' : ''}" data-k="${esc(f.key)}" style="--h:${cat(f.category).hue}"><i class="dot"></i><span class="t">${esc(f.name)}</span><span class="v">${esc(f.vendor)}</span></button>`;
+  const row = (f, note = '') => `<button class="pk${f.key === s.family ? ' on' : ''}" data-k="${esc(f.key)}" style="--h:${cat(f.category).hue}"><i class="dot"></i><span class="t">${esc(f.name)}${typeof note === 'string' && note ? `<small>${esc(note)}</small>` : ''}</span><span class="v">${esc(f.vendor)}</span></button>`;
+  // an equalizer with bands set: only those that can take the same bands
+  const tuned = eqAsked(s), eqKeys = tuned ? [...new Set([...topF, ...fits, ...liveF].map(f => f.key))] : [];
   const listHTML = (q, all) => {
     const ql = q.toLowerCase();
     const hit = f => !ql || f.hay.includes(ql);
+    if (tuned && !all) {
+      const { groups, open, out } = eqGroups(s, eqKeys);
+      return groups.map(([n, l]) => { const h = l.map(([k, r]) => [S.famBy.get(k), r]).filter(([f]) => hit(f)); return h.length ? `<div class="pkh">${n} · ${h.length}</div>${h.map(([f, r]) => row(f, r.notes.join(' · '))).join('')}` : ''; }).join('')
+        + (open ? `<div class="hint">Checking ${eqKeys.length - open} of ${eqKeys.length}…</div>` : out ? `<div class="hint">${out} more cannot take all of these bands.</div>` : '');
+    }
     if (all) {
       const src = S.fams.filter(f => f.loadable && showable(f) && (s.role === 'inst' ? f.kind === 'inst' : f.kind !== 'inst') && (f.items.some(p => p.format === 'VST3' && usable(p)) || STOCK_RACK.has(f.key)));
       return src.filter(hit).slice(0, 300).map(row).join('') || '<div class="hint">Nothing found.</div>';
@@ -922,7 +934,7 @@ function openPicker(i) {
       + (b.length ? `<div class="pkh">More: ${esc(roleName)} · ${b.length}</div>${b.map(row).join('')}` : '') + tail
       || '<div class="hint">Nothing found.</div>';
   };
-  const lead = sameF.length ? `${sameF.length} of the same kind in your library, ${rest.length} more of type “${esc(roleName)}”.` : choices.length ? `${fits.length} matching plugins in your library, the closest ones first.` : `${fits.length} matching plugins in your library.`;
+  const lead = tuned ? `Can set ${Object.entries(EQ_BANDS).filter(([g, h]) => s.set[g]?.[0] && s.set[h]).map(([g, h]) => `${s.set[g][0] > 0 ? '+' : ''}${s.set[g][0]} dB at ${s.set[h][0] >= 1000 && s.set[h][1] === 'Hz' ? `${Math.round(s.set[h][0] / 100) / 10} kHz` : s.set[h].join(' ')}`).join(', ')}:` : sameF.length ? `${sameF.length} of the same kind in your library, ${rest.length} more of type “${esc(roleName)}”.` : choices.length ? `${fits.length} matching plugins in your library, the closest ones first.` : `${fits.length} matching plugins in your library.`;
   m.innerHTML = `<div class="dlg picker"><h3>${esc(s.label)}</h3><p>${lead}</p>
     <input class="field" id="pkQ" placeholder="Search" autocomplete="off">
     <label class="check" style="margin:8px 0"><input type="checkbox" id="pkAll"> Show all effects</label>
@@ -932,6 +944,7 @@ function openPicker(i) {
   const q = $('#pkQ'), all = $('#pkAll'), list = $('#pkList');
   const upd = () => { list.innerHTML = listHTML(q.value, all.checked); };
   q.oninput = upd; all.onchange = upd;
+  if (tuned) checkEqs(s, eqKeys, () => { if (!all.checked) upd(); }, () => list.isConnected);
   q.focus();
   const close = () => { m.hidden = true; m.innerHTML = ''; };
   q.onkeydown = e => { if (e.key === 'Escape') close(); e.stopPropagation(); };
@@ -940,6 +953,7 @@ function openPicker(i) {
   if ($('[data-out]', m)) $('[data-out]', m).onclick = () => { close(); notWorking(cur); };
   list.onclick = e => {
     const b = e.target.closest('.pk'); if (!b) return;
+    if (done) { close(); return done(b.dataset.k); }
     remember();
     if (leftOut()[b.dataset.k]) useAgain([b.dataset.k]);      // picked by hand: it gets another try
     s.family = b.dataset.k;

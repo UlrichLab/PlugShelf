@@ -18,7 +18,7 @@ function stripFilter(o = stripShow()) {
   const list = o.chainFrom.startsWith('*l:') ? listOf(o.chainFrom) : null, src = o.chainFrom.startsWith('*l:') && !list ? '' : o.chainFrom;
   return {
     fam: f => (f.stock ? o.stock : o.plugins) && (f.stock || f.loadable) && !hidden.has(f.key) && (!only || only.has(f.key)) && (!o.kind || f.kind === o.kind) && !!(f.stock || pickItem(f)),
-    chain: r => o.chains && r.ch.slots.some(s => s.family) && (src === 'mine' ? !!r.t.mine : inSource(r, src)),
+    chain: r => o.chains && canLoad(r) && (src === 'mine' ? !!r.t.mine : inSource(r, src)),
     narrow: !!src,
   };
 }
@@ -65,6 +65,7 @@ async function stripGo(id) {
     return { ok: toast.said?.kind === 'ok', msg: toast.said?.msg || '' };
   }
   const r = chainIndex().find(x => x.key === key);
+  if (r?.t.urack) { toast.said = null; await loadUserRack(r.t.urack); return { ok: toast.said?.kind === 'ok', msg: toast.said?.msg || '' }; }
   if (!r) return { ok: false, msg: 'This chain is no longer there.' };
   if (C.building) return { ok: false, msg: 'A rack is already being built.' };
   await fixedPresets(r);

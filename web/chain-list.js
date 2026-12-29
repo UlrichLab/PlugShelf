@@ -89,6 +89,7 @@ let fixedPick = function (s, used, seed) {
 
 /** ok: what the chain asks for · sub: something comparable · none: nothing fits in this library */
 function slotState(s) {
+  if ('dev' in s) return rackSlotState(s);
   if (!s.family) return s.core ? 'ok' : 'none';
   if (s.want) return s.family === wantedFamily(s) ? 'ok' : 'sub';
   if (s.live) return s.family === stockKey(s.live) ? 'ok' : 'sub';
@@ -107,12 +108,12 @@ const slotPlugin = s => S.famBy.get(s.family)?.name || (s.core ? `Drum Rack ${s.
 /** One entry per chain; built again when the library, the favourites or the list of chains changed. */
 function chainIndex() {
   const map = roleIndex();
-  const sig = [S.fams.length, S.stock.length, CHAIN_TEMPLATES.length, S.user.favs.join(), [...rackBad()].join()].join('|');
+  const sig = [S.fams.length, S.stock.length, CHAIN_TEMPLATES.length, RK.list.length, S.user.favs.join(), [...rackBad()].join()].join('|');
   if (CL.index && CL.map === map && CL.sig === sig) return CL.index;
   CL.map = map; CL.sig = sig;
   famTexts = new Map(); devHits = new Map();
-  CL.index = CHAIN_TEMPLATES.map((t, n) => {
-    const ch = fixedChain(t), src = chainSource(t), state = ch.slots.map(slotState), proof = chainProof(t);
+  CL.index = [...CHAIN_TEMPLATES, ...rackTemplates()].map((t, n) => {
+    const ch = t.urack ? rackChain(t) : fixedChain(t), src = chainSource(t), state = ch.slots.map(slotState), proof = chainProof(t);
     const genres = CHAIN_RUBRICS.filter(r => r.group === 'genre' && (t.also || []).includes(r.id));
     const group = CHAIN_SOURCES.find(g => g.id === src.split('.')[0]);
     return {
@@ -176,6 +177,7 @@ function renderChainList() {
     return `<div class="clown"><button data-clsrc="${id}" class="sub ${CL.src === id ? 'on' : ''}${c || !l.chains.length ? '' : ' zero'}"><span>${esc(l.name)}</span><i>${c}</i></button><button class="cladd" data-clmore="${l.id}" title="Rename or delete this list" aria-label="Rename or delete this list">⋯</button></div>`;
   }).join('');
   $('#clTree').innerHTML = `<div>${top('', 'All chains', 'New list')}${node('*fav', 'Favourites')}${node('*rec', 'Recently used')}${own('')}</div>
+    <div><button data-tosong title="Measures a song and builds a rack for it, with the values set">Rack from a song…</button></div>
     ${CHAIN_SOURCES.map(g => `<div>${top(g.id, g.name, `New list in ${g.name}`)}${Object.entries(g.subs).map(([k, v]) => node(`${g.id}.${k}`, v, true)).join('')}${own(g.id)}</div>`).join('')}`;
 
   const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
@@ -211,8 +213,8 @@ function renderChainList() {
     return `${h}<div class="clrow" role="option" data-i="${i}" aria-selected="false"${docked() ? ' data-tip="chain"' : ''}>
       <button class="star${favs.has(r.key) ? ' on' : ''}" data-clfav title="Favourite (F)">${STAR}</button>
       ${byUse() && !docked() ? `<span class="aim" title="${esc(chainAim(r.t))}">${esc(chainAim(r.t).replace(/\.$/, ''))}</span>` : ''}
-      <b${docked() ? '' : ` title="${esc(r.t.name)}"`}>${!byUse() ? esc(r.t.name) : docked() ? esc(chainAim(r.t).replace(/\.$/, '')) : dockNameLine(r)}</b>
-      ${docked() ? `<span class="path aim">${byUse() ? dockNameLine(r) : esc(chainAim(r.t))}</span>` : `<span class="path">${pathLine(r.ch, (s, k) => `<span class="${r.state[k]}" title="${esc(slotWhy(s, r.state[k]))}">${esc(slotPlugin(s))}</span>`)}</span>`}
+      <b${docked() ? '' : ` title="${esc(r.t.name)}"`}>${!byUse() || (docked() && r.t.urack) ? esc(r.t.name) : docked() ? esc(chainAim(r.t).replace(/\.$/, '')) : dockNameLine(r)}</b>
+      ${docked() ? `<span class="path aim">${byUse() && !r.t.urack ? dockNameLine(r) : esc(chainAim(r.t))}</span>` : `<span class="path">${pathLine(r.ch, (s, k) => `<span class="${r.state[k]}" title="${esc(slotWhy(s, r.state[k]))}">${esc(slotPlugin(s))}</span>`)}</span>`}
       ${docked() ? dockRowEnd(r) : `<span class="rdy${all ? ' all' : ''}">${r.ok}/${r.state.length}</span>`}
       <span class="prf ${r.proof}" title="${esc(CHAIN_PROOF[r.proof][1])}">${esc(CHAIN_PROOF[r.proof][0])}</span></div>`;
   }).join('') || `<div class="empty"><h3>${listOf(CL.src)?.chains.length === 0 ? 'Empty list' : 'No chain found'}</h3><p>${CL.src === '*fav' && !chainFavs().length ? 'Mark chains with the star or the F key.' : listOf(CL.src)?.chains.length === 0 ? 'This list is still empty. Go to any chain and press L, or right-click it, to add it here.' : CL.src === '*rec' && !chainRecent().length ? 'Chains you load or open show up here.' : 'Try fewer words, or reset the filters.'}</p>${CL.src && list.length ? `<button class="btn" data-clsrc="">Show ${list.length} in all chains</button>` : ''}</div>`;
@@ -222,6 +224,7 @@ function renderChainList() {
 
 function slotWhy(s, state) {
   const p = slotPlugin(s);
+  if ('dev' in s) return s.swapped ? `${p} instead of ${s.label}` : s.gone ? `${s.label}: not installed on this Mac` : p;
   return state === 'none' ? `${s.label}: no matching plugin installed, left out` : state === 'sub' ? `${s.want?.name || s.label}: not installed, ${p} is a comparable plugin` : p === s.label ? p : `${s.label}: ${p}`;
 }
 
@@ -235,12 +238,13 @@ function selectChain(i, scroll = true) {
   // presets and macros take a moment: only for the chain the user stops at
   clearTimeout(CL.plan);
   const still = () => CL.sel === r.key && chainListOn();
-  CL.plan = setTimeout(async () => { if (!still()) return; await fixedPresets(r); if (await planFor(r.ch, still) && still()) renderChainDetail(); }, 400);
+  CL.plan = setTimeout(async () => { if (!still()) return; if (r.t.urack) { if (await planRack(r) && still()) renderChainDetail(); return; } await fixedPresets(r); if (await planFor(r.ch, still) && still()) renderChainDetail(); }, 400);
 }
 const selectedChain = () => CL.rows.find(r => r.key === CL.sel);
 
 /** Instruments start from a fitting preset – always the same one. */
 function fixedPresets(r) {
+  if (r.t.urack) return Promise.resolve();
   return (r.presets ||= Promise.all(r.ch.slots.map(async (s, i) => {
     if (!wantsPreset(s)) return;
     await pickPreset(s, pool => pool[hash32(r.t.id + i) % pool.length]);
@@ -256,20 +260,21 @@ function renderChainDetail() {
   const { t, ch } = r, fav = chainFavs().includes(r.key);
   const mods = ch.slots.map((s, i) => {
     const st = slotState(s), p = slotPlugin(s);
+    if (t.urack) return `${s.branch && s.branch !== ch.slots[i - 1]?.branch ? `<li class="lhead">${esc(s.branch)}</li>` : ''}<li class="${st}" style="--m:${moduleHue(i)}"><em>${i + 1}</em><div><b>${esc(p)}</b>${s.swapped ? `<small>Instead of ${esc(s.label)}</small>` : s.gone ? '<small>Not installed on this Mac</small>' : ''}${rackSlotKnobs(s)}${slotNotes(s)}${rackSwapButton(r, s)}</div></li>`;
     const vals = Object.entries(s.set || {}).map(([k, v]) => `<span>${esc(setLabel(k, v))}</span>`).join('');
     const mac = (s._numbers || []).map((n, k) => `<span title="Macro ${n} in the rack"><i>${n}</i>${esc(s._names?.[k] || s._macros[k])}</span>`).join('');
     const was = s.want?.name || s.label;
     return `${laneHead(ch, i)}<li class="${st}" style="--m:${moduleHue(i)}"><em>${i + 1}</em><div><b>${esc(st === 'none' ? s.label : p)}</b>${p !== s.label || st === 'none' ? `<small>${st === 'none' ? 'No matching plugin installed – left out' : st === 'sub' ? `Instead of ${esc(was)}` : esc(s.label)}</small>` : ''}
-      ${s.preset ? `<small>Preset: ${esc(s.preset.name)}</small>` : ''}${s.tip ? `<p>${esc(s.tip)}</p>` : ''}${vals ? `<div class="cs-set">${vals}</div>` : ''}${mac ? `<div class="cs-set mac">${mac}</div>` : ''}</div></li>`;
+      ${s.preset ? `<small>Preset: ${esc(s.preset.name)}</small>` : ''}${s.tip ? `<p>${esc(s.tip)}</p>` : ''}${vals ? `<div class="cs-set">${vals}</div>` : ''}${mac ? `<div class="cs-set mac">${mac}</div>` : ''}${slotNotes(s)}</div></li>`;
   }).join('');
-  const busy = C.building ? 'disabled' : '', can = ch.slots.some(s => s.family) && !C.building ? '' : 'disabled';
+  const busy = C.building ? 'disabled' : '', can = canLoad(r) && !C.building ? '' : 'disabled';
   const at = el.dataset.key === r.key ? el.scrollTop : 0;
   el.dataset.key = r.key;
   el.innerHTML = `<header><small>${esc([sourceName(r.src), ...r.genres.map(g => g.name)].join(' · '))}</small><h2>${esc(t.name)}</h2>
-      <p>${esc(t.desc || '')}</p><p class="src"><span class="prf ${r.proof}">${esc(CHAIN_PROOF[r.proof][0])}</span> ${esc(t.src || CHAIN_PROOF[r.proof][1])}</p>
-      <div class="btns"><button class="btn pri" data-clload ${can} title="Builds the rack and puts it on the selected track in Live (Enter)">Load in Live</button><button class="btn" data-clopen title="Swap plugins and roll in the chain view (Space)">Edit</button><button class="btn" data-clsave ${can} title="Save as Ableton rack in your User Library">Save rack</button><button class="btn" data-cltolist title="Add this chain to one of your lists (L)">+ List</button><button class="btn star${fav ? ' on' : ''}" data-clfav title="Favourite (F)">${STAR}</button></div>
+      <p>${esc(t.desc || '')}</p>${t.urack ? '' : `<p class="src"><span class="prf ${r.proof}">${esc(CHAIN_PROOF[r.proof][0])}</span> ${esc(t.src || CHAIN_PROOF[r.proof][1])}</p>`}
+      <div class="btns"><button class="btn pri" data-clload ${can} title="Builds the rack and puts it on the selected track in Live (Enter)">Load in Live</button>${t.urack ? '' : '<button class="btn" data-clopen title="Swap plugins and roll in the chain view (Space)">Edit</button>'}<button class="btn" data-clsave ${can} title="Save as Ableton rack in your User Library">Save rack</button><button class="btn" data-cltolist title="Add this chain to one of your lists (L)">+ List</button><button class="btn star${fav ? ' on' : ''}" data-clfav title="Favourite (F)">${STAR}</button></div>
       <p class="rackprog" id="rackProg" ${busy ? '' : 'hidden'}>${esc(C.buildText || 'Building the rack…')}</p></header>
-    <ol>${mods}</ol><p class="hint clkeys">↑ ↓ browse · Enter loads · Space edits · F favourite · L add to list · / search · Esc back to the chain</p>`;
+    ${t.urack ? rackOfferLine(ch) : ''}<ol>${mods}</ol><p class="hint clkeys">↑ ↓ browse · Enter loads ·${t.urack ? '' : ' Space edits ·'} F favourite · L add to list · / search · Esc back to the chain</p>`;
   el.scrollTop = at;
 }
 
@@ -323,8 +328,8 @@ function listMenu(id, x, y) {
 function chainRowMenu(r, x, y) {
   const l = listOf(CL.src);
   menu(x, y, [
-    { label: 'Load in Live', bold: true, disabled: C.building || !r.ch.slots.some(s => s.family), fn: () => loadChainRow(r) },
-    { label: 'Edit', fn: () => openChainRow(r) },
+    { label: 'Load in Live', bold: true, disabled: C.building || !canLoad(r), fn: () => loadChainRow(r) },
+    ...(r.t.urack ? [] : [{ label: 'Edit', fn: () => openChainRow(r) }]),
     '-',
     { label: chainFavs().includes(r.key) ? 'Remove from favourites' : 'Add to favourites', fn: () => toggleChainFav(r) },
     { label: 'Add to list', sub: listItems(r) },
@@ -333,12 +338,14 @@ function chainRowMenu(r, x, y) {
 }
 
 async function loadChainRow(r, name = r.t.name, load = true) {
-  if (C.building || !r.ch.slots.some(s => s.family)) return;
+  if (C.building || !canLoad(r)) return;
+  if (r.t.urack) return rackGo(r, name === r.t.name ? '' : name, load);
   await fixedPresets(r);
   noteRecent(r);
   return buildRack(name, load, r.ch);
 }
 async function openChainRow(r) {
+  if (r.t.urack) return showRackRow(r);
   await fixedPresets(r);
   noteRecent(r);
   remember();

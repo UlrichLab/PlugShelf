@@ -14,20 +14,20 @@ function dockFilters() {
 function dockChainBar(source, filters) {
   // the button itself says what is on, so no second line repeats it
   const on = dockFilters(), name = CL.flt || !on.length ? 'Filter' : on[0] + (on.length > 1 ? ` +${on.length - 1}` : '');
-  return `<div class="dcline">${source}<button class="cchip${on.length ? ' on' : ''}" data-dcflt aria-expanded="${CL.flt}" title="${on.length ? esc(on.join(', ')) : 'Only complete chains, with settings, by hardware, origin or genre'}"><span>${esc(name)}</span></button></div>
+  return `<div class="dcline">${source}<button class="cchip" data-tosong title="Measures a song and builds a rack for it, with the values set">From a song</button><button class="cchip${on.length ? ' on' : ''}" data-dcflt aria-expanded="${CL.flt}" title="${on.length ? esc(on.join(', ')) : 'Only complete chains, with settings, by hardware, origin or genre'}"><span>${esc(name)}</span></button></div>
     ${CL.flt ? `<div class="dcfilters">${bySwitch()}${filters}</div>` : ''}
     <p class="dcprog" id="rackProg" role="status" ${C.building ? '' : 'hidden'}>${esc(C.buildText || 'Building the rack…')}</p>`;
 }
 /** At the end of a row: how many of the plugins are here, and under the mouse the button that loads. An open row has its text and buttons itself. */
 function dockRowEnd(r) {
-  const n = r.state.length, can = !C.building && r.ch.slots.some(s => s.family), sub = r.state.filter(s => s === 'sub').length, none = r.state.filter(s => s === 'none').length;
+  const n = r.state.length, can = !C.building && canLoad(r), sub = r.state.filter(s => s === 'sub').length, none = r.state.filter(s => s === 'none').length;
   const why = [sub ? `${sub} replaced by a comparable plugin` : '', none ? `${none} not installed, left out` : ''].filter(Boolean).join(', ');
   return `<span class="meta"></span><span class="rdy${r.ok === n ? ' all' : ''}" title="${esc(r.ok === n ? 'You have every plugin of this chain' : `${r.ok} of ${n} plugins as named: ${why}`)}">${r.ok}/${n}</span>
     <button class="dcload" data-dcload ${can ? '' : 'disabled'} title="Load in Live, on the selected track (Enter)">${LOAD_ICON}<span>Load</span></button><button class="btn dcmore" data-dcmore title="Add to a list, edit, save as rack">⋯</button>`;
 }
 function dockChainDetail(r) {
   const { t, ch } = r;
-  CL.mod = Math.min(CL.mod, ch.slots.length - 1);
+  CL.mod = Math.max(0, Math.min(CL.mod, ch.slots.length - 1));
   // parallel paths do not start new lines: a letter on the pictures says which path they are in, with name and level on the first
   const ps = pathsOf(ch), abc = id => String.fromCharCode(65 + ps.findIndex(p => p.id === id)), tiles = [];
   for (const id of ps.length ? pathOrder(ch) : ['']) {
@@ -42,14 +42,14 @@ function dockChainDetail(r) {
   }
   // as few lines as possible, and within them the largest pictures
   const cols = (max, min) => Math.max(min, Math.ceil(tiles.length / Math.ceil(tiles.length / max)));
-  const s = ch.slots[CL.mod], st = slotState(s), p = slotPlugin(s), was = s.want?.name || s.label;
-  const vals = Object.entries(s.set || {}).map(([k, v]) => `<span>${esc(setLabel(k, v))}</span>`).join('');
+  const s = ch.slots[CL.mod] || {}, st = slotState(s), p = slotPlugin(s), was = s.want?.name || s.label;
+  const rack = !!t.urack, vals = rack ? '' : Object.entries(s.set || {}).map(([k, v]) => `<span>${esc(setLabel(k, v))}</span>`).join(''), extra = (rack ? rackSlotKnobs(s) : '') + slotNotes(s) + (rack ? rackSwapButton(r, s) : '');
   // the marked picture already says which plugin this is about
   const what = st === 'sub' ? `Instead of ${was}` : p !== s.label ? s.label : '', text = [s.tip, s.preset && `Preset: ${s.preset.name}`].filter(Boolean).join(' ');
   return `<div class="dcmods" style="--c:${cols(4, 3)};--n:${cols(3, 2)}">${tiles.join('')}</div>
-    ${what || text || vals ? `<div class="dcinfo" style="--m:${moduleHue(CL.mod)}">${what || text ? `<p>${what ? `<b class="${st}">${esc(what)}</b> ` : ''}${esc(text)}</p>` : ''}${vals ? `<div class="cs-set">${vals}</div>` : ''}</div>` : ''}
+    ${what || text || vals || extra ? `<div class="dcinfo" style="--m:${moduleHue(CL.mod)}">${what || text ? `<p>${what ? `<b class="${st}">${esc(what)}</b> ` : ''}${esc(text)}</p>` : ''}${vals ? `<div class="cs-set">${vals}</div>` : ''}${extra}</div>` : ''}
     ${miniRack(ch)}
-    ${t.src || r.proof !== 'own' ? `<p class="src"><span class="prf ${r.proof}">${esc(CHAIN_PROOF[r.proof][0])}</span> ${esc(t.src || CHAIN_PROOF[r.proof][1])}</p>` : ''}`;
+    ${t.src || !['own', 'rack'].includes(r.proof) ? `<p class="src"><span class="prf ${r.proof}">${esc(CHAIN_PROOF[r.proof][0])}</span> ${esc(t.src || CHAIN_PROOF[r.proof][1])}</p>` : ''}`;
 }
 /** The open chain stands right below its row; the row itself does not move under the mouse. */
 /** By purpose the name stands below, with the instrument where no menu says it. */
@@ -61,7 +61,7 @@ function dockShowDetail() {
   const el = old && old.previousElementSibling === row ? old : document.createElement('div');
   if (el !== old) { old?.remove(); el.id = 'clInline'; row.after(el); }
   row.classList.add('open');
-  $('.meta', row).innerHTML = `${byUse() ? dockNameLine(r) : esc(chainAim(r.t))}${chainOrigin(r.t) ? ` <i>${esc(chainOrigin(r.t))}</i>` : ''}${r.genres.length ? ` <i>${esc(r.genres.map(g => g.name).join(', '))}</i>` : ''}`;
+  $('.meta', row).innerHTML = `${byUse() && !r.t.urack ? dockNameLine(r) : esc(chainAim(r.t))}${chainOrigin(r.t) ? ` <i>${esc(chainOrigin(r.t))}</i>` : ''}${r.genres.length ? ` <i>${esc(r.genres.map(g => g.name).join(', '))}</i>` : ''}`;
   el.innerHTML = dockChainDetail(r);
   $$('[data-mod]', el).forEach(x => x.classList.toggle('hl', +x.dataset.mod === CL.mod));     // the macros of the chosen plugin
 }
@@ -94,8 +94,8 @@ $('#chains').addEventListener('click', e => {
     const b = t.getBoundingClientRect();
     menu(b.left, b.bottom + 4, [
       { label: 'Add to list', sub: listItems(r) },
-      { label: 'Edit in the window', fn: () => openChainRow(r) },
-      { label: 'Save as Ableton rack…', disabled: C.building || !r.ch.slots.some(s => s.family), fn: async () => { const name = await ask('Save as Ableton rack', 'Goes to your User Library – with the key knobs on named macros.', r.t.name); if (name) loadChainRow(r, name, false); } },
+      ...(r.t.urack ? [] : [{ label: 'Edit in the window', fn: () => openChainRow(r) }]),
+      { label: 'Save as Ableton rack…', disabled: C.building || !canLoad(r), fn: async () => { const name = await ask('Save as Ableton rack', 'Goes to your User Library – with the key knobs on named macros.', r.t.name); if (name) loadChainRow(r, name, false); } },
     ]);
   }
 });

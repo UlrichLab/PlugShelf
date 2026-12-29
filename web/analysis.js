@@ -81,6 +81,7 @@ function anDraw() {
   for (const i of l) { const d = anPath(s, anLine(i.id)); o += `<path d="${d}L${s.m.l + s.pw} ${base}L${s.m.l} ${base}Z" fill="${i.c}" class="cf"/><path d="${d}" stroke="${i.c}" class="cl${AN.last === i.id ? ' on' : ''}" data-inst="${i.id}"/>`; }
   if (AN.sum && l.length > 1) o += `<path d="${anPath(s, f => anSumAt(f))}" class="csum"/>`;
   for (const [id, , c, fn] of anRefs()) if (AN.refs.has(id)) o += `<path d="${anPath(s, fn)}" stroke="${c}" class="cref"/>`;
+  if (!q && AN.advice) o += adviceCurves(s, AN.advice);
   if (!hide) {
     const e = q ? q.eq : AN.eq;
     if (AN.only && !q && z) o += `<rect x="${s.m.l}" y="${s.m.t}" width="${s.x(z.lo) - s.m.l}" height="${s.ph}" class="mute"/><rect x="${s.x(z.hi)}" y="${s.m.t}" width="${s.m.l + s.pw - s.x(z.hi)}" height="${s.ph}" class="mute"/>`;
@@ -93,6 +94,7 @@ function anDraw() {
   $('#anSvg').classList.toggle('guess', !!hide && q.level === 3);
   $('.anmap').classList.toggle('quiz', !!q);
   anRanges();
+  adviceNote(!q && AN.advice);
 }
 /** Below the map, on the same axis: one row for each chosen instrument, the lowest first. Filled: where it sounds. Dashed: where it often makes trouble. */
 function anRanges() {

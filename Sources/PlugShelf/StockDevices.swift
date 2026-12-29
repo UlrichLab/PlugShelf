@@ -112,7 +112,8 @@ enum StockDevices {
             k("Low", band(1, "Gain"), .same, .lin, -12, 12), k("High", band(4, "Gain"), .same, .lin, -12, 12), k("HPF", band(0, "Freq"), .same, .log, 10, 1000),
             k("Presence", band(3, "Gain"), .same, .lin, -12, 12), k("Mud", band(2, "Gain"), .same, .lin, -12, 12),
             k("Tone", band(7, "Freq"), .same, .log, 500, 22000, on: band(7, "IsOn")), k("Output", "GlobalGain", .same, .lin, -12, 12),
-            k("LowFreq", band(1, "Freq"), .same, nil), k("HighFreq", band(4, "Freq"), .same, nil), k("PresFreq", band(3, "Freq"), .same, nil), k("MudFreq", band(2, "Freq"), .same, nil)],
+            k("LowFreq", band(1, "Freq"), .same, nil), k("HighFreq", band(4, "Freq"), .same, nil), k("PresFreq", band(3, "Freq"), .same, nil), k("MudFreq", band(2, "Freq"), .same, nil),
+            k("MudQ", band(2, "Q"), .same, nil), k("PresQ", band(3, "Q"), .same, nil)],
             // low cut, low shelf, two bells, high shelf and (off) high cut – all flat
             neutral: [(band(0, "IsOn"), 1), (band(0, "Mode"), 1), (band(0, "Freq"), 10), (band(1, "IsOn"), 1), (band(1, "Mode"), 2), (band(1, "Freq"), 100), (band(1, "Gain"), 0),
                       (band(2, "IsOn"), 1), (band(2, "Mode"), 3), (band(2, "Freq"), 300), (band(2, "Gain"), 0), (band(2, "Q"), 1), (band(3, "IsOn"), 1), (band(3, "Mode"), 3), (band(3, "Freq"), 3000),
@@ -284,6 +285,16 @@ enum StockDevices {
             return b == a ? 0 : max(0, min(1, (c.norm(v) - a) / (b - a)))
         }
 
+        /// The mapping of a parameter to a macro.
+        static func key(_ macro: Int) -> XMLElement {
+            let key = XMLElement(name: "KeyMidi")
+            for (n, v) in [("PersistentKeyString", ""), ("IsNote", "false"), ("Channel", "16"), ("NoteOrController", String(macro)),
+                           ("LowerRangeNote", "-1"), ("UpperRangeNote", "-1"), ("ControllerMapMode", "0")] {
+                let c = XMLElement(name: n); c.setAttributesWith(["Value": v]); key.addChild(c)
+            }
+            return key
+        }
+
         /// The device for the rack, its knobs on the given macros (knob index → macro 0...15).
         func xml(index: Int, macros: [Int: Int]) -> String {
             guard let copy = doc.copy() as? XMLDocument, let root = copy.rootElement() else { return "" }
@@ -294,12 +305,7 @@ enum StockDevices {
                 guard let e, let man = e.elements(forName: "Manual").first else { continue }
                 let range = e.elements(forName: "MidiControllerRange").first        // a switch has none: it turns on in the upper half
                 e.elements(forName: "KeyMidi").forEach { $0.detach() }
-                let key = XMLElement(name: "KeyMidi")
-                for (n, v) in [("PersistentKeyString", ""), ("IsNote", "false"), ("Channel", "16"), ("NoteOrController", String(macro)),
-                               ("LowerRangeNote", "-1"), ("UpperRangeNote", "-1"), ("ControllerMapMode", "0")] {
-                    let c = XMLElement(name: n); c.setAttributesWith(["Value": v]); key.addChild(c)
-                }
-                e.insertChild(key, at: man.index)
+                e.insertChild(Unit.key(macro), at: man.index)
                 range?.elements(forName: "Min").first?.setAttributesWith(["Value": Unit.text(k.lo)])
                 range?.elements(forName: "Max").first?.setAttributesWith(["Value": k.hi > 1e30 ? "340282326356119256160033759537265639424" : Unit.text(k.hi)])
             }
