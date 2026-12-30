@@ -102,4 +102,43 @@ final class TracksTests: XCTestCase {
         XCTAssertTrue(w.alone(nil)); XCTAssertEqual(w.soloed, [])
         XCTAssertNil(w.values("Bass"), "nothing measured")
     }
+
+    /// Live stands still while it loads: no answer is not a no. And the plugins come off again once Live stops.
+    func testASlowLive() throws {
+        final class Live { var said: [String] = [], there = false, gain = 1.0, playing = true, slow = 3; let lock = NSLock()
+            func count(_ op: String) -> Int { lock.lock(); defer { lock.unlock() }; return said.filter { $0 == op }.count } }
+        let live = Live(), s = socket(AF_INET, SOCK_DGRAM, 0), old = Ableton.port
+        var a = sockaddr_in(), n = socklen_t(MemoryLayout<sockaddr_in>.size); a.sin_family = sa_family_t(AF_INET); a.sin_addr.s_addr = inet_addr("127.0.0.1")
+        withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { p in XCTAssertEqual(Darwin.bind(s, p, n), 0); getsockname(s, p, &n) } }
+        Ableton.port = UInt16(bigEndian: a.sin_port); defer { Ableton.port = old; shutdown(s, SHUT_RDWR); close(s) }
+        Thread.detachNewThread {
+            var buf = [UInt8](repeating: 0, count: 4096), from = sockaddr_in(), k = socklen_t(MemoryLayout<sockaddr_in>.size)
+            while true {
+                let got = withUnsafeMutablePointer(to: &from) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { recvfrom(s, &buf, buf.count, 0, $0, &k) } }
+                guard got > 0, let q = try? JSONSerialization.jsonObject(with: Data(buf[0..<got])) as? [String: Any], let op = q["op"] as? String else { return }
+                live.lock.lock(); live.said.append(op); var r: [String: Any]? = ["ok": true]
+                switch op {
+                case "track_add": r = nil                                               // busy loading
+                case "track_settle": live.slow -= 1; if live.slow == 0 { live.there = true }; r = ["ok": true, "there": live.there]
+                case "track_senders": r = ["ok": true, "tracks": live.there ? [["7", "Bass", 255, 12, [String]()]] : []]
+                case "track_gains": r = ["ok": true, "gains": [["7", live.gain, live.gain > 0 ? "" : "group “Stems” is muted in Live"]]]
+                case "track_clear": if live.playing { r = ["ok": false, "busy": true] } else { r = ["ok": true, "off": live.there ? 1 : 0]; live.there = false }
+                default: break
+                }
+                live.lock.unlock()
+                if let r, let d = try? JSONSerialization.data(withJSONObject: r) { _ = d.withUnsafeBytes { b in withUnsafePointer(to: &from) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sendto(s, b.baseAddress, b.count, 0, $0, k) } } } }
+            }
+        }
+        func soon(_ s: Double, _ f: () -> Bool) -> Bool { let end = Date() + s; while Date() < end { if f() { return true }; usleep(20_000) }; return f() }
+        let t = Tracks(); t.tidies = true; t.rest = (0.4, 0.6, 0.2); t.start()
+        let e = expectation(description: "added"); t.add("7") { XCTAssertNil($0); e.fulfill() }; wait(for: [e], timeout: 15)
+        XCTAssertEqual(live.count("track_add"), 1); XCTAssertEqual(t.all.map(\.info.name), ["Bass"])
+        live.lock.lock(); live.gain = 0; live.lock.unlock(); XCTAssertTrue(soon(5) { t.silent == [12: "group “Stems” is muted in Live"] }, "muted in Live")
+        live.lock.lock(); live.gain = 1; live.lock.unlock(); XCTAssertTrue(soon(5) { t.silent.isEmpty })
+        t.stop(); XCTAssertTrue(soon(5) { live.count("track_clear") >= 3 }); XCTAssertEqual(t.all.count, 1, "Live plays: it waits")
+        t.start(); usleep(300_000); let so = live.count("track_clear"); usleep(700_000); XCTAssertEqual(live.count("track_clear"), so, "looked at again: they stay")
+        t.stop(); live.lock.lock(); live.playing = false; live.lock.unlock()
+        XCTAssertTrue(soon(5) { t.all.isEmpty })
+        live.lock.lock(); live.there = true; live.lock.unlock(); XCTAssertTrue(soon(5) { !{ live.lock.lock(); defer { live.lock.unlock() }; return live.there }() }, "a set saved with them is opened"); t.start()
+    }
 }

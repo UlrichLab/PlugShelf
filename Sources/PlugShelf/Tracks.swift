@@ -14,6 +14,8 @@ final class Tracks {
         fileprivate(set) var info: Info
         /// Fader, mute and the groups above it, as Live has them now; and where the change has got to. The plugin hears the track before them.
         fileprivate var gain: Float = 1, at: Float = 1
+        /// Nothing of it is heard: switched off in Live, itself or a group it is in, or turned all the way down.
+        fileprivate(set) var silent: String?                                                                   // why; under the lock
         fileprivate var place = -1, read: UInt64 = 0, idle = 0.0, searched = Date.distantPast
         init(_ i: Info) { number = i.number; info = i }
     }
@@ -21,6 +23,7 @@ final class Tracks {
     private var _all: [Track] = [], _on: Set<Int> = [], _playing = false
     private var beat: DispatchSourceTimer?, last = DispatchTime.now(), detail = FilterBank.Detail.high      // on `work`
     private var turn = 0, pulse = 0                                                                                     // on `care`
+    private var tidy: DispatchSourceTimer?                                                                    // on `care`
     private var watch: DispatchSourceTimer?                                                                  // on `care`
     /// The list is another one, or sound starts or ends. On any thread.
     var changed: (() -> Void)?
@@ -32,12 +35,30 @@ final class Tracks {
 
     func start() {
         care.async { [self] in
+            tidy?.cancel(); tidy = nil
             guard watch == nil else { return }
             let t = DispatchSource.makeTimerSource(queue: care)
             t.schedule(deadline: .now(), repeating: 0.5, leeway: .milliseconds(100)); t.setEventHandler { [weak self] in guard let self else { return }; if self.pulse % 6 == 0 { self.now() } else if self.playing { self.faders() }; self.pulse += 1 }; t.resume(); watch = t
         }
     }
-    func stop() { care.async { [self] in watch?.cancel(); watch = nil; work.async { [self] in beat?.cancel(); beat = nil; lock.lock(); _playing = false; lock.unlock() } } }
+    /// The app switches it on; tests do not touch the Live that is running.
+    var tidies = false, rest = (first: 60.0, again: 60.0, busy: 15.0)
+    /// The plugins are not to stay in the user's project. A minute after nobody looks any more they come off the tracks, and later as well
+    /// whenever a set is opened that was saved with them. While Live plays it waits. On `care`.
+    private func tidyUp(_ after: Double, deep: Bool) {
+        guard tidies else { return }
+        let t = DispatchSource.makeTimerSource(queue: care); t.schedule(deadline: .now() + after, leeway: .milliseconds(100))
+        t.setEventHandler { [weak self] in
+            guard let self, self.tidy != nil else { return }
+            let off = self.clean(false, deep)
+            self.tidyUp(off == false ? self.rest.busy : self.rest.again, deep: deep && off != true)
+        }
+        t.resume(); tidy?.cancel(); tidy = t
+    }
+    func begin() { care.async { [self] in tidies = true; if watch == nil { tidyUp(rest.first, deep: true) } } }
+    func stop() { care.async { [self] in
+        if watch != nil { tidyUp(rest.first, deep: true) }
+        watch?.cancel(); watch = nil; work.async { [self] in beat?.cancel(); beat = nil; lock.lock(); _playing = false; lock.unlock() } } }
     func clear() { work.async { [self] in for t in all { t.strand.clear() } } }
     func use(_ d: FilterBank.Detail) { work.async { [self] in guard d != detail else { return }; detail = d; for t in all where t.strand.rate > 0 { t.strand.begin(t.strand.rate, d) } } }
 
@@ -62,9 +83,18 @@ final class Tracks {
     private func faders() {
         // shortcut: panning, the crossfader and effects on a group are left out, when a track is compared that needs them
         guard let g = Ableton.send(["op": "track_gains"], timeout: 0.4)["gains"] as? [[Any]] else { return }
-        level(Dictionary(g.compactMap { x in x.count == 2 ? (x[0] as? String).flatMap { id in (x[1] as? Double).map { (id, Float($0)) } } : nil }) { a, _ in a })
+        level(Dictionary(g.compactMap { x in x.count >= 2 ? (x[0] as? String).flatMap { id in (x[1] as? Double).map { (id, Float($0)) } } : nil }) { a, _ in a },
+              Dictionary(g.compactMap { x in x.count > 2 ? (x[0] as? String).flatMap { id in (x[2] as? String).map { (id, $0) } } : nil }) { a, _ in a })
     }
-    func level(_ gains: [String: Float]) { work.async { [self] in for t in all { if let g = gains[t.info.id], g.isFinite { t.gain = max(0, g) } } } }
+    func level(_ gains: [String: Float], _ why: [String: String] = [:]) {
+        work.async { [self] in
+            var new = false
+            for t in all { if let g = gains[t.info.id], g.isFinite { t.gain = max(0, g); let s = g > 0 ? nil : why[t.info.id] ?? "muted in Live"; lock.lock(); if t.silent != s { t.silent = s; new = true }; lock.unlock() } }
+            if new { changed?() }
+        }
+    }
+    /// The tracks that are not heard at the moment, and why.
+    var silent: [Int: String] { lock.lock(); defer { lock.unlock() }; return Dictionary(_all.compactMap { t in t.silent.map { (t.number, $0) } }) { a, _ in a } }
     func set(_ l: [Info]) {
         lock.lock()
         let old = _all
@@ -99,18 +129,29 @@ final class Tracks {
     /// Puts the plugin at the end of a track; `done` gets nothing, or what went wrong.
     func add(_ id: String, _ done: @escaping (String?) -> Void) {
         care.async { [self] in
-            let r = Ableton.send(["op": "track_add", "id": id], timeout: 3)
-            guard r["ok"] as? Bool == true else { return done(r["msg"] as? String ?? "Live does not answer") }
-            for _ in 0..<30 {
+            let r = Ableton.send(["op": "track_add", "id": id], timeout: 3), until = Date() + 20
+            // no answer is not a no: Live stands still while it loads, and does it afterwards
+            guard r["ok"] as? Bool == true || r["offline"] as? Bool == true else { return done(r["msg"] as? String ?? "Live does not answer") }
+            var heard = r["ok"] as? Bool == true
+            while Date() < until {
                 usleep(200_000)
-                guard let l = ask(), l.contains(where: { $0.id == id }) else { continue }
-                _ = Ableton.send(["op": "track_settle", "id": id], timeout: 1.5)
-                return done(nil)
+                let s = Ableton.send(["op": "track_settle", "id": id, "last": false], timeout: 1.5)
+                if s["ok"] as? Bool == true { heard = true }
+                if s["there"] as? Bool == true { ask(); return done(nil) }
             }
             _ = Ableton.send(["op": "track_settle", "id": id], timeout: 1.5)
-            done("Live did not load PlugShelf Track. Restart Live once so it finds it.")
+            done(heard ? "Live did not load PlugShelf Track. Restart Live once so it finds it." : r["msg"] as? String ?? "Live does not answer")
         }
     }
+    /// Takes the plugin off all tracks. `now`: also while Live plays; `deep`: in racks as well, which is more work for Live. On `care`; false: not yet, nil: no answer.
+    private func clean(_ now: Bool, _ deep: Bool) -> Bool? {
+        let r = Ableton.send(["op": "track_clear", "now": now, "deep": deep], timeout: 2)
+        guard r["ok"] as? Bool == true else { return r["busy"] as? Bool == true ? false : nil }
+        if r["off"] as? Int != 0 || !all.isEmpty { ask() }; return true
+    }
+    func takeOff(_ done: @escaping (Bool) -> Void) { care.async { [self] in done(clean(true, true) == true) } }
+    /// When PlugShelf ends. Without waiting for long: Live may be ending as well.
+    func leave() { if !all.isEmpty { _ = Ableton.send(["op": "track_clear"], timeout: 0.8) } }
     func remove(_ id: String, _ done: @escaping (String?) -> Void) {
         care.async { [self] in
             let r = Ableton.send(["op": "track_remove", "id": id], timeout: 2)

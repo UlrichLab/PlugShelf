@@ -350,8 +350,9 @@ final class AnalyzerTests: XCTestCase {
         XCTAssertEqual(20 * log10(m.tops[0]), -6.02, accuracy: 0.05); XCTAssertEqual(20 * log10(m.tops[1]), -12.04, accuracy: 0.05)
     }
     func testColoursOfTracksCanBeToldApart() {
-        let c = AnalyzerWindow.colours([0xFF3636, 0xFF3A30, 0x101010, 0x5480E4])
-        for i in c.indices { XCTAssertGreaterThan(max(c[i].redComponent, c[i].greenComponent, c[i].blueComponent), 0.75); for k in 0..<i { XCTAssertGreaterThan(abs(c[i].redComponent - c[k].redComponent) + abs(c[i].greenComponent - c[k].greenComponent) + abs(c[i].blueComponent - c[k].blueComponent), 0.4) } }
+        XCTAssertEqual(AnalyzerWindow.colours([0xFFFFFF, 0xFF3636])[1].greenComponent, CGFloat(0x36) / 255, accuracy: 0.001, "keeps the colour it has in Live")
+        let c = AnalyzerWindow.colours([0xFF3636, 0xFF3A30, 0x101010, 0x5480E4, 0xFFFFFF])
+        for i in c.indices { XCTAssertGreaterThan(max(c[i].redComponent, c[i].greenComponent, c[i].blueComponent), 0.75); XCTAssertGreaterThan(abs(c[i].redComponent - 0.85) + abs(c[i].greenComponent - 0.85) + abs(c[i].blueComponent - 0.85), 0.45, "like the master"); for k in 0..<i { XCTAssertGreaterThan(abs(c[i].redComponent - c[k].redComponent) + abs(c[i].greenComponent - c[k].greenComponent) + abs(c[i].blueComponent - c[k].blueComponent), 0.4) } }
     }
 
     /// For a program next to PlugShelf: the numbers are laid out like those of Song Analysis, where white noise is flat, and a tone is at its place.

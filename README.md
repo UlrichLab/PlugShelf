@@ -215,7 +215,8 @@ window, and listens while you see it. Needs macOS 14.2.
 
 **Kick and bass over each other** – **+ Track** lays single tracks of Live into the picture, transparent and in their own colours, and
 marks in red where one takes loudness away from another, after a published model of hearing. For this PlugShelf puts a small plugin of its own, *PlugShelf Track*, at the end
-of the track; the sound goes through unchanged. It is installed with the first track, then Live has to be restarted once.
+of the track; the sound goes through unchanged. It is installed with the first track, then Live has to be restarted once. A minute after you leave the analyzer
+it is taken off the tracks again, once Live stands still, so that your set stays clean.
 In the list below, every track can be shown, looked at alone, moved up or down and smoothed, and shows stereo, mid,
 side, left, right, or two of them at once. With **Pick**, a click on a curve holds it as it is, with its strongest frequencies, while everything goes on; the master can be held as well.
 Fader, mute and groups count, so every track is shown as loud as it is heard.

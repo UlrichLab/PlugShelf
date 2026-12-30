@@ -14,9 +14,12 @@
 #   {"op": "track_senders"}                                              the tracks with "PlugShelf Track" on them
 #   {"op": "track_gains"}                                                what fader, mute and groups leave of them
 #   {"op": "track_add", "id": ...}, then "track_settle"; "track_remove"  puts it at the end of a track, takes it off again
+#   {"op": "track_clear"}                                                takes it off all tracks
 #   {"op": "test_track", "action": "create" | "delete", ...}             scratch track for testing
 
-VERSION = "15"
+import time
+
+VERSION = "17"
 
 
 def wake(folder):
@@ -168,7 +171,9 @@ def handle(cs, cmd):
     if op == "track_add":
         return track_add(cs, cmd.get("id"))
     if op == "track_settle":
-        return track_settle(cs, cmd.get("id"))
+        return track_settle(cs, cmd.get("id"), cmd.get("last", True))
+    if op == "track_clear":
+        return track_clear(cs, cmd.get("now", False), cmd.get("deep", True))
     if op == "track_remove":
         return track_remove(cs, cmd.get("id"))
     if op == "inspect":
@@ -201,7 +206,8 @@ def find_plugin(cs, name, fmt, vendor):
     folders = FORMAT_FOLDERS.get(fmt or "", ())
     vend = _norm(vendor or "")
     for attempt in range(2):
-        if cs.index is None:
+        fresh = cs.index is None
+        if fresh:
             build_index(cs)
         hits = [x for x in cs.index if x[0] == want]
         if not hits:
@@ -213,6 +219,8 @@ def find_plugin(cs, name, fmt, vendor):
                 return (0 if in_format else 1, 0 if by_vendor else 1, len(x[0]))
             hits.sort(key=rank)
             return hits[0][3]
+        if fresh:
+            break
         cs.index = None   # installed since the last look: rebuild once
     return None
 
@@ -452,6 +460,7 @@ def find_user_item(cs, folder, name):
 SENDER = "PlugShelf Track"
 SENDER_KNOB = "PlugShelf Number"
 SENDER_TOP = 9999
+SENDER_WAIT = 25          # seconds Live gets to load it
 PAGE = 60          # one answer has to fit into one datagram
 
 
@@ -478,13 +487,36 @@ def _knob(d):
     return None
 
 
+def _is_sender(d):
+    """Only PlugShelf's own plugin, also when the user has renamed it."""
+    return d.class_name == "PluginDevice" and SENDER in (d.name, getattr(d, "class_display_name", ""))
+
+
 def _senders_on(t):
-    """Only PlugShelf's own plugin: by its name, or by its knob when the user has renamed it."""
+    return [(i, d) for i, d in enumerate(t.devices) if _is_sender(d)]
+
+
+def _senders_in(owner):
+    """Those in racks as well, with the chain they are in: Live loads into a rack when a device in it is selected.
+    Not for what is asked every few seconds: a set can hold hundreds of chains."""
     out = []
-    for i, d in enumerate(t.devices):
-        if d.class_name == "PluginDevice" and (d.name == SENDER or getattr(d, "class_display_name", "") == SENDER) and _knob(d) is not None:
-            out.append((i, d))
+    for i, d in enumerate(owner.devices):
+        if _is_sender(d):
+            out.append((owner, i, d))
+        elif getattr(d, "can_have_chains", False):
+            for c in d.chains:
+                out += _senders_in(c)
     return out
+
+
+def _take_off(found):
+    left = 0
+    for owner, i, _ in reversed(found):          # from the end, so that the numbers stay right
+        try:
+            owner.delete_device(i)
+        except Exception:                        # a frozen track
+            left += 1
+    return left
 
 
 def _row(t, number):
@@ -507,14 +539,19 @@ def _fader(t):
 
 
 def track_gains(cs):
-    """What is left of the sound of each track with our plugin behind its fader, its mute button and those of its groups."""
+    """What is left of the sound of each track with our plugin behind its fader, its mute button and those of its groups; and why, when nothing is."""
     out = []
     for t in getattr(cs, "sender_tracks", []):
         try:
-            g = 0.0 if t.mute or getattr(t, "muted_via_solo", False) else _fader(t)
-            for up in _groups(t):
-                g *= 0.0 if up.mute else _fader(up)
-            out.append([_track_id(t), g])
+            g, why = 1.0, ""
+            for x in [t] + _groups(t):
+                f = 0.0 if x.mute else _fader(x)
+                g *= f
+                if f == 0 and not why:
+                    why = ("" if x is t else "group \u201c%s\u201d is " % x.name[:30]) + ("muted" if x.mute else "turned all the way down") + " in Live"
+            if g > 0 and getattr(t, "muted_via_solo", False):
+                g, why = 0.0, "another track is soloed in Live"
+            out.append([_track_id(t), g, why])
         except Exception:          # deleted in the meantime; the next list is without it
             pass
     return out
@@ -536,6 +573,8 @@ def track_senders(cs):
     for t in _sound_tracks(cs):
         for i, d in _senders_on(t)[:1]:
             p = _knob(d)
+            if p is None:                     # still loading
+                continue
             span = (p.max - p.min) or 1.0
             n = int(round((p.value - p.min) / span * SENDER_TOP))
             if n == 0 or n in seen:           # a copied track brings its number along: it needs one of its own
@@ -555,36 +594,61 @@ def _unfold(t):
     return out
 
 
+def _find_sender(cs):
+    """Straight to its place. Looking through the whole browser stops Live's picture for seconds where there are many plugins."""
+    want, maker = _norm(SENDER), _norm("PlugShelf")
+    for fmt in cs.application().browser.plugins.children:
+        if fmt.name.lower().split(" ")[0] != "vst3":
+            continue
+        for x in fmt.children:
+            if _norm(x.name) == want and x.is_loadable:
+                return x
+            if _norm(x.name) == maker:
+                for y in x.children:
+                    if _norm(y.name) == want and y.is_loadable:
+                        return y
+    item = find_plugin(cs, SENDER, "VST3", "PlugShelf")
+    return item if item is not None and _norm(item.name) == want else None
+
+
 def track_add(cs, ident):
     song = cs.song()
     t = _find_track(cs, ident)
     if t is None:
         return {"ok": False, "msg": "This track is no longer there"}
-    if _senders_on(t):
+    # asked twice while Live was still busy with the first time
+    if _senders_in(t) or time.time() - getattr(cs, "sender_asked", {}).get(ident, 0) < SENDER_WAIT:
         return {"ok": True, "msg": "already there"}
     if getattr(t, "is_frozen", False):
         return {"ok": False, "msg": "%s is frozen. Unfreeze it first." % t.name}
     browser = cs.application().browser
     if getattr(browser, "hotswap_target", None) is not None:      # it would replace the device being swapped
         return {"ok": False, "msg": "Live is swapping a device. End that first (Q)."}
-    item = find_plugin(cs, SENDER, "VST3", "PlugShelf")
-    if item is None or _norm(item.name) != _norm(SENDER):
+    item = _find_sender(cs)
+    if item is None:
         return {"ok": False, "missing": True, "msg": "Live has not found PlugShelf Track yet. Restart Live once."}
     cs.sender_back = song.view.selected_track
     cs.sender_folded = getattr(cs, "sender_folded", []) + _unfold(t)
     song.view.selected_track = t
+    cs.sender_asked = {ident: time.time()}
     browser.load_item(item)
     return {"ok": True, "msg": t.name}
 
 
-def track_settle(cs, ident):
-    """It listens behind everything else, and the user gets the selected track back."""
+def track_settle(cs, ident, last=True):
+    """Once it is there: one on the track, behind everything else, and the user gets the selected track back. `last`: no longer waiting for it."""
     song = cs.song()
     t = _find_track(cs, ident)
-    if t is not None:
-        for i, d in _senders_on(t)[:1]:
-            if i != len(t.devices) - 1:
-                song.move_device(d, t, len(t.devices))
+    found = _senders_in(t) if t is not None else []
+    there = any(_knob(d) is not None for _, _, d in found)
+    if t is not None and not there and not last:
+        return {"ok": True, "there": False}
+    if found:
+        _take_off(found[1:])
+        owner, i, d = found[0]
+        if owner is not t or i != len(t.devices) - 1:
+            song.move_device(d, t, len(t.devices))
+    cs.sender_asked = {}
     back = getattr(cs, "sender_back", None)
     cs.sender_back = None
     if back is not None:
@@ -598,16 +662,34 @@ def track_settle(cs, ident):
         except Exception:
             pass
     cs.sender_folded = []
-    return {"ok": True}
+    return {"ok": True, "there": there}
 
 
 def track_remove(cs, ident):
     t = _find_track(cs, ident)
     if t is None:
         return {"ok": False, "msg": "This track is no longer there"}
-    for i, d in reversed(_senders_on(t)):
-        t.delete_device(i)
+    if _take_off(_senders_in(t)):
+        return {"ok": False, "msg": "%s is frozen. Unfreeze it first." % t.name}
     return {"ok": True, "msg": t.name}
+
+
+def track_clear(cs, now=False, deep=True):
+    """Takes it off all tracks, in one step for Undo. By itself only while Live stands still: it could be heard."""
+    song = cs.song()
+    if song.is_playing and not now:
+        return {"ok": False, "busy": True}
+    look = _senders_in if deep else lambda t: [(t, i, d) for i, d in _senders_on(t)]
+    found = [look(t) for t in list(song.tracks) + list(song.return_tracks) + [song.master_track]]
+    n = sum(len(f) for f in found)
+    if not n:
+        return {"ok": True, "off": 0, "left": 0}
+    song.begin_undo_step()
+    try:
+        left = sum(_take_off(f) for f in found)
+    finally:
+        song.end_undo_step()
+    return {"ok": True, "off": n - left, "left": left}
 
 
 # ---- for testing: a scratch track, and what is on the selected track ------------------

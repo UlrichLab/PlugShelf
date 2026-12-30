@@ -159,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             r["key"] = self.dockKeyOK; r["label"] = HotKey.label(code: "KeyB", mods: ["ctrl", "alt"])
             return r
         }
-        analyzer.host = web
+        analyzer.host = web; analyzer.engine.tracks.begin()
         analyzer.changed = { [weak self] s in
             guard let d = try? JSONSerialization.data(withJSONObject: s) else { return }
             self?.web.evaluateJavaScript("typeof analyzerChanged === 'function' && analyzerChanged(\(String(decoding: d, as: UTF8.self)))")
@@ -275,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var quitting = false
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitting, let web else { return .terminateNow }
-        quitting = true
+        quitting = true; analyzer.engine.tracks.leave()
         var answered = false
         let finish = { if !answered { answered = true; sender.reply(toApplicationShouldTerminate: true) } }
         web.callAsyncJavaScript("if (typeof flushUser === 'function') await flushUser();", arguments: [:], in: nil, in: .page) { _ in finish() }

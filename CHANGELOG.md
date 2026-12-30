@@ -3,6 +3,19 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.17.1 – 2026-12-30
+
+### Analysis
+- **PlugShelf Track cleans up after itself:** a minute after you leave the Live Analyzer it is taken off all tracks, as soon as Live stands still, and also when PlugShelf quits. A set that was saved with it is cleaned the same way after it is opened. With **Keep listening in other tabs** it stays. **Take PlugShelf Track off all tracks** in the menu of **+ Track** does it at once, also in racks and where there are several on one track.
+- A track that cannot be heard says why in the list, such as **Bass · group “Stems” is muted in Live**. Until now it just had no curve.
+- Fixed: the curve of a white or grey track looked like the one of the master.
+- Fixed: while Live was busy loading, another click on **+ Track** could put the plugin on a track several times.
+- Fixed: the plugin could end up inside a rack, where PlugShelf did not see it.
+- Fixed: Live’s picture could stand still for seconds with **+ Track**, because PlugShelf looked through Live’s whole plugin browser.
+
+### Health
+- **Intel only**, **AAX unused** and **Unusable** ask twice before they delete, like the other lists.
+
 ## 0.17.0 – 2026-12-29
 
 ### Chains

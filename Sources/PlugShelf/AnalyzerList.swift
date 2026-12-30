@@ -6,6 +6,8 @@ final class AnalyzerList: NSView {
     struct Row: Equatable { var number: Int, name: String, tint: NSColor, on: Bool, solo: Bool, offset: Double, smooth = 0.0, sides = AnalyzerLook.Sides.both, diff = false
         /// A snapshot: when it was taken with all its numbers, and the two that stand in the line.
         var note = "", peak: Double?, loud: Double?
+        /// Live plays nothing of the track, so there is no curve.
+        var silent: String?
         var isMaster: Bool { number == 0 }; var isStill: Bool { number < 0 } }
     enum Act { case show, solo, offset(Double), smooth(Double), sides(Chip), diff, snap, remove(Chip) }
     static let line: CGFloat = 22, foot: CGFloat = 28
@@ -66,7 +68,7 @@ final class AnalyzerList: NSView {
         required init?(coder: NSCoder) { fatalError() }
         func put(_ r: Row) {
             row = r
-            show.tint = r.tint; show.on = r.on; solo.on = r.solo; diff.on = r.diff; name.stringValue = r.name; name.toolTip = r.note.isEmpty ? r.name : r.note; name.lineBreakMode = r.isStill ? .byTruncatingMiddle : .byTruncatingTail; peak.toolTip = r.isStill ? "Highest true peak when the snapshot was taken" : "Peak of this moment"; loud.toolTip = r.isStill ? "Integrated loudness when the snapshot was taken" : "Short term loudness"; name.alphaValue = r.on ? 1 : 0.5; smooth.value = r.smooth; sides.title = r.sides.name
+            show.tint = r.tint; show.on = r.on; solo.on = r.solo; diff.on = r.diff; name.stringValue = r.silent.map { r.name + " · " + $0 } ?? r.name; name.textColor = NSColor(white: r.silent == nil ? 0.88 : 0.5, alpha: 1); name.toolTip = r.silent != nil ? name.stringValue : r.note.isEmpty ? r.name : r.note; name.lineBreakMode = r.isStill ? .byTruncatingMiddle : .byTruncatingTail; peak.toolTip = r.isStill ? "Highest true peak when the snapshot was taken" : "Peak of this moment"; loud.toolTip = r.isStill ? "Integrated loudness when the snapshot was taken" : "Short term loudness"; name.alphaValue = r.on ? 1 : 0.5; smooth.value = r.smooth; sides.title = r.sides.name
             move.stringValue = r.offset == 0 ? "0 dB" : AnalyzerView.number(r.offset, 0) + " dB"
         }
         func levels(_ l: Analyzer.Levels?) {

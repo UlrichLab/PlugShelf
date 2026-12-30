@@ -42,7 +42,7 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    private let engine: Analyzer, store: UserDefaults
+    let engine: Analyzer; private let store: UserDefaults
     private var panel: Panel?, box: NSView?, view: AnalyzerView?, bar = NSStackView(), left: NSLayoutConstraint?, spot: CGRect?, listening = false, look: AnalyzerLook, always: Bool
     private var references: [AnalyzerReference] = [], diff: [Int] = []
     private let folder: URL
@@ -226,21 +226,25 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
     // MARK: tracks
 
     private static let palette: [NSColor] = [(1, 0.42, 0.38), (0.36, 0.72, 1), (0.42, 0.88, 0.52), (1, 0.80, 0.33), (0.76, 0.56, 1), (0.36, 0.88, 0.86), (1, 0.56, 0.80), (0.72, 0.76, 0.82)].map { NSColor(red: $0.0, green: $0.1, blue: $0.2, alpha: 1) }
-    /// The colours the tracks have in Live, light enough for the dark ground; two that look alike get another one.
+    /// The colours the tracks have in Live, light enough for the dark ground; two that look alike get another one,
+    /// and so does one that looks like the light grey of the master next to them.
     static func colours(_ l: [Int]) -> [NSColor] {
         func far(_ a: NSColor, _ b: NSColor) -> CGFloat { abs(a.redComponent - b.redComponent) + abs(a.greenComponent - b.greenComponent) + abs(a.blueComponent - b.blueComponent) }
-        var out: [NSColor] = []
-        for c in l {
+        let own = l.map { c -> NSColor in
             var r = CGFloat(c >> 16 & 255) / 255, g = CGFloat(c >> 8 & 255) / 255, b = CGFloat(c & 255) / 255
             let light = max(r, g, b); if light < 0.8 { let k = 0.8 / max(0.05, light); r = min(1, r * k + 0.05); g = min(1, g * k + 0.05); b = min(1, b * k + 0.05) }
-            let own = NSColor(red: r, green: g, blue: b, alpha: 1), free = { (x: NSColor) in !out.contains { far($0, x) < 0.45 } }
-            out.append(free(own) ? own : palette.first(where: free) ?? own)
+            return NSColor(red: r, green: g, blue: b, alpha: 1)
         }
-        return out
+        var out = [NSColor?](repeating: nil, count: l.count)
+        let free = { (x: NSColor) in !(out.compactMap { $0 } + [NSColor(red: 0.85, green: 0.85, blue: 0.85, alpha: 1)]).contains { far($0, x) < 0.46 } }
+        // first those that can keep their own, so that a substitute does not take it from them
+        for i in own.indices where free(own[i]) { out[i] = own[i] }
+        for i in own.indices where out[i] == nil { out[i] = palette.first(where: free) ?? own[i] }
+        return out.map { $0! }
     }
     private func pickTracks() {
         guard let view, let list else { return }
-        let all = engine.tracks.all, stills = shots.all, colours = AnalyzerWindow.colours(all.map(\.info.color) + stills.map(\.color)), tints = Array(colours.prefix(all.count)), known = Set(all.map(\.number) + stills.map(\.number))
+        let all = engine.tracks.all, silent = engine.tracks.silent, stills = shots.all, colours = AnalyzerWindow.colours(all.map(\.info.color) + stills.map(\.color)), tints = Array(colours.prefix(all.count)), known = Set(all.map(\.number) + stills.map(\.number))
         diff.removeAll { $0 != 0 && !known.contains($0) }
         hidden.formIntersection(known); solo.formIntersection(known.union([0]))
         // more than the graphics chip should do at once stay in the list, switched off
@@ -262,7 +266,7 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         }
         store.set(Dictionary(uniqueKeysWithValues: stills.map { s in (s.id, ["on": !hidden.contains(s.number), "offset": offsets[s.number] ?? 0, "smooth": smooths[s.number] ?? 0, "sides": (channels[s.number] ?? .both).rawValue] as [String: Any]) }), forKey: "analyzerShots")
         let first = AnalyzerList.Row(number: 0, name: look.source == "mac" ? "This Mac" : "Master", tint: view.layers.isEmpty && !(look.rainbow && look.sides.parts.count == 1) ? NSColor(srgbRed: 1, green: 0.682, blue: 0.329, alpha: 1) : NSColor(srgbRed: 0.85, green: 0.85, blue: 0.85, alpha: 1), on: seen(0), solo: solo.contains(0), offset: 0, smooth: look.smooth, sides: look.sides, diff: diff.contains(0))
-        list.put([first] + zip(all, tints).map { t, c in .init(number: t.number, name: t.info.name, tint: c, on: seen(t.number), solo: solo.contains(t.number), offset: offsets[t.number] ?? 0, smooth: smooths[t.number] ?? 0, sides: channels[t.number] ?? .both, diff: diff.contains(t.number)) }
+        list.put([first] + zip(all, tints).map { t, c in .init(number: t.number, name: t.info.name, tint: c, on: seen(t.number), solo: solo.contains(t.number), offset: offsets[t.number] ?? 0, smooth: smooths[t.number] ?? 0, sides: channels[t.number] ?? .both, diff: diff.contains(t.number), silent: silent[t.number]) }
             + marked.map { s, c in .init(number: s.number, name: s.title, tint: c, on: seen(s.number), solo: solo.contains(s.number), offset: offsets[s.number] ?? 0, smooth: smooths[s.number] ?? 0, sides: channels[s.number] ?? .both, diff: diff.contains(s.number), note: s.note, peak: s.peak, loud: s.loud) })
         fit(); refresh(); pulse()
     }
@@ -333,7 +337,8 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
             let c = view.compared
             return list.idle(c.count == 2 ? "\(c[0]) minus \(c[1]), on average since Clear" : diff.count == 1 ? "Now choose Diff in a second line, or a curve under Compare…" : "One of the two has not been measured yet", false)
         }
-        list.idle(all.isEmpty ? "Add kick and bass to see where one hides the other" : view.layers.count > 1 && view.averages ? (o.isEmpty ? "No track hides another" : "Hidden  " + o.map { "\(name($0.who)) by \(name($0.by)) \(hz($0.from))–\(hz($0.to)) Hz" }.joined(separator: "  ·  ")) : "", !o.isEmpty)
+        let silent = engine.tracks.silent, heard = view.layers.filter { silent[$0.number] == nil }.count
+        list.idle(all.isEmpty ? "Add kick and bass to see where one hides the other" : heard > 1 && view.averages ? (o.isEmpty ? "No track hides another" : "Hidden  " + o.map { "\(name($0.who)) by \(name($0.by)) \(hz($0.from))–\(hz($0.to)) Hz" }.joined(separator: "  ·  ")) : "", !o.isEmpty)
     }
     /// "+ Track": the tracks of the set, or first the small plugin that hears them.
     private func choose(_ c: Chip) {
@@ -358,6 +363,8 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
                 i.isEnabled = !there.contains(t.id); i.image = NSImage(size: NSSize(width: 10, height: 10), flipped: false) { r in NSColor(red: CGFloat(t.color >> 16 & 255) / 255, green: CGFloat(t.color >> 8 & 255) / 255, blue: CGFloat(t.color & 255) / 255, alpha: 1).setFill(); r.fill(); return true }
                 m.addItem(i)
             }
+            m.addItem(.separator())
+            m.addItem(Item("Take PlugShelf Track off all tracks") { [weak self] in self?.engine.tracks.takeOff { ok in DispatchQueue.main.async { self?.list?.say(ok ? "PlugShelf Track is off all tracks." : "Live does not answer") } } })
             self.show(m, c)
         } }
     }

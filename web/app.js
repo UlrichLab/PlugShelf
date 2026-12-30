@@ -679,7 +679,7 @@ async function trashFailed() {
   const ok = await confirmDlg(`Move ${items.length} unusable plugins to the Trash?`,
     `Live scanned these files and could not use them (e.g. expired licence, missing authorisation, outdated or broken). ${items.length} files (${size}): ${names.slice(0, 12).join(', ')}${names.length > 12 ? ` and ${names.length - 12} more` : ''}. A plugin that only needs to be authorised again would be gone as well – check the list first.${usedNote(items)} You can put them back from the Trash. macOS may ask for your admin password.`,
     `Move ${items.length} to Trash`);
-  if (!ok) return;
+  if (!ok || !await confirmDlg('Really move them to the Trash?', `Last check: ${items.length} unusable plugin files will be moved to the Trash now.`, `Yes, move ${items.length}`)) return;
   await runTrash(items, 'unusable plugins');
 }
 
@@ -692,7 +692,7 @@ async function trashIntel() {
   const ok = await confirmDlg(`Move ${items.length} Intel-only plugins to the Trash?`,
     `These plugins contain no Apple Silicon code and only run under Rosetta (${fmtBytes(H.sum(H.intel))}): ${names.slice(0, 12).join(', ')}${names.length > 12 ? ` and ${names.length - 12} more` : ''}. Often the maker has a newer version – check before deleting.${usedNote(items)} You can put them back from the Trash. macOS may ask for your admin password.`,
     `Move ${items.length} to Trash`);
-  if (!ok) return;
+  if (!ok || !await confirmDlg('Really move them to the Trash?', `Last check: ${items.length} Intel-only plugin files will be moved to the Trash now.`, `Yes, move ${items.length}`)) return;
   await runTrash(items, 'Intel-only plugins');
 }
 
@@ -704,7 +704,7 @@ async function trashAax() {
   const ok = await confirmDlg('Move AAX plugins to the Trash?',
     `AAX plugins are only used by Pro Tools, and Pro Tools is not installed on this Mac. ${items.length} AAX plugins (${fmtBytes(H.sum(H.aax))}) will be moved to the Trash. Are you sure? You can put them back from the Trash. macOS may ask for your admin password.`,
     `Move ${items.length} to Trash`);
-  if (!ok) return;
+  if (!ok || !await confirmDlg('Really move them to the Trash?', `Last check: ${items.length} AAX plugin files will be moved to the Trash now.`, `Yes, move ${items.length}`)) return;
   await runTrash(items, 'AAX plugins');
 }
 

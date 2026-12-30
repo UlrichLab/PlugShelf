@@ -3,7 +3,7 @@ import Foundation
 /// Talks to the PlugShelf control-surface script inside Ableton Live:
 /// one JSON datagram to 127.0.0.1:47812, one JSON datagram back.
 enum Ableton {
-    static let port: UInt16 = 47812
+    static var port: UInt16 = 47812
     static let scriptFolder = "PlugShelf"
 
     static func send(_ msg: [String: Any], timeout: Double = 2.0) -> [String: Any] {
