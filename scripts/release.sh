@@ -42,8 +42,10 @@ if [[ -z "$DRY" ]]; then
   gh release view "v$VERSION" -R "$REPO" >/dev/null 2>&1 && fail "v$VERSION is already published. Raise VERSION in scripts/build.sh."
 fi
 
-# Ad hoc on purpose: a personal certificate would put its owner's name into the download.
-PLUGSHELF_SIGN_ID=- ./scripts/build.sh
+# Signed with the project's own certificate: it names nobody, and macOS keeps the permissions of the app across updates.
+SIGN_ID="$(sed -n 's/^PROJECT_ID="\(.*\)"$/\1/p' scripts/build.sh)"
+security find-identity -p codesigning | grep -q "$SIGN_ID" || fail "The certificate “PlugShelf” is not in the keychain. Without it every user has to allow PlugShelf again."
+PLUGSHELF_SIGN_ID="$SIGN_ID" ./scripts/build.sh
 ZIP="$WORK/PlugShelf-$VERSION-mac.zip"
 ditto -c -k --norsrc --keepParent build/PlugShelf.app "$ZIP"
 ./scripts/verify-release.sh "$ZIP"

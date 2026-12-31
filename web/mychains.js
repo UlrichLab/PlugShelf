@@ -282,7 +282,7 @@ function myMenu(x, y) {
   ]);
 }
 $('#chains').addEventListener('click', e => { const b = e.target.closest('#myBtn'); if (b) { const r = b.getBoundingClientRect(); myMenu(r.left, r.bottom + 4); } });
-const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+const hasFiles = e => !S.dragKey && [...(e.dataTransfer?.types || [])].includes('Files');
 addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('.sgdrop')?.classList.add('over'); } });
 for (const n of ['dragleave', 'drop']) addEventListener(n, e => { if (n === 'drop' || !e.relatedTarget) $('.sgdrop')?.classList.remove('over'); });
 addEventListener('drop', async e => {

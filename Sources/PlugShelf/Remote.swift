@@ -96,7 +96,7 @@ final class RemoteAccess {
         if r.method == "GET" && (r.path == "/" || r.path == "/remote" || r.path == "/remote/") {
             var res = HTTPResponse(status: 302); res.headers["Location"] = "/remote/index.html"; return res
         }
-        if r.method == "GET" && (r.path.hasPrefix("/remote/") || r.path == "/chain-data.js" || r.path == "/chain-famous.js" || r.path == "/chain-ua.js" || r.path == "/categories.js") {
+        if r.method == "GET" && (r.path.hasPrefix("/remote/") || ["/chain-data.js", "/chain-famous.js", "/chain-genres.js", "/chain-ua.js", "/categories.js", "/plugin-jobs.js"].contains(r.path)) {
             return api.file(r.path)
         }
         if r.method == "POST" && r.path == "/api/remote/pair" {

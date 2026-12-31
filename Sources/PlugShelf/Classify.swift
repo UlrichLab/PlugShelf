@@ -78,7 +78,7 @@ enum Classify {
         "wavesfactory": "Wavesfactory",
         "polyversemusic": "Polyverse", "polyverse": "Polyverse",
         "output": "Output", "outputinc": "Output",
-        "unfilteredaudio": "Unfiltered Audio",
+        "unfilteredaudio": "Plugin Alliance",
         "appliedacousticssystems": "Applied Acoustics Systems", "aas": "Applied Acoustics Systems",
         "moog": "Moog", "moogmusic": "Moog",
         "soundparticles": "Sound Particles",
@@ -94,8 +94,8 @@ enum Classify {
         "tokyodawnrecords": "Tokyo Dawn Records", "tokyodawn": "Tokyo Dawn Records", "tdr": "Tokyo Dawn Records",
         "acusticaaudio": "Acustica Audio", "acustica": "Acustica Audio",
         "audiothing": "AudioThing",
-        "psp": "PSPaudioware", "pspaudioware": "PSPaudioware",
-        "adptraudio": "ADPTR Audio",
+        "psp": "PSPaudioware", "pspaudioware": "PSPaudioware", "pspaudiowarecom": "PSPaudioware",
+        "adptraudio": "Plugin Alliance",
         "soundtheory": "Sound Theory",
         "studiolinked": "StudioLinked",
         "forever89": "Forever 89",
@@ -104,10 +104,15 @@ enum Classify {
         "d16groupaudiosoftware": "D16 Group",
         "nativeinstrumentsusa": "iZotope",
         "universalaudiouadx": "Universal Audio",
-        "adptr": "ADPTR Audio",
+        "adptr": "Plugin Alliance",
         "synapseaudio": "Synapse Audio", "synapseaudiosoftware": "Synapse Audio",
         "elektronmusicmachines": "Elektron", "elektron": "Elektron",
         "tcelectronic": "TC Electronic",
+        // brands of Plugin Alliance: Live reports the shop, the files name the brand
+        "elysia": "Plugin Alliance", "neold": "Plugin Alliance", "lindellaudio": "Plugin Alliance", "maagaudio": "Plugin Alliance", "blackboxanalogdesign": "Plugin Alliance", "shadowhills": "Plugin Alliance", "shadowhillsindustries": "Plugin Alliance",
+        // makers whose bundle id or copyright line spells them in another way
+        "pulsarmodular": "Pulsar Modular", "soundmorph": "SoundMorph", "erm": "E-RM", "exciteaudio": "Excite Audio", "wavetracing": "waveTracing", "alekseyvaneev": "Voxengo", "newnation": "NNAudio", "toontrackmusic": "Toontrack",
+        "nicolaslacoumettefkfxaudio": "FKFX Audio", "ismism": "Intelligent Sounds and Music", "appliedacousticssystemsdvm": "Applied Acoustics Systems", "deviousmachines": "Devious Machines", "hitnmix": "Hit'n'Mix", "takeawhile": "take a while", "artistsindsp": "Artists in DSP",
         "scalermusic": "Scaler Music",
     ]
 
@@ -118,7 +123,7 @@ enum Classify {
     ]
 
     private static let legalSuffix = try! NSRegularExpression(
-        pattern: #"[,\s]+(gmbh|inc\.?|ltd\.?|llc|ab|s\.?a\.?s?|s\.?r\.?l\.?|b\.?v\.?|corp\.?|co\.?|limited|oy|kg|ag|pty|all rights reserved.*)$"#,
+        pattern: #"[,\s]+(gmbh|inc\.?|ltd\.?|llc|ab|s\.?a\.?s?|s\.?r\.?l\.?|b\.?v\.?|corp(oration)?\.?|co\.?|limited|oy|kg|ag|pty|all rights reserved.*)$"#,
         options: [.caseInsensitive])
 
     static func canonicalVendor(_ raw: String) -> String {
@@ -172,7 +177,7 @@ enum Classify {
         ("restoration", "Restoration"), ("mastering", "Mastering"), ("analyzer", "Analyzer"),
         ("spatial", "Spatial"), ("surround", "Spatial"), ("up-downmix", "Spatial"),
         ("drum", "Drums"), ("drums", "Drums"), ("piano", "Keys"), ("sampler", "Sampler"),
-        ("synth", "Synth"), ("synthesizer", "Synth"), ("time effect", "Delay"),
+        ("synth", "Synth"), ("synthesizer", "Synth"), ("time effect", "Delay"), ("channel strip", "Channel Strip"),
     ]
 
     private static let nameRules: [(String, String)] = [
@@ -207,7 +212,8 @@ enum Classify {
     static func categoryFromName(_ raw: String) -> String? {
         // "ValhallaRoom" -> "Valhalla Room", "bx_cleansweep" keeps "bx_" visible to rules below
         let spaced = camelRe.stringByReplacingMatches(in: raw, range: NSRange(raw.startIndex..., in: raw), withTemplate: " ")
-        let name = raw + " | " + spaced
+        // "FabFilter" is a maker, not a filter
+        let name = (raw + " | " + spaced).replacingOccurrences(of: "fab ?filter", with: "", options: [.regularExpression, .caseInsensitive])
         let r = NSRange(name.startIndex..., in: name)
         for (re, cat) in compiledNameRules where re.firstMatch(in: name, range: r) != nil {
             return cat

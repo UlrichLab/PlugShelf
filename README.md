@@ -96,16 +96,26 @@ configure Python themselves.
 
 ### Library
 
-- **All plugins in one place** – finds installed VST3, AU, VST2, CLAP and AAX plugins and shows one tile per plugin,
+- **All plugins in one place** – finds installed VST3, AU, VST2 and AAX plugins and shows one tile per plugin,
   however many formats it has. Search by name, maker or category; filter by format, type or collection.
+- **What a plugin does** – every effect shows its function: limiter, gate, compressor, dynamic EQ, grain delay … whatever its
+  name is. More than 500 plugins are known; for others PlugShelf reads the plugin's own knobs. You can correct it in the
+  details, or drag the tile onto the right category. Library, search and chains all go by it.
+- **Most used first** – the library, the choice of plugins in a chain and the dice put first what you use most. PlugShelf
+  takes over Live's own count and adds its own loads. The count survives updates and stays on your Mac.
+- **Live's Collections** – the seven colours of Live's browser with their names and contents. Drag a tile onto one, or use the
+  right-click menu, to sort plugins and your Max devices in or out; Live follows within seconds. What is sorted in Live shows up here.
 - **Load into Live** – a click (or a double-click, if you prefer) puts the plugin on the selected track. PlugShelf
   picks a format that runs on your Mac and that Live accepts: VST3 first, no Intel-only plugins on Apple Silicon,
   nothing that Live's own scan rejected.
+- **Drag into Live (beta)** – drag a tile onto a track. PlugShelf hands Live the plugin as a preset with its starting state (VST3), or the
+  Max device itself. A plugin that was never opened by PlugShelf is prepared first; drag it a second time then.
 - **Over Live’s browser** – the button *In Live* (or ⌃⌥B) puts a narrow PlugShelf exactly over Live’s own browser. It follows
   Live’s window, stays there when another app is in front, and leaves with it. Library, Chains and Analysis all work in it:
   point at the three dots of a tile or at a chain to read what it does. *Live* hides PlugShelf for a moment, the button at the
   top right brings the normal window back. For the exact place, PlugShelf asks for Accessibility at its first start
   (since macOS 27.3 only for Ableton Live, not for the whole Mac); without that, drag its edges once.
+  A slider below the library sets the size of the tiles there.
 - **Search strip** – a shortcut (⌃⌥P, can be changed) opens a slim search over Live: type, press Return, and the plugin
   or chain is on the selected track. Setup decides what it offers: plugins, Live’s devices, chains, favourites, a collection …
 - **Pictures** – opens each plugin briefly in the background and takes a picture of its window. A plugin that crashes
@@ -155,7 +165,8 @@ configure Python themselves.
   included in PlugShelf, the devices come from the Live on your Mac.
 - **UAD Chains** – including the channel-strip presets of your own UA Console, if it is installed.
 - **Try things out** – *New chain* rolls another template, *Roll plugins* swaps the plugins for others of the same
-  kind. Lock what should stay, pick a plugin by hand, add modules, or go back.
+  kind. A switch lets the dice
+  take only favourites, the most used or the rarely used plugins. Lock what should stay, pick a plugin by hand, add modules, or go back.
 - **Maker presets** – for a number of plugins (Arturia, Soundtoys, Eventide, Kontakt libraries, `.vstpreset` files)
   a chain can start from one of the maker's presets.
 
@@ -178,6 +189,8 @@ Racks hold VST3 plugins and Live's own devices. A few plugins have hardly any kn
 - **Overview** – how many plugins of each format there are, how much space they use, and what Live has not scanned yet.
 - **Clean up** – VST2 and AU copies of plugins that are also installed as VST3, AAX without Pro Tools, Intel-only and
   unusable plugins, all of a kind or one at a time. Files only ever go to the Trash, after a confirmation that lists them.
+- **Standalone** – which plugins are also installed as a program of their own, how big these apps are, and a way to move single
+  ones to the Trash.
 - **UAD demos** – UAD updates install the whole catalogue again. PlugShelf asks UA Connect and the connected UAD
   hardware what you have a licence for, and offers only the rest. Licensed, free and unclear plugins stay, as do running
   demos; **Keep** takes a plugin off the list for good. UA Connect must be open and, for DSP plugins, the UAD
@@ -210,7 +223,8 @@ See and hear where sounds live between 20 Hz and 20 kHz.
 **Live Analyzer** shows every frequency of Live’s master in real time. 1920 filters run on the graphics chip instead of an FFT, so high
 sounds appear at once and neighbouring bass notes stay apart. With energy and hold curves, stereo width by frequency, M/S and L/R,
 loudness with its spread and a target, true peak, crest factor, correlation, a scope and a polar meter; put a style or one of your references behind it to compare.
-**Layout** shows or hides every part, and the gaps between them can be dragged. It lies in the tab or floats over Live in its own
+**3D** puts every line on a plane of its own, one behind the other, and lets you turn, tilt and spread them with the mouse or a trackpad.
+The **ⓘ** button explains how to read each part and what it is good for. **Layout** shows or hides every part, and the gaps between them can be dragged. It lies in the tab or floats over Live in its own
 window, and listens while you see it. Needs macOS 14.2.
 
 **Kick and bass over each other** – **+ Track** lays single tracks of Live into the picture, transparent and in their own colours, and
@@ -302,7 +316,9 @@ Bitwig itself.
 
 ## Your data
 
-Favourites, notes and pictures stay on your Mac, in `~/Library/Application Support/PlugShelf/`.
+Favourites, notes, pictures and what PlugShelf learns about use stay on your Mac, in `~/Library/Application Support/PlugShelf/`.
+An update does not touch them. When you sort something into one of Live's Collections, PlugShelf changes Live's tag file in the
+User Library (`Ableton Folder Info`) and keeps a copy of each file as it was, in `live-tags-before`.
 
 ## For developers
 

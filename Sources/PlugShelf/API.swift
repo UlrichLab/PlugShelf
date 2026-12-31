@@ -14,6 +14,7 @@ final class API {
     let remote = RemoteAccess()
     private let lock = NSLock()
     private var library: Library?
+    private let knowledge = Knowledge()
     private var libraryData = Data("null".utf8)
     var inApp = false
     /// The song dropped on the window last; only the page view sets it.
@@ -48,7 +49,8 @@ final class API {
         }
     }
 
-    var hasLibrary: Bool { lock.lock(); defer { lock.unlock() }; return library != nil }
+    /// Also false for a library from a version that did not look for standalone apps yet.
+    var scanned: Bool { lock.lock(); defer { lock.unlock() }; return library?.apps != nil }
 
     func startScan() {
         if scanner.progress.running { return }
@@ -81,6 +83,34 @@ final class API {
         switch (r.method, r.path) {
         case ("GET", "/api/state"):
             return state()
+        case ("GET", "/api/knowledge"):
+            lock.lock(); let lib = library; lock.unlock()
+            return .json(knowledge.update(lib?.plugins ?? [], live: LiveFiles.use()))
+        case ("POST", "/api/knobs"):
+            // what does a plugin do whose name says nothing? opened once, in a helper process, to read its knobs
+            let fam = r.json()["family"] as? String ?? ""
+            lock.lock(); let lib = library; lock.unlock()
+            if let p = lib?.plugins.first(where: { $0.family == fam && $0.format == "VST3" && $0.status == "ok" }) { _ = racks.readParams(p) }
+            return .json(knowledge.update(lib?.plugins ?? [], live: [:]))
+        case ("GET", "/api/drag"), ("POST", "/api/drag"):
+            // GET: the file for dragging into Live if the plugin is known; POST opens the plugin once in the background for it
+            let fam = r.query["family"] ?? r.json()["family"] as? String ?? ""
+            lock.lock(); let lib = library; lock.unlock()
+            guard let p = lib?.plugins.first(where: { $0.family == fam && $0.format == "VST3" && $0.status == "ok" && $0.liveFailed != true && ($0.archs.isEmpty || $0.archs.contains("arm64") || Scanner.machine != "arm64") }) else { return .json(["path": NSNull(), "can": false]) }
+            let file = DragFile.write(name: p.display.isEmpty ? p.name : p.display, vendor: p.vendor, state: r.method == "POST" ? racks.readParams(p) : RackBuilder.cached(p))
+            return .json(["path": file?.path ?? NSNull(), "can": true] as [String: Any])
+        case ("GET", "/api/livecolls"):
+            lock.lock(); let lib = library; lock.unlock()
+            return .json(LiveFiles.collections(lib?.plugins ?? [], scanned: "\(lib?.scannedAt ?? 0)"))
+        case ("POST", "/api/livecolls/set"):
+            let b = r.json()
+            lock.lock(); let lib = library; lock.unlock()
+            let bad = LiveFiles.tag(lib?.plugins ?? [], family: b["family"] as? String ?? "", load: b["load"] as? String ?? "", path: b["path"] as? String ?? "", n: b["n"] as? Int ?? 0, on: b["on"] as? Bool ?? false,
+                                    lib: Ableton.userLibrary(), db: LiveFiles.databases().first, version: LiveFiles.version(), backup: Paths.support.appendingPathComponent("live-tags-before"))
+            return .json(["ok": bad == nil, "msg": bad ?? ""])
+        case ("POST", "/api/livecolls/load"):
+            let b = r.json()
+            return .json(Ableton.send(["op": "load_collection", "collection": b["collection"] as? String ?? "", "n": b["n"] as? Int ?? 0, "name": b["file"] as? String ?? "", "instrument": b["instrument"] as? Bool ?? false], timeout: 3))
         case ("GET", "/api/kontakt"):
             let libs = kontaktLibraries(refresh: r.query["refresh"] != nil)
             return .json(["libraries": libs.map(\.json), "presets": Kontakt.presets(libraries: libs)])
@@ -249,16 +279,23 @@ final class API {
             // AU components whose every plugin is installed as VST3 too
             let auPaths = Set(plugins.filter { $0.format == "AU" }.map { $0.path })
             let au = auPaths.filter { path in plugins.filter { $0.path == path }.allSatisfy { vst3.contains($0.family) } }
+            let families = { (path: String) in Set(plugins.filter { $0.path == path }.map(\.family)) }
             let allowed = Set(plugins.filter { $0.format == "VST" && vst3.contains($0.family) }.map { $0.path } + aax + unusable + au).union(uad.removable())     // … and UAD demos from a fresh licence check
             let asked = r.json()["paths"] as? [String] ?? []
-            // a single plugin, chosen by hand in the list, may be any of the scanned ones
-            let want = asked.filter { p in allowed.contains(p) || (asked.count == 1 && !p.hasPrefix("/System/") && plugins.contains { $0.path == p }) }
+            // a single plugin, chosen by hand, may be any of the scanned ones: one of its files or all of them
+            let single = asked.first.map { asked.dropFirst().reduce(families($0)) { $0.intersection(families($1)) } }?.isEmpty == false
+            var want = asked.filter { p in allowed.contains(p) || (single && !p.hasPrefix("/System/") && plugins.contains { $0.path == p }) }
+            // … or one standalone app, but not while it runs
+            if want.isEmpty, asked.count == 1, let app = lib?.apps?.first(where: { $0.path == asked[0] }) {
+                if !app.bundleId.isEmpty, Self.isOpen(app.bundleId) { return .error(409, "\(app.name) is open. Quit it first.") }
+                want = [app.path]
+            }
             guard !want.isEmpty else { return .error(400, "Nothing to move") }
             guard trashJob.running == false else { return .error(409, "Already running") }
             // the Console has its plugin files loaded while it runs
             if want.contains(where: { $0.hasPrefix(UADCheck.dspFolder + "/") }) && Self.isOpen("com.uaudio.console") { return .error(409, "The UAD Console is open. Quit it first.") }
             trashJob = (true, want.count, 0, nil)
-            DispatchQueue.global().async { [self] in
+            DispatchQueue.global().async { [self, want] in
                 let list = want.map { "POSIX file \"" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }.joined(separator: ", ")
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")

@@ -6,6 +6,7 @@
 #   {"op": "load_preset", "folder": "PlugShelf", "name": "Vocal Chain"}   a rack PlugShelf saved
 #   {"op": "load_user", "folder": "Kontakt Presets", "name": "X.vstpreset"}  any file in the User Library
 #   {"op": "load_core", "root": "drums", "name": "Percussion Core Kit"}  a preset from Live's own library
+#   {"op": "load_collection", "collection": "Mix", "n": 2, "name": "X.adg"}   anything in one of the seven Collections
 #   {"op": "kontakt_block", "tracks": ["KP · Lib - Instr", ...]}  MIDI tracks with Kontakt 8, for the preset builder
 #   {"op": "kontakt_clear", "prefix": "KP · "}   deletes those tracks again
 #   {"op": "browser", "show": true}                                      is Live's browser open; opens it on request
@@ -19,7 +20,7 @@
 
 import time
 
-VERSION = "17"
+VERSION = "18"
 
 
 def wake(folder):
@@ -146,6 +147,14 @@ def handle(cs, cmd):
         item = find_user_item(cs, cmd.get("folder", ""), cmd.get("name", ""))
         if item is None:
             return {"ok": False, "msg": "Live does not show %s in the User Library yet" % cmd.get("name")}
+        if cmd.get("instrument"):
+            track = free_instrument_track(cs, track)
+        cs.queue.append(item)
+        return {"ok": True, "msg": "%s → %s" % (item.name, track.name)}
+    if op == "load_collection":
+        item = find_collection_item(cs, cmd.get("collection", ""), int(cmd.get("n", 0)), cmd.get("name", ""))
+        if item is None:
+            return {"ok": False, "msg": "Live does not show %s in this collection" % cmd.get("name")}
         if cmd.get("instrument"):
             track = free_instrument_track(cs, track)
         cs.queue.append(item)
@@ -453,6 +462,19 @@ def find_user_item(cs, folder, name):
         return None
 
     return walk(cs.application().browser.user_library, 0, not folder)
+
+
+def find_collection_item(cs, collection, n, name):
+    """An item in one of Live's Collections: the one of that name, else the n-th."""
+    want = _nfc(name).lower()
+    stem = want.rsplit(".", 1)[0] if "." in want else want
+    colls = list(cs.application().browser.colors)
+    named = [c for c in colls if _nfc(c.name).lower() == _nfc(collection).lower()]
+    for coll in named or colls[n - 1:n] if n > 0 else named:
+        for child in coll.children:
+            if child.is_loadable and _nfc(child.name).lower() in (want, stem):
+                return child
+    return None
 
 
 # ---- tracks for the analyzer: "PlugShelf Track", a plugin that passes the sound through and hands the app a copy ------

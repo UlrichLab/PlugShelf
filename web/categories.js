@@ -105,7 +105,15 @@ const CAT_FIX = [
 ];
 
 /** [main, ...also] for a plugin name and the scanner's category. */
-function fixCategory(name, scanned) {
+function fixCategory(name, scanned, jobs = []) {
   for (const [re, main, ...also] of CAT_FIX) if (re.test(name)) return [main, ...also.filter(x => x !== main)];
-  return [scanned];
+  return jobs.length ? jobCats(jobs) : [scanned];
+}
+/** Kind, category and job of a plugin; what the user chose goes first. `best` – its best described file, `o` – the user's own choices. */
+function sortPlugin(name, items, best, o, knobs) {
+  const found = pluginJobs([...new Set([name, ...items.map(p => p.name)])], best.vendor, o.kind || best.kind, knobs, o.jobs);
+  // a file that says nothing about itself was put down as instrument or effect by its name; the table knows better
+  const kind = o.kind || (best.source === 'guess' && found.by === 'table' ? JOBS[found.jobs[0]][3] || 'fx' : best.kind);
+  const cats = fixCategory(name, best.category, found.jobs);
+  return { kind, jobs: found.jobs, jobsBy: found.by, category: o.category || cats[0], also: o.also || (o.category ? [] : cats.slice(1)) };
 }

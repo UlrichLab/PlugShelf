@@ -34,7 +34,7 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
             }
             let orange = NSColor(red: 1, green: 0.682, blue: 0.329, alpha: 1), full = on
             (full ? orange : NSColor(white: over ? 0.24 : 0.17, alpha: 1)).setFill(); bounds.fill()
-            if let symbol, let i = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 10, weight: .medium).applying(.init(paletteColors: [NSColor(white: 0.82, alpha: 1)]))) {
+            if let symbol, let i = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 15, weight: .semibold).applying(.init(paletteColors: [NSColor(white: 0.96, alpha: 1)]))) {
                 i.draw(in: NSRect(x: (bounds.width - i.size.width) / 2, y: (bounds.height - i.size.height) / 2, width: i.size.width, height: i.size.height)); return
             }
             let a = NSAttributedString(string: title, attributes: [.font: font!, .foregroundColor: full ? NSColor(white: 0.05, alpha: 1) : NSColor(white: isEnabled ? 0.82 : 0.4, alpha: 1)]), z = a.size()
@@ -51,7 +51,7 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         for one in s.all { if let l = saved[one.id] { choice(one.number, l) } }
         return s
     }()
-    private var sides: [Chip] = [], energy: Chip!, hold: Chip!, compare: Chip!, freeze: Chip!, pick: Chip!, window: Chip!, layout: Chip!, status = NSTextField(labelWithString: "")
+    private var sides: [Chip] = [], energy: Chip!, hold: Chip!, compare: Chip!, freeze: Chip!, pick: Chip!, flat: Chip!, solid: Chip!, window: Chip!, layout: Chip!, status = NSTextField(labelWithString: "")
     private var list: AnalyzerList?, room: NSLayoutConstraint?, leave: DispatchWorkItem?
     // what the user has chosen for the tracks, by their number
     private var hidden: Set<Int> = [], solo: Set<Int> = [], offsets: [Int: Double] = [:], smooths: [Int: Double] = [:], channels: [Int: AnalyzerLook.Sides] = [:], masterOn = true
@@ -193,11 +193,20 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         pick = Chip("Pick", "Then click a curve: it is held as it is now, with its strongest frequencies; everything goes on. A click beside it lets it go. Switched off, a click marks a peak.") { [weak self] _ in self?.edit { $0.pick.toggle() } }
         window = Chip("Own window", "Floats over Live, next to everything else. Closed, it is back in this tab.") { [weak self] _ in self?.open() }
         let more = Chip("•••", "Resolution, slope, range, loudness target") { [weak self] c in self?.show(self?.moreMenu(), c) }
+        flat = Chip("2D", "All curves in one plane") { [weak self] _ in self?.edit { $0.solid = false } }
+        // where the 2D half has no room, a second click leads back
+        solid = Chip("3D", "Every line on a plane of its own. Beside the curves press and drag to turn it. After a click the wheel, or two fingers up and down, moves the planes apart; two fingers sideways turn it. Double-click: as at the start.") { [weak self] _ in self?.edit { $0.solid = !$0.solid || self?.flat.isHidden == false } }
+        let info = Chip("", "How to read each part, and what it is good for") { c in
+            let p = NSPopover(); p.behavior = .transient; p.appearance = NSAppearance(named: .darkAqua); p.contentViewController = AnalyzerHelp()
+            p.show(relativeTo: c.bounds, of: c, preferredEdge: c.isFlipped ? .maxY : .minY)
+        }
+        info.symbol = "info.circle"; info.setAccessibilityLabel("How to read the analyzer"); info.widthAnchor.constraint(equalToConstant: 26).isActive = true
         status.font = .systemFont(ofSize: 11); status.textColor = NSColor(white: 0.55, alpha: 1); status.lineBreakMode = .byTruncatingTail; status.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-        let gap = NSView(); gap.setContentHuggingPriority(.init(1), for: .horizontal); gap.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-        bar = NSStackView(views: sides + [energy, hold, compare, clear, pick, freeze, gap, status, layout, window, more])
+        let gaps = [NSView(), NSView()]; for g in gaps { g.setContentHuggingPriority(.init(1), for: .horizontal); g.setContentCompressionResistancePriority(.init(1), for: .horizontal) }
+        bar = NSStackView(views: sides + [energy, hold, compare, clear, pick, freeze, gaps[0], flat, solid, gaps[1], status, layout, window, more, info])
+        gaps[0].widthAnchor.constraint(equalTo: gaps[1].widthAnchor).isActive = true
         bar.spacing = 4; bar.orientation = .horizontal; bar.alignment = .centerY
-        bar.setCustomSpacing(12, after: sides[2]); bar.setCustomSpacing(12, after: compare); bar.setCustomSpacing(8, after: status)
+        bar.setCustomSpacing(12, after: sides[2]); bar.setCustomSpacing(8, after: compare); bar.setCustomSpacing(8, after: status); bar.setCustomSpacing(0, after: flat)
         let l = AnalyzerList { [weak self] c in self?.choose(c) }; l.act = { [weak self] n, a in self?.act(n, a) }; list = l
         v.resized = { [weak self] l in self?.edit { $0 = l } }
         v.beat = { [weak self] in self?.pulse() }
@@ -213,11 +222,13 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         return box
     }
     /// A small window keeps what matters most; the rest stays in the menu.
-    private func fit() {
+    func fit() {
         guard let w = box?.frame.width else { return }
-        let parts: [(NSView, CGFloat)] = [(status, 1020), (freeze, 680)] + sides.map { ($0, 600) }
+        let few = 452 + (left?.constant ?? 6)
+        let parts: [(NSView, CGFloat)] = [(status, 1020), (freeze, 750), (energy, few), (hold, few), (flat, few)] + sides.map { ($0, 690) }
         for (v, least) in parts { v.isHidden = w < least }
-        window.isHidden = isOpen || w < 840
+        window.isHidden = isOpen || w < 880
+        bar.spacing = w < 380 ? 1 : 4; bar.setCustomSpacing(w < 380 ? 1 : 8, after: compare)
         // no list where the picture would become too small
         let high = box?.frame.height ?? 0, tall = look.list && high > 260; list?.most = high > 560 ? 8 : 5; list?.needsLayout = true
         list?.isHidden = !tall; room?.constant = tall ? list?.height ?? 0 : 0
@@ -376,7 +387,7 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
     // MARK: settings
 
     private func edit(_ f: (inout AnalyzerLook) -> Void) {
-        let old = look; f(&look); guard look != old else { return }
+        let old = look; if let c = view?.look.camera { look.camera = c }; f(&look); guard look != old else { return }
         store.set(try? JSONEncoder().encode(look), forKey: "analyzerLook")
         view?.look = look; engine.autoClear = look.autoClear
         if look.detail != old.detail { engine.use(FilterBank.Detail(rawValue: look.detail) ?? .high) }
@@ -390,7 +401,7 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         guard let view else { return }
         panel?.level = look.onTop ? .floating : .normal
         for c in sides { c.on = c.identifier?.rawValue == look.sides.rawValue && channels.values.allSatisfy { $0 == look.sides } }
-        energy.on = look.energy; hold.on = look.hold; pick.on = look.pick; compare.on = view.reference != nil
+        energy.on = look.energy; hold.on = look.hold; pick.on = look.pick; solid.on = look.solid; flat.on = !look.solid; compare.on = view.reference != nil
         let who = look.source == "mac" ? "This Mac" : "Live · Master", waits = look.source == "mac" ? "Play something." : "Press play in Live."
         switch engine.state {
         case .off: status.stringValue = ""; view.note = ""
@@ -438,6 +449,9 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
     private func smoothAll(_ v: Double) { for k in smooths.keys { smooths[k] = v }; pickTracks(); view?.stir() }
     func moreMenu() -> NSMenu {
         let m = NSMenu(), l = look
+        // what a narrow window has no room for
+        for (c, k) in [(energy, \.energy), (hold, \.hold)] as [(Chip?, WritableKeyPath<AnalyzerLook, Bool>)] { if let c, c.isHidden { m.addItem(Item(c.title, l[keyPath: k]) { [weak self] in self?.edit { $0[keyPath: k].toggle() } }) } }
+        if !m.items.isEmpty { m.addItem(.separator()) }
         func group<T: Equatable>(_ name: String, _ now: T, _ all: [(String, T)], also: ((T) -> Void)? = nil, _ set: @escaping (inout AnalyzerLook, T) -> Void) {
             let i = NSMenuItem(title: name, action: nil, keyEquivalent: ""), s = NSMenu()
             for (n, v) in all { s.addItem(Item(n, v == now) { [weak self] in self?.edit { set(&$0, v) }; also?(v) }) }

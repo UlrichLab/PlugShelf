@@ -3,6 +3,41 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.18.0 – 2026-12-31
+
+### Library
+- **Live’s Collections** stand in the sidebar with their names, colours and contents, also over Live’s browser. A click loads plugins, racks, presets and Max devices.
+- **Sort into Live’s Collections from PlugShelf:** drag a tile onto one, or right-click › **Live Collections**. Live shows it a few seconds later, and what you sort in Live shows up here. This works for plugins and for Max devices in the User Library.
+- **What a plugin really does** stands on its tile and in its details: limiter, gate, compressor, grain delay … Under an open category the sidebar lists these functions, and the search finds them.
+- PlugShelf knows more than 500 plugins by name, also when the name says nothing. For others it looks at the plugin’s own knobs, when you open its details. **Function** in the details lets you set it yourself, and that always counts first.
+- **Drag a plugin into the right category** in the sidebar, if it stands in the wrong one. PlugShelf then asks what it does, so that the chains know it too.
+- **Drag a plugin onto a track in Live (beta)**, straight from its tile, for VST3 plugins and Max devices. Should Live not take one, a click loads it as before.
+- **Delete a plugin** from the menu with the three dots: one format or all of them. The files go to the Trash after two confirmations.
+- The buttons on a tile now stand at the top right, where they no longer cover the picture and the name.
+- CLAP no longer shows up as a format to load, because Live cannot use it. The files still stand in a plugin’s details and under **Delete**.
+- **Most used first** is the new order of the library. It counts what Live counts, together with what PlugShelf loads. You can still sort by name; PlugShelf remembers it.
+- Fixed: without a complete plugin list from Live, many plugins stood under **Other** or in the wrong category, and one maker had several names.
+- **Tile size over Live’s browser:** a slider below the tiles makes the pictures larger or smaller there too. It has its own setting, apart from the one of the window, and an enlarged tile still grows by the same factor.
+
+### Chains
+- **Plugins are offered by what they do:** a limiter is no longer suggested as a compressor, and a gate or de-esser stays with its kind.
+- **Your most used plugins come first** when you exchange one, and the dice pick them more often.
+- **What the dice take:** all plugins, your favourites, the most used or the rarely used ones. The switch stands beside **Roll plugins**.
+- The search in that window finds functions too, such as **limiter**.
+- **Filters open side by side:** sources, hardware, origin and genre now show their choices in groups across the width, instead of one long list to scroll. Hardware is sorted into compressors, preamps, EQs, tape, reverb and software.
+
+### Analysis
+- **3D view of the Live Analyzer:** the switch **2D / 3D** in the middle of the buttons puts every track, snapshot and the master on a plane of its own, one behind the other. Drag beside the curves to turn and tilt the picture, down to a look from underneath, click it and use the wheel to move the planes apart or closer, on a trackpad two fingers up and down for that and sideways to turn, double-click to go back to the standard view. Marks, Pick, Energy, Hold and Compare work there too.
+- **Two kinds of zoom:** with the mouse in the spectrum, **Frequency zoom** below the curves shows a narrower range, in 2D and 3D. In 3D, **Picture** in the corner makes everything larger, as do two fingers moved apart; drag a curve to move the enlarged picture. **Depth** beside it sets the distance of the planes. 2D and 3D each keep their own view when you switch between them.
+- **How to read it:** the ⓘ button at the right end of the Live Analyzer’s buttons explains every part: a small drawing with a legend says what every line, area and colour stands for, followed by how to read it and what it is good for.
+- Fixed: in a narrow window the last buttons of the Live Analyzer were cut off. What has no room now stands in the **•••** menu.
+
+### Health
+- **Standalone:** a new tile lists the plugins that are on your Mac as a program of their own too, with their size. Each app can be moved to the Trash on its own, after two confirmations. PlugShelf tells you if a plugin lies inside its app.
+
+### Setup
+- **Allow it once, not after every update:** PlugShelf now has a signature of its own that stays the same, so macOS keeps your permissions. This version asks one last time. If PlugShelf is already on in the list under **Accessibility**, remove it there with **−** first.
+
 ## 0.17.1 – 2026-12-30
 
 ### Analysis

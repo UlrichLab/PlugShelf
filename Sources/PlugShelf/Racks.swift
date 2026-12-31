@@ -941,11 +941,18 @@ final class RackBuilder {
         return now.timeIntervalSince(t) < failedFor
     }
     static func forgetFailure(_ p: Plugin) {
-        try? FileManager.default.removeItem(at: cacheDir.appendingPathComponent(Classify.stableId(p.path, p.liveName, String(Int(p.mtime))) + ".failed"))
+        try? FileManager.default.removeItem(at: cacheDir.appendingPathComponent(cacheKey(p) + ".failed"))
+    }
+    /// The name of a plugin's file in the cache: it changes with the plugin.
+    static func cacheKey(_ p: Plugin) -> String { Classify.stableId(p.path, p.liveName, String(Int(p.mtime))) }
+
+    /// What is known of a plugin already, without opening it.
+    static func cached(_ p: Plugin) -> [String: Any]? {
+        (try? Data(contentsOf: cacheDir.appendingPathComponent(cacheKey(p) + ".json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     }
 
     private func readParamsOnce(_ p: Plugin, preset: String? = nil, bands: Bool = false) -> [String: Any]? {
-        var key = Classify.stableId(p.path, p.liveName, String(Int(p.mtime)))
+        var key = RackBuilder.cacheKey(p)
         if let preset {
             let mt = (try? FileManager.default.attributesOfItem(atPath: preset)[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
             key = Classify.stableId(key, preset, String(Int(mt)))

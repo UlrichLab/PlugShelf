@@ -27,7 +27,7 @@ function stripFilter(o = stripShow()) {
 function stripSearch(q) {
   if (!S.lib) return [];
   const text = q.trim(), u = S.user, o = stripShow(), may = stripFilter(o), can = may.fam, usable = may.chain;
-  const plug = f => ({ id: 'f:' + f.key, title: f.name, sub: [f.vendor, cat(f.category).label].filter(Boolean).join(' · '), tag: f.stock ? 'Live' : FMT_LABEL[pickItem(f)?.format] || '' });
+  const plug = f => ({ id: 'f:' + f.key, title: f.name, sub: [f.vendor, f.jobs?.length ? jobLabel(f.jobs[0]) : cat(f.category).label].filter(Boolean).join(' · '), tag: f.stock ? 'Live' : FMT_LABEL[pickItem(f)?.format] || '' });
   const chain = r => ({ id: 'c:' + r.key, title: r.t.name, sub: r.ch.slots.map(slotPlugin).join(' › '), tag: 'Chain' });
   if (!text) {
     // nothing typed yet: what was used last and the favourites, in the order chosen in Setup

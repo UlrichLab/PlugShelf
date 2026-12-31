@@ -501,10 +501,12 @@ const CHAIN_TEMPLATES = [
   ] },
 ];
 
-/** Does a plugin family fit a role? `fam`: {name, vendor, category, kind, names: [variant names]} */
+/** Does a plugin family fit a role? `fam`: {name, vendor, category, kind, names: [variant names], jobs: what it does (plugin-jobs.js)} */
 function chainRoleFits(roleKey, fam) {
   const R = CHAIN_ROLES[roleKey];
   if (!R || fam.kind === 'inst') return false;
+  // Known for certain: a limiter is no compressor, whatever its name or its maker's category says.
+  if (fam.jobs?.length) return jobRoles(fam.jobs).has(roleKey);
   // Leave the maker out: "FabFilter" is not a filter, "Soundtoys" not a toy.
   const maker = (fam.vendor || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   let text = R.nameOnly ? fam.name : [fam.name, ...(fam.names || [])].join(' | ');

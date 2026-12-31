@@ -59,7 +59,8 @@ let fixedPick = function (s, used, seed) {
     for (const k of keys) {
       const f = S.famBy.get(k), t = textOf(k);
       const v = (s.prefer && reOf(s.prefer).test(t) ? 4 : 1) * (S.user.favs.includes(k) ? 2.5 : 1) * (s.favor && reOf(s.favor).test(t) ? 4 : 1) * (/eq$/.test(s.role) && isTopEq(f) ? 3 : 1);
-      const x = hash32(seed + k);
+      // often used ones win more often, but not always: the chains should not all get the same EQ
+      const x = ((hash32(seed + k) >>> 0) / 2 ** 32) ** (1 / (1 + Math.log2(1 + useCount(k)) / 2));
       if (v > w || (v === w && x > h)) { top = k; w = v; h = x; }
     }
     return top;
@@ -177,7 +178,7 @@ function renderChainList() {
   listHeight(settings().listHeight);
   chainViewBar();
   if (CL.src.startsWith('*l:') && !listOf(CL.src)) CL.src = '';
-  syncSearch();
+  syncSearch(); closePick();
   const list = chainFilter(), n = s => list.filter(r => inSource(r, s)).length;
   const node = (id, name, sub = false) => { const c = n(id); return `<button data-clsrc="${id}" class="${sub ? 'sub ' : ''}${CL.src === id ? 'on' : ''}${c ? '' : ' zero'}">${esc(name)}<i>${c}</i></button>`; };
   const top = (id, name, title) => `<div class="cltop">${node(id, name)}<button class="cladd" data-cladd="${id}" title="${esc(title)}" aria-label="${esc(title)}">+</button></div>`;
@@ -190,12 +191,12 @@ function renderChainList() {
     ${CHAIN_SOURCES.map(g => `<div>${top(g.id, g.name, `New list in ${g.name}`)}${Object.entries(g.subs).map(([k, v]) => node(`${g.id}.${k}`, v, true)).join('')}${own(g.id)}</div>`).join('')}`;
 
   const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
-  const dev = CHAIN_DEVICES.map(([d]) => [d, chainIndex().filter(r => r.devices.includes(d)).length]).filter(d => d[1]);
+  const dev = CHAIN_DEVICES.map(([d, , kind]) => [d, chainIndex().filter(r => r.devices.includes(d)).length, kind]).filter(d => d[1]);
   const any = CL.q || CL.genre || CL.origin || CL.device || CL.full || CL.set;
   // over Live's browser there is no tree on the left, so its entries are a menu
   const srcs = docked() || treeOff() ? `<select id="clSource" aria-label="Signal source" class="${CL.src ? 'on' : ''}">${opt('', `All chains (${n('')})`, CL.src)}${opt('*fav', `Favourites (${n('*fav')})`, CL.src)}${opt('*rec', `Recently used (${n('*rec')})`, CL.src)}${chainLists().map(l => opt(`*l:${l.id}`, `${l.name} (${n(`*l:${l.id}`)})`, CL.src)).join('')}
     ${CHAIN_SOURCES.map(g => `<optgroup label="${esc(g.name)}">${opt(g.id, `${g.name} (${n(g.id)})`, CL.src)}${Object.entries(g.subs).map(([k, v]) => opt(`${g.id}.${k}`, `${v} (${n(`${g.id}.${k}`)})`, CL.src)).join('')}</optgroup>`).join('')}</select>` : '';
-  const flt = `<select id="clDevice" title="Shows only chains built around this piece of hardware, e.g. an 1176 or a Pultec." class="${CL.device ? 'on' : ''}">${opt('', 'Any hardware', CL.device)}${dev.map(([d, c]) => opt(d, `${d} (${c})`, CL.device)).join('')}</select>
+  const flt = `<select id="clDevice" title="Shows only chains built around this piece of hardware, e.g. an 1176 or a Pultec." class="${CL.device ? 'on' : ''}">${opt('', 'Any hardware', CL.device)}${[...new Set(dev.map(d => d[2]))].map(k => `<optgroup label="${esc(k)}">${dev.filter(d => d[2] === k).map(([d, c]) => opt(d, `${d} (${c})`, CL.device)).join('')}</optgroup>`).join('')}</select>
     <select id="clOrigin" title="Where a chain comes from: known engineers and songs, UA Console presets, or PlugShelf’s own templates." class="${CL.origin ? 'on' : ''}">${ORIGINS.map(([v, l]) => opt(v, l, CL.origin)).join('')}</select>
     <select id="clGenre" title="Shows only chains made for this style. All-round: chains that fit any style." class="${CL.genre ? 'on' : ''}">${opt('', 'All genres', CL.genre)}${CHAIN_RUBRICS.filter(r => r.group === 'genre').map(r => opt(r.id, r.name, CL.genre)).join('')}${opt('any', 'All-round', CL.genre)}</select>
     <button class="cchip${CL.full ? ' on' : ''}" data-clflag="full" aria-pressed="${CL.full}" title="Shows only chains you can load in full: you have a fitting plugin for every module, no stand-ins.">Complete</button>
@@ -238,6 +239,33 @@ function renderChainList() {
   markRow();
   if (!C.chain && !settings().chain && CL.rows.length) selectChain(0, false); else renderChains();
 }
+
+const closePick = () => $('#pickPane')?.remove();
+/** The choices of a menu as a pane: a line for every group, what belongs to it beside its name. A choice is made in the menu itself. */
+function openPick(sel, keys = false) {
+  closePick(); hideTip();
+  const cell = (o, cls = '') => { const [, name, n] = o.text.match(/^(.*?)(?: \((\d+)\))?$/); return `<button data-v="${esc(o.value)}" class="${cls}${o.selected ? ' on' : ''}${n === '0' ? ' zero' : ''}" aria-pressed="${o.selected}">${esc(name)}${n ? `<i>${n}</i>` : ''}</button>`; };
+  const loose = [...sel.children].filter(o => o.tagName === 'OPTION');
+  // the first choice of a source is the whole group: it is the name of the line
+  const line = g => { const l = [...g.children], all = l[0].text.startsWith(g.label + ' ('); return `<div>${all ? cell(l.shift(), 'all') : `<b>${esc(g.label)}</b>`}<p>${l.map(o => cell(o)).join('')}</p></div>`; };
+  const pane = Object.assign(document.createElement('div'), { id: 'pickPane', className: sel.querySelector('optgroup') ? 'lines' : '', for: sel.id });
+  pane.innerHTML = `<p>${loose.map(o => cell(o)).join('')}</p>${$$('optgroup', sel).map(line).join('')}`;
+  document.body.append(pane);
+  const bar = $('#clBar').getBoundingClientRect(), r = sel.getBoundingClientRect(), wide = Math.min(760, bar.width);
+  Object.assign(pane.style, { width: wide + 'px', left: Math.max(bar.left, Math.min(r.left, bar.right - wide)) + 'px', top: r.bottom + 4 + 'px', maxHeight: innerHeight - r.bottom - 12 + 'px' });
+  pane.onclick = e => { const b = e.target.closest('button'); if (!b) return; closePick(); sel.value = b.dataset.v; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+  if (keys) ($('.on', pane) || $('button', pane)).focus();
+}
+addEventListener('mousedown', e => { if ($('#pickPane') && !e.target.closest('#pickPane, #clBar select')) closePick(); }, true);
+addEventListener('resize', closePick);
+addEventListener('keydown', e => {
+  const pane = $('#pickPane'); if (!pane) return;
+  const all = $$('button', pane), at = all.indexOf(document.activeElement), step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (e.key === 'Escape') { const id = pane.for; closePick(); $('#' + id)?.focus(); }
+  else if (step) all[(at + step + all.length) % all.length].focus();
+  else return;
+  e.preventDefault(); e.stopPropagation();
+}, true);
 
 function slotWhy(s, state) {
   const p = slotPlugin(s);
@@ -494,6 +522,9 @@ function showTip(t) {
   el.addEventListener('mousedown', hideTip);
   el.addEventListener('scroll', hideTip, true);
   el.addEventListener('dblclick', e => { const row = e.target.closest('.clrow'); if (row && !e.target.closest('button')) (docked() ? loadChainRow : openChainRow)(CL.rows[+row.dataset.i]); });
+  // the menus of the bar open as a pane with their groups side by side, not as one long list
+  $('#chains').addEventListener('mousedown', e => { const s = e.target.closest('#clBar select'); if (s && !e.button) { e.preventDefault(); $('#pickPane')?.for === s.id ? closePick() : openPick(s); } });
+  $('#chains').addEventListener('keydown', e => { const s = e.target.closest('#clBar select'); if (s && ['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); openPick(s, true); } });
   el.addEventListener('change', e => {
     const k = { clDevice: 'device', clOrigin: 'origin', clGenre: 'genre' }[e.target.id];
     if (!k) return;

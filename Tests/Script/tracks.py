@@ -109,4 +109,10 @@ assert ops.track_gains(cs)[0] == ["4", 0, "group \u201cStems\u201d is muted in L
 inner.mute, bass.muted_via_solo = False, True
 assert ops.track_gains(cs)[0] == ["4", 0, "another track is soloed in Live"]
 assert ops._row(bass, 7)[4] == ["2", "1"]
+# anything in one of Live's Collections: by its name, else by its place; never what cannot be loaded, never the wrong shelf
+browser = N(colors=[item("Mix", item("Glue", load=True), item("Folder")), item("Mine", item("Strange.amxd", load=True))])
+cs = N(application=lambda: N(browser=browser))
+assert ops.find_collection_item(cs, "mine", 1, "Strange.amxd").name == "Strange.amxd"
+assert ops.find_collection_item(cs, "renamed", 1, "Glue.adg").name == "Glue"
+assert ops.find_collection_item(cs, "Mix", 1, "Folder") is None and ops.find_collection_item(cs, "gone", 0, "Glue.adg") is None
 print("Script tests OK")

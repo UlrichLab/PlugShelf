@@ -35,6 +35,7 @@ function dockChanged(on) {
   S.bigKey = null; S.bigPos = null;
   if (on && S.drawer) { S.drawer = null; renderDrawer(); }
   applySide();
+  $(on ? '#v-lib' : '.bar1').append($('#zoom').parentNode); zoomApply();
   dockButton();
   if (!on) return dockAskBar();
   dockSend().then(dockAskBar);
@@ -47,7 +48,8 @@ function dockButton() {
 }
 
 /** There is no title line over Live's browser: the empty search field says what is shown. */
-const dockHint = () => S.f.coll || S.f.cat || S.f.maker || S.f.kind !== 'all' ? `Search in ${$('#title').textContent.replace(/^All plugins · /, '')} (${S.list.length})` : `Search ${S.list.length} plugins`;
+const dockCount = () => S.list.length + liveCollItems().length;
+const dockHint = () => S.f.coll || S.f.cat || S.f.maker || S.f.kind !== 'all' ? `Search in ${$('#title').textContent.replace(/^All plugins · /, '')} (${dockCount()})` : `Search ${S.list.length} plugins`;
 const _renderLibDock = renderLib;
 renderLib = function (...a) { const r = _renderLibDock(...a); if (docked() && S.view === 'lib') $('#q').placeholder = dockHint(); return r; };
 
@@ -97,7 +99,7 @@ async function startDock() {
   $('#dockSide').onclick = () => $('#sideToggle').click();
   $('#dockMore').onclick = e => {
     const b = e.currentTarget.getBoundingClientRect();
-    menu(b.left, b.bottom + 4, [...SORTS.map(([k, l]) => ({ label: `Sort by ${l.toLowerCase()}`, hint: S.f.sort === k ? '✓' : '', fn: () => { S.f.sort = k; renderLib(); $('#main').scrollTop = 0; } })), '-', { label: 'Pictures on the tiles', hint: picsOn() ? '✓' : '', fn: () => $('#picsToggle').click() }]);
+    menu(b.left, b.bottom + 4, [...SORTS.map(([k, l]) => ({ label: `Sort by ${l.toLowerCase()}`, hint: S.f.sort === k ? '✓' : '', fn: () => { S.f.sort = settings().sort = k; saveUser(); renderLib(); $('#main').scrollTop = 0; } })), '-', { label: 'Pictures on the tiles', hint: picsOn() ? '✓' : '', fn: () => $('#picsToggle').click() }]);
   };
   $('#asideBtn').onclick = () => dockSend({ aside: true });
   $('#setup').addEventListener('click', e => {

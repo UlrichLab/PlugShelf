@@ -40,9 +40,9 @@ const R = {
 };
 
 /* ---------- library ---------- */
-const prefer = () => { const p = R.user.settings?.prefer || ['VST3', 'AU', 'VST', 'CLAP']; return [...p, ...['VST3', 'AU', 'VST', 'CLAP'].filter(x => !p.includes(x))]; };
+const prefer = () => [...new Set([...R.user.settings?.prefer || [], 'VST3', 'AU', 'VST'])].filter(x => x !== 'CLAP');
 const native = p => !p.archs?.length || p.archs.includes('arm64') || R.lib.machine !== 'arm64';
-const usable = p => p.status === 'ok' && p.format !== 'AAX' && native(p) && !p.liveFailed;
+const usable = p => p.status === 'ok' && !['AAX', 'CLAP'].includes(p.format) && native(p) && !p.liveFailed;
 const isUAD = f => /universal audio/i.test(f.vendor);
 
 function buildFams() {
@@ -52,10 +52,10 @@ function buildFams() {
   R.fams = []; R.famBy = new Map();
   for (const [key, items] of by) {
     const b = items[0], o = ov[key] || {};
-    const f = { key, items, name: o.name || b.display || b.name, vendor: b.vendor || 'Unknown', kind: o.kind || b.kind, category: o.category || (typeof fixCategory === 'function' ? fixCategory(o.name || b.display || b.name, b.category)[0] : b.category), also: o.also || (o.category || typeof fixCategory !== 'function' ? [] : fixCategory(o.name || b.display || b.name, b.category).slice(1)),
+    const f = { key, items, name: o.name || b.display || b.name, vendor: b.vendor || 'Unknown', ...sortPlugin(o.name || b.display || b.name, items, b, o),
       formats: [...new Set(items.map(p => p.format))], mtime: Math.max(...items.map(p => p.mtime || 0)) };
     f.loadable = items.some(usable);
-    f.hay = [f.name, f.vendor, cat(f.category)[0], ...new Set(items.map(p => p.name))].join(' ').toLowerCase();
+    f.hay = [f.name, f.vendor, ...f.jobs.map(jobLabel), cat(f.category)[0], ...new Set(items.map(p => p.name))].join(' ').toLowerCase();
     if (!R.user.settings?.showAAX && !f.formats.some(x => x !== 'AAX')) continue;
     R.fams.push(f); R.famBy.set(key, f);
   }
@@ -206,7 +206,7 @@ function roleIndex() {
   if (roleCache) return roleCache;
   const ok = R.fams.filter(f => f.loadable && f.kind !== 'inst' && !R.user.hidden?.includes(f.key));
   roleCache = {};
-  for (const r of Object.keys(CHAIN_ROLES)) roleCache[r] = ok.filter(f => chainRoleFits(r, { name: f.name, vendor: f.vendor, category: f.category, kind: f.kind, names: [...new Set(f.items.map(p => p.name))] })).map(f => f.key);
+  for (const r of Object.keys(CHAIN_ROLES)) roleCache[r] = ok.filter(f => chainRoleFits(r, { name: f.name, vendor: f.vendor, category: f.category, kind: f.kind, names: [...new Set(f.items.map(p => p.name))], jobs: f.jobs })).map(f => f.key);
   return roleCache;
 }
 function deviceMatches(slot) {

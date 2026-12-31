@@ -101,17 +101,17 @@ enum KontaktBuilder {
     // MARK: 4. harvest
 
     /// Writes a .vstpreset exactly like Live does for a VST3 plugin: header, the processor state ("Comp"),
-    /// an empty controller state ("Cont") and the meta info ("Info").
-    static func vstpreset(_ comp: Data) -> Data {
-        let info = Data(infoXML.utf8)
+    /// the controller state ("Cont", empty for Kontakt) and the meta info ("Info").
+    static func vstpreset(_ comp: Data, cont: Data = Data(), classId: String = kontakt8ClassId, info xml: String = infoXML) -> Data {
+        let info = Data(xml.utf8)
         var d = Data("VST3".utf8)
         d.append(le32(1))
-        d.append(Data(kontakt8ClassId.utf8))
-        let compOff = Int64(48), infoOff = compOff + Int64(comp.count), listOff = infoOff + Int64(info.count)
+        d.append(Data(classId.utf8))
+        let compOff = Int64(48), contOff = compOff + Int64(comp.count), infoOff = contOff + Int64(cont.count), listOff = infoOff + Int64(info.count)
         d.append(le64(listOff))
-        d.append(comp); d.append(info)
+        d.append(comp); d.append(cont); d.append(info)
         d.append(Data("List".utf8)); d.append(le32(3))
-        for (id, off, len) in [("Comp", compOff, Int64(comp.count)), ("Cont", infoOff, Int64(0)), ("Info", infoOff, Int64(info.count))] {
+        for (id, off, len) in [("Comp", compOff, Int64(comp.count)), ("Cont", contOff, Int64(cont.count)), ("Info", infoOff, Int64(info.count))] {
             d.append(Data(id.utf8)); d.append(le64(off)); d.append(le64(len))
         }
         return d

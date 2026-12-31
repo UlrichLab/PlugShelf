@@ -47,7 +47,7 @@ do {
     exit(1)
 }
 print("PlugShelf is running on http://127.0.0.1:\(server.port)/")
-if !api.hasLibrary { api.startScan() }
+if !api.scanned { api.startScan() }
 
 if CommandLine.arguments.contains("--headless") {
     dispatchMain()
@@ -286,6 +286,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == "win", let what = message.body as? String else { return }
         if what == "type" || what == "typed" { dock?.typing(what == "type"); return }
+        if what.hasPrefix("file:") {
+            let f = String(what.dropFirst(5))
+            (web as? PageView)?.dragFile = message.frameInfo.isMainFrame && ["vstpreset", "amxd", "adg", "adv"].contains((f as NSString).pathExtension.lowercased()) && FileManager.default.fileExists(atPath: f) ? URL(fileURLWithPath: f) : nil
+            return
+        }
         guard web.window === window else { return }
         if what == "zoom" { window.zoom(nil); return }
         // the message arrives after the click, so follow the mouse ourselves until the button goes up

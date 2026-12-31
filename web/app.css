@@ -89,6 +89,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .item.on .n { color: var(--accent); }
 .item .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item .n { font: 600 10.5px var(--mono); color: var(--dim); }
+.seg.dicefrom { grid-template-columns: repeat(4, auto); margin: 0; }
+.seg.dicefrom button { padding: 5px 10px; }
+.item.sub { padding: 3px 8px 3px 25px; font-size: 12px; }
+.lcrest { grid-column: 1 / -1; }
 .item svg { width: 14px; height: 14px; flex: none; opacity: .85; }
 .item .dot { width: 8px; height: 8px; border-radius: 3px; flex: none; background: hsl(var(--h) 70% 58%); }
 .item.drop { background: color-mix(in srgb, var(--accent) 18%, transparent); outline: 1px dashed var(--accent); color: var(--tx); }
@@ -149,7 +153,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px;
 .led { position: absolute; top: 9%; right: 8%; width: 7px; height: 7px; border-radius: 50%; background: #ffb547; box-shadow: 0 0 6px #ffb547; }
 .led.inst { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
 .led.midi { background: var(--info); box-shadow: 0 0 6px var(--info); }
-.card .acts { position: absolute; right: 6%; bottom: 30%; display: flex; gap: 4px; opacity: 0; transition: opacity .12s; z-index: 2; }
+.card .acts { position: absolute; right: calc(8% + 12px); top: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity .12s; z-index: 2; }
 .card:hover .acts, .card .acts .on { opacity: 1; }
 .card:hover .acts { opacity: 1; }
 .acts button { width: 24px; height: 24px; border-radius: 7px; border: 1px solid rgba(255,255,255,.14); background: rgba(20,20,20,.75); backdrop-filter: blur(6px); color: var(--tx2); display: grid; place-items: center; padding: 0; font-size: 12px; }
@@ -342,7 +346,6 @@ button.tile:hover { border-color: var(--line2); }
 .card.pic .cap .t b { display: block; font-size: max(11.5px, 7.4cqi); font-weight: 750; letter-spacing: -.01em; color: #f4f5f7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card.pic .cap .t small { display: block; margin-top: 1px; font-size: max(8.5px, 5cqi); color: rgba(235,238,242,.58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; letter-spacing: .1em; font-weight: 700; }
 .card.pic .fmts b { color: rgba(235,238,242,.7); border-color: rgba(235,238,242,.22); }
-.card.pic .acts { bottom: 36%; }
 .card.pic .led { top: 6%; right: 5%; }
 .card.pic .favmark { top: 4.5%; right: 11%; }
 .picstats { display: flex; gap: 18px; margin: 4px 0 14px; }
@@ -438,7 +441,7 @@ details.fails li span { color: var(--dim); }
 .hhead { position: sticky; top: 0; z-index: 20; background: var(--bg); padding: 16px 0 12px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
 .btn.danger { border-color: rgba(255,107,107,.45); color: #ff8a8a; }
 .btn.danger:hover { background: rgba(255,107,107,.12); }
-.hhead .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.hhead .tiles { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin: 0; }
 .hhead .tile { padding: 7px 9px; min-width: 0; border-radius: 10px; }
 .hhead .tile small { font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hhead .tile b { font-size: 17px; margin-top: 2px; }
@@ -1072,7 +1075,7 @@ textarea, .field { background: var(--deep); }
 .dcfilters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 7px; padding: 8px; background: var(--panel2); border-radius: 8px; } .dcfilters .cchip { font-size: 12px; padding: 4px 8px; border-radius: 7px; text-align: center; justify-content: center; } .dcfilters .cchip:disabled { opacity: .4; }
 .docked #stockShots { display: none; } .docked .seg button { font-size: 10.5px; letter-spacing: -.02em; }
 /* small tiles: the middle loads, only the menu stays, at the edge */
-.docked .card .acts { right: 5px; bottom: auto; top: 38%; } .docked .acts button:not([data-act=menu]) { display: none; }
+.docked .card .acts { right: 5px; top: 38%; } .docked .acts button:not([data-act=menu]) { display: none; }
 .docked .shelf { scrollbar-width: none; margin-bottom: 8px; } .docked .shelf::-webkit-scrollbar { display: none; }
 .docked .clhead { display: none; }
 .docked .clrow { grid-template-columns: 26px minmax(0, 1fr) 34px; grid-template-rows: auto auto; gap: 0 6px; height: 44px; padding: 4px 10px 5px 4px; contain-intrinsic-size: auto 44px; align-content: center; }
@@ -1195,7 +1198,12 @@ textarea, .field { background: var(--deep); }
 .docked .darun .sgmsg:not(.err) b { display: none; } .docked .darun .sgmsg { margin: 8px 0 0; padding: 10px; border: 0; }
 /* the enlarged tile in the narrow view: 2.4x a normal one, like in the window; with two columns as wide as there is room */
 .docked .card.big .acts { top: 6px; right: 26px; }
-.docked .card.big[style*="span 2"] .face { width: 100%; }
+.docked .card.big:is([style*="span 2"], [style*="span 1"]) .face { width: 100%; }
+/* on the smallest tiles the name comes first: without the maker it has room for two lines, and the picture stays free */
+@container (max-width: 115px) { .docked .card .fv, .docked .card.pic .cap .t small { display: none; } .docked .card .fn { margin-top: 0; font-size: 11px; padding-right: 8px; -webkit-line-clamp: 2; } .docked .card.pic .cap .t b { font-size: 10px; } }
+/* the size of the tiles: a narrow line below them, so that it covers none */
+.docked #v-lib { padding-bottom: 22px; }
+.docked #v-lib > .zoom { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; padding: 0 12px; justify-content: flex-end; border-top: 1px solid var(--line); background: var(--bg); }
 /* what a plugin does, at the three dots of its tile */
 #plugTip { position: fixed; z-index: 45; box-sizing: border-box; width: min(330px, calc(100vw - 16px)); overflow-y: auto; padding: 10px 12px; background: #262626; border: 1px solid #4a4a4a; box-shadow: 0 10px 28px rgba(0,0,0,.6); font-size: 12px; }
 #plugTip .pinfo { margin: 0; font-size: 12px; line-height: 1.5; } #plugTip .pinfo > :last-child { margin-bottom: 0; } #plugTip .pnote { margin: 0 0 8px; padding-bottom: 8px; border-bottom: 1px solid #3a3a3a; color: var(--accent2); }
@@ -1267,3 +1275,15 @@ body:not(.docked) .clmain > .clrows { flex: none; height: clamp(96px, var(--rows
   .docked #chains.aslist:not(.notree) { grid-template-columns: minmax(0, 1fr); } .docked .aslist:not(.notree) :is(.clbar, .clhead, .clrows) { grid-column: 1; }
   .docked .cltree { grid-column: 1; z-index: 5; width: min(230px, 80%); box-shadow: 14px 0 30px rgba(0,0,0,.5); }
 }
+
+/* the menus above the chains, opened: a line for every group, its choices beside it */
+#pickPane { position: fixed; z-index: 60; overflow: auto; padding: 8px; background: #2b2b2b; border: 1px solid var(--line2); box-shadow: 0 14px 34px rgba(0,0,0,.6); font-size: 12px; }
+#pickPane p { display: flex; flex-wrap: wrap; gap: 3px; margin: 0; } #pickPane > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 3px 8px; padding-top: 5px; margin-top: 5px; border-top: 1px solid var(--line); align-items: start; }
+#pickPane b { padding: 4px 8px; font-weight: 600; color: var(--dim); }
+#pickPane button { height: 23px; padding: 0 8px; border: 0; border-radius: 3px; background: #1a1a1a; color: var(--tx2); font: inherit; white-space: nowrap; cursor: pointer; } #pickPane button i { margin-left: 5px; font-style: normal; font-size: 10.5px; color: var(--dim); }
+#pickPane button.all { text-align: left; font-weight: 600; color: var(--tx); overflow: hidden; text-overflow: ellipsis; }
+#pickPane button:hover, #pickPane button:focus-visible { background: #404040; color: var(--tx); outline: none; } #pickPane button.zero { opacity: .45; } #pickPane button.on, #pickPane button.on i { background: var(--accent); color: #050505; }
+.docked #pickPane button { border-radius: 0; }
+/* groups without parts share a line */
+#pickPane > div:has(p:empty) { display: inline-grid; grid-template-columns: 150px; margin-right: 8px; } #pickPane > div:has(p:empty) p { display: none; }
+@media (max-width: 459px) { #pickPane > div { display: flex; flex-wrap: wrap; gap: 3px; } #pickPane > div p { display: contents; } #pickPane > div:has(p:empty) { display: inline-flex; margin-right: 3px; } }

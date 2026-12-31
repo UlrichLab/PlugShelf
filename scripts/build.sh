@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="0.17.1"
+VERSION="0.18.0"
 OUT="build/PlugShelf.app"
 # Assemble and sign outside the project folder: when it lives in iCloud Drive, the File Provider
 # stamps Finder info onto a fresh bundle, and codesign refuses to sign it ("detritus not allowed").
@@ -74,7 +74,10 @@ xattr -cr "$APP"
 # (e.g. "access to Documents", which plugins opened by PlugShelf ask for) across rebuilds.
 # An ad-hoc signature changes with every build, and macOS then asks again.
 # Override with PLUGSHELF_SIGN_ID=<identity or SHA-1>, or PLUGSHELF_SIGN_ID=- for ad hoc.
+# The project's own certificate "PlugShelf" comes first: the published app carries it too, so macOS sees one app everywhere.
+PROJECT_ID="62377C7AD6B9B076473730C702A294BB614BD46E"
 SIGN_ID="${PLUGSHELF_SIGN_ID:-}"
+if [[ -z "$SIGN_ID" ]] && security find-identity -p codesigning 2>/dev/null | grep -q "$PROJECT_ID"; then SIGN_ID="$PROJECT_ID"; fi
 if [[ -z "$SIGN_ID" ]]; then
   SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null \
     | awk '/"(Apple Development|Developer ID Application|Mac Developer)/ { print $2; exit }')

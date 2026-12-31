@@ -46,8 +46,10 @@ codesign --verify --deep --strict "$APP"
 
 # A release must not say who built it: no home folder paths, no personal signing identity.
 if LC_ALL=C grep -rhaoE '/Users/[A-Za-z0-9._-]+' "$APP/Contents/MacOS" | grep -qvx '/Users/Shared'; then print -u2 "The app contains paths of the Mac it was built on"; exit 1; fi
-if [[ "$INPUT" == *.zip ]] && codesign -dvv "$APP" 2>&1 | grep -q '^Authority=Apple Development'; then
-  print -u2 "Signed with a personal identity – build the release with PLUGSHELF_SIGN_ID=-"; exit 1
+# And it has to be the same app for macOS as the version before, or everyone has to allow it again.
+LEAF="$(sed -n 's/^PROJECT_ID="\(.*\)"$/\1/p' "$ROOT/scripts/build.sh")"
+if [[ "$INPUT" == *.zip ]] && ! codesign --verify -R="identifier \"local.plugshelf.app\" and certificate leaf = H\"$LEAF\"" "$APP" 2>/dev/null; then
+  print -u2 "Not signed with the certificate “PlugShelf”"; exit 1
 fi
 
 ARCHS="$(lipo -archs "$EXE")"

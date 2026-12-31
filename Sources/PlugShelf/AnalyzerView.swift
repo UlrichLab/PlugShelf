@@ -21,6 +21,8 @@ struct AnalyzerLook: Codable, Equatable {
     var peaksNow = true
     /// A click takes hold of a curve instead of marking a peak.
     var pick = false
+    /// Every line on a plane of its own, one behind the other, and from where that is looked at.
+    var solid = false, camera = Spectrum3D.Camera.standard
     /// What an older version has saved lacks the newer fields: those keep what they are here.
     static func read(_ d: Data?) -> AnalyzerLook {
         guard let d, let saved = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let own = try? JSONEncoder().encode(AnalyzerLook()),
@@ -275,6 +277,11 @@ struct AnalyzerScale {
         let u = Double((x - box.minX) / box.width), b = lo + u * (hi - lo), w = min(AnalyzerScale.whole, max(96, (hi - lo) / by))
         lo = b - u * w; hi = lo + w; settle()
     }
+    /// 0 shows all of it, 1 the least; set, the middle stays where it is.
+    var closeness: Double {
+        get { log(AnalyzerScale.whole / (hi - lo)) / log(AnalyzerScale.whole / 96) }
+        set { zoom((hi - lo) / (AnalyzerScale.whole * pow(96 / AnalyzerScale.whole, newValue)), at: box.midX) }
+    }
     mutating func move(_ points: CGFloat) { let d = Double(points / box.width) * (hi - lo); lo += d; hi += d; settle() }
     private mutating func settle() { let w = hi - lo; lo = min(max(0, lo), AnalyzerScale.whole - w); hi = lo + w }
     static let lines: [(Double, String?)] = [20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 20000].map { f in
@@ -390,6 +397,7 @@ final class AnalyzerRenderer {
     private let free = DispatchSemaphore(value: 3)
     private var pool: [[String: MTLBuffer]] = [[:], [:], [:]], turn = 0
     static let format = MTLPixelFormat.bgra8Unorm, samples = 4
+    private lazy var planes = Spectrum3D(device: device, pixelFormat: AnalyzerRenderer.format, sampleCount: AnalyzerRenderer.samples)
 
     init?(_ device: MTLDevice? = MTLCreateSystemDefaultDevice()) {
         guard let device, let q = device.makeCommandQueue(), let lib = try? device.makeLibrary(source: AnalyzerRenderer.shader, options: nil) else { return nil }
@@ -424,7 +432,7 @@ final class AnalyzerRenderer {
         return b
     }
     /// `behind` is drawn before the curves, `front` after them. `size` in points; `pixels` of the target.
-    func draw(_ pass: MTLRenderPassDescriptor, size: CGSize, pixels: CGSize, scale s: AnalyzerScale, slope: Double, behind: Shapes, curves: [Curve], front: Shapes, spreads: [Spread] = [], trace: Trace? = nil, show: MTLDrawable?, wait: Bool = false) {
+    func draw(_ pass: MTLRenderPassDescriptor, size: CGSize, pixels: CGSize, scale s: AnalyzerScale, slope: Double, behind: Shapes, curves: [Curve], space: Spectrum3D.Scene? = nil, front: Shapes, spreads: [Spread] = [], trace: Trace? = nil, show: MTLDrawable?, wait: Bool = false) {
         guard size.width > 0, let cb = queue.makeCommandBuffer(), let e = cb.makeRenderCommandEncoder(descriptor: pass) else { return }
         free.wait(); turn = (turn + 1) % 3
         var u = Uniform()
@@ -436,6 +444,7 @@ final class AnalyzerRenderer {
         }
         let k = pixels.width / size.width, all = MTLScissorRect(x: 0, y: 0, width: Int(pixels.width), height: Int(pixels.height))
         flats(behind, "b")
+        if let space { planes?.draw(e, space, turn: turn) }
         if s.box.width > 1, s.box.height > 1 {
             let x = max(0, Int(s.box.minX * k)), y = max(0, Int(s.box.minY * k))
             e.setScissorRect(MTLScissorRect(x: x, y: y, width: min(all.width - x, Int(s.box.width * k)), height: min(all.height - y, Int(s.box.height * k) + 1)))
@@ -487,7 +496,11 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
     }
     private struct Boxes { var plot = CGRect.zero, stereo: CGRect?, bars: CGRect?, table: CGRect?, corr: CGRect?, scope: CGRect?, polar: CGRect?, loud: CGRect?, gaps: [(at: CGRect, left: AnalyzerPanes.Pane?, right: AnalyzerPanes.Pane?)] = [] }
     let source: Analyzer, painter: AnalyzerRenderer
-    var look = AnalyzerLook() { didSet { source.curves.fall = look.fall; scale.range = look.range; renew = true; if look.peaksNow != oldValue.peaksNow { marks = []; calm = [] }; if !look.pick { picked = nil }; arrange() } }
+    var look = AnalyzerLook() { didSet { source.curves.fall = look.fall; scale.range = look.range; renew = true; if look.peaksNow != oldValue.peaksNow { marks = []; calm = [] }; if !look.pick { picked = nil }
+        if look.solid != oldValue.solid { let now = (scale.lo, scale.hi); (scale.lo, scale.hi) = other; other = now }
+        arrange() } }
+    /// The range of the other view: 2D and 3D come back as they were left.
+    private var other = (0.0, AnalyzerScale.whole)
     var reference: AnalyzerReference? { didSet { rediff = true; stale = true; stir() } }
     /// A few times a second while it draws.
     var beat: (() -> Void)?
@@ -573,13 +586,17 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         colorPixelFormat = AnalyzerRenderer.format; sampleCount = AnalyzerRenderer.samples; preferredFramesPerSecond = 60
         clearColor = MTLClearColor(red: 0.106, green: 0.106, blue: 0.106, alpha: 1); delegate = self
         text.wantsLayer = true; addSubview(text); text.paint = { [unowned self] _ in letters() }
+        for p in [strip, knobs] { p.isHidden = true; addSubview(p) }
+        zoomKnob.act = { [unowned self] v, end in scale.closeness = v; adjusted(end) }
+        sizeKnob.act = { [unowned self] v, end in look.camera = look.camera.sized(pow(2, v)); moved = true; adjusted(end) }
+        depthKnob.act = { [unowned self] v, end in look.camera.depth = v; moved = true; adjusted(end) }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         arrange()
     }
     required init(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { isPaused = true } else { stir() } }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { keep(); isPaused = true } else { stir() } }
     override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); arrange() }
 
     private func arrange() {
@@ -602,7 +619,7 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
             before = one.pane; x += one.wide + pad
         }
         boxes = b
-        scale.box = b.plot.isEmpty ? .zero : CGRect(x: b.plot.minX + 30, y: b.plot.minY + 8, width: max(1, b.plot.width - 40), height: max(1, b.plot.height - 28))
+        scale.box = b.plot.isEmpty ? .zero : deep ? CGRect(x: b.plot.minX + 8, y: b.plot.minY + 6, width: max(1, b.plot.width - 16), height: max(1, b.plot.height - 32)) : CGRect(x: b.plot.minX + 30, y: b.plot.minY + 8, width: max(1, b.plot.width - 40), height: max(1, b.plot.height - 28))
         text.frame = bounds; text.needsDisplay = true; stale = true
         stir()
     }
@@ -628,12 +645,70 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
             b.bars = foot - y > 60 ? CGRect(x: r.minX, y: y, width: r.width, height: foot - y) : nil
         }
     }
+    // MARK: the sliders in the corner
+
+    /// One slider lying below the picture, or some standing beside each other in its corner. Only there while the mouse is in the picture.
+    final class Knobs: NSView {
+        final class Knob: NSSlider {
+            var act: ((Double, Bool) -> Void)?
+            convenience init(_ name: String, _ tip: String, _ most: Double, lying: Bool = false) {
+                self.init(value: 0, minValue: 0, maxValue: most, target: nil, action: nil)
+                isVertical = !lying; controlSize = .small; refusesFirstResponder = true; toolTip = tip; setAccessibilityLabel(name); trackFillColor = NSColor(red: 1, green: 0.682, blue: 0.329, alpha: 1)
+                target = self; action = #selector(go)
+            }
+            @objc private func go() { act?(doubleValue, NSApp?.currentEvent?.type != .leftMouseDragged && NSApp?.currentEvent?.type != .leftMouseDown) }
+            override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+            override var mouseDownCanMoveWindow: Bool { false }
+        }
+        static let column: CGFloat = 40, high: CGFloat = 116
+        private let list: [(knob: Knob, name: NSTextField)], lying: Bool
+        init(_ knobs: [Knob], lying: Bool = false) {
+            list = knobs.map { k in let t = NSTextField(labelWithString: k.accessibilityLabel() ?? ""); t.font = .systemFont(ofSize: 10, weight: .medium); t.textColor = NSColor(white: 0.8, alpha: 1); t.alignment = .center; return (k, t) }
+            self.lying = lying
+            super.init(frame: .zero); appearance = NSAppearance(named: .darkAqua); wantsLayer = true; layer?.backgroundColor = NSColor(white: 0.12, alpha: 0.94).cgColor
+            for l in list { addSubview(l.name); addSubview(l.knob) }
+        }
+        override func setFrameSize(_ s: NSSize) {
+            super.setFrameSize(s)
+            let short = s.width < 200, word: CGFloat = short ? 58 : 90
+            if lying { list[0].name.stringValue = short ? "Frequency" : "Frequency zoom" }
+            for (i, l) in list.enumerated() {
+                let x = CGFloat(i) * Self.column
+                l.name.frame = lying ? NSRect(x: 4, y: 4, width: word, height: 14) : NSRect(x: x, y: 3, width: Self.column, height: 14)
+                l.knob.frame = lying ? NSRect(x: word + 10, y: 0, width: max(10, s.width - word - 16), height: s.height) : NSRect(x: x + 9, y: 20, width: 22, height: max(10, s.height - 26))
+                l.knob.isHidden = !lying && x >= s.width; l.name.isHidden = l.knob.isHidden
+            }
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        // beside the sliders the panel is no part of the picture
+        override func mouseDown(with event: NSEvent) {}
+    }
+    let zoomKnob = Knobs.Knob("Frequency zoom", "A narrower range of frequencies. Drag the picture to move along.", 1, lying: true)
+    let sizeKnob = Knobs.Knob("Picture", "Picture zoom: everything larger, as with two fingers. Drag a curve to move it.", 2), depthKnob = Knobs.Knob("Depth", "How far the planes lie apart", 1.5)
+    private(set) lazy var strip = Knobs([self.zoomKnob], lying: true)
+    private(set) lazy var knobs = Knobs([self.sizeKnob, self.depthKnob])
+    /// The lowest line of the picture, where the slider for the range and the way back to all of it stand; in 3D it is kept free.
+    private var lowest: CGFloat { deep ? scale.box.maxY + 1 : scale.box.maxY - 28 }
+    private func arrangeKnobs() {
+        let b = scale.box, wide = min(260, b.width - 196), planes = CGFloat((scene?.layers.count ?? 0) > 1 ? 2 : 1), high = Knobs.high
+        strip.isHidden = !shown || wide < 80 || b.height < 90; knobs.isHidden = !shown || !deep || b.height < 170 || b.width < 200
+        let low = CGRect(x: (b.midX - wide / 2).rounded(), y: lowest, width: max(0, wide), height: 22), side = CGRect(x: b.maxX - Knobs.column * planes, y: b.maxY - high - 4, width: Knobs.column * planes, height: high)
+        if strip.frame != low { strip.frame = low }; if knobs.frame != side { knobs.frame = side }
+        zoomKnob.doubleValue = scale.closeness; sizeKnob.doubleValue = log2(look.camera.size); depthKnob.doubleValue = look.camera.depth
+    }
+    private var shown = false
+    private func showKnobs(_ on: Bool) { if on || shown { shown = on; arrangeKnobs() } }
+    private func adjusted(_ end: Bool) {
+        text.needsDisplay = true; stale = true; stir()
+        if end { keep(); if let w = window, !boxes.plot.contains(convert(w.mouseLocationOutsideOfEventStream, from: nil)) { showKnobs(false) } }
+    }
+
     /// Something changed: draw for a moment, even when nothing plays.
     func stir() { until = Date().addingTimeInterval(0.4); if window?.occlusionState.contains(.visible) ?? false { isPaused = false } }
     /// Only a part of the frequencies is shown; and the button that leads back to all of them.
     var closer: Bool { scale.hi - scale.lo < AnalyzerScale.whole - 1 }
     private(set) var home: CGRect?
-    func whole() { scale.lo = 0; scale.hi = AnalyzerScale.whole; text.needsDisplay = true; stir() }
+    func whole() { scale.lo = 0; scale.hi = AnalyzerScale.whole; if deep, look.camera.size > 1 { look.camera = look.camera.sized(1); moved = true }; if shown { arrangeKnobs() }; text.needsDisplay = true; stir() }
 
     // MARK: each picture
 
@@ -651,7 +726,8 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         // what stands out now changes quickly: chosen ten times a second, and its numbers go along with the curve
         if count % (follows ? 6 : 20) == 0 || follows != marksNow { mark(); stale = true }
         if marksNow, !marks.isEmpty, count % 3 == 2 { stale = true }
-        if count % 12 == 0 { beat?() }
+        // soon, and not only when the mouse leaves: the tab may be changed or the app quit before that
+        if count % 12 == 0 { beat?(); if !turning { keep() } }
         count += 1
     }
     private var parts: [Curves.Part] { look.sides.parts }
@@ -715,15 +791,17 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
             }
         }
         frame_.diff = d; frame_.ends = ends
-        let s = Difference.span(d, from: diffSpan); if s != diffSpan || differs != was { diffSpan = s; text.needsDisplay = true; stale = true }
+        let s = Difference.span(d, from: diffSpan); if s != diffSpan || differs != was { diffSpan = s; text.needsDisplay = true; stale = true; if look.solid { arrange() } }
     }
     func render(_ pass: MTLRenderPassDescriptor, pixels: CGSize, show: MTLDrawable?, wait: Bool = false) {
+        self.pixels = pixels.width / max(1, bounds.width)
         back.reset(); front.reset(); var curves: [AnalyzerRenderer.Curve] = []
         let faint = SIMD4<Float>(1, 1, 1, 0.055), strong = SIMD4<Float>(1, 1, 1, 0.13), s = scale
         for r in [boxes.plot, boxes.stereo, boxes.bars, boxes.table, boxes.corr, boxes.scope, boxes.polar, boxes.loud].compactMap({ $0 }) { back.rect(r, AnalyzerView.ground) }
-        for (f, name) in AnalyzerScale.lines where !s.box.isEmpty { let x = s.x(f).rounded(); if x >= s.box.minX - 1 && x <= s.box.maxX + 1 { back.rect(CGRect(x: x, y: s.box.minY, width: 1, height: s.box.height), name == nil ? faint : strong) } }
-        if !s.box.isEmpty, !differs { for v in stride(from: 0.0, through: -s.range, by: -10) { back.rect(CGRect(x: s.box.minX, y: s.y(v).rounded(), width: s.box.width, height: 1), v.truncatingRemainder(dividingBy: 20) == 0 ? strong : faint) } }
-        if differs { contrast(&back, &front) } else {
+        scene = deep ? space() : nil
+        for (f, name) in AnalyzerScale.lines where !s.box.isEmpty && !deep { let x = s.x(f).rounded(); if x >= s.box.minX - 1 && x <= s.box.maxX + 1 { back.rect(CGRect(x: x, y: s.box.minY, width: 1, height: s.box.height), name == nil ? faint : strong) } }
+        if !s.box.isEmpty, !differs, !deep { for v in stride(from: 0.0, through: -s.range, by: -10) { back.rect(CGRect(x: s.box.minX, y: s.y(v).rounded(), width: s.box.width, height: 1), v.truncatingRemainder(dividingBy: 20) == 0 ? strong : faint) } }
+        if differs { contrast(&back, &front) } else if deep { clash(&front) } else {
         if master { compare(&back) }
         // Every curve keeps its place, the one held as well. All lines lie over all areas, and of two curves the main one on top, or what is in front would change the colours.
         var lines: [AnalyzerRenderer.Curve] = [], edge: [AnalyzerRenderer.Curve] = []
@@ -768,17 +846,17 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         clash(&front)
         }
         for p in tops { front.rect(CGRect(x: p.at.x - 0.5, y: p.at.y - 8, width: 1, height: 8), AnalyzerView.orange); dot(&front, p.at.x, p.at.y, AnalyzerView.orange, 3.6) }
-        if look.peaks, averages, !differs, picked == nil { for m in marks { guard let db = height(m) else { continue }; let hz = FilterBank.hz(Double(m.band)), x = s.x(hz), y = s.y(db + tilt(hz)); if db > -s.range, s.box.contains(CGPoint(x: x, y: y)) { dot(&front, x, y, m.tint) } } }
+        if look.peaks, averages, !differs, picked == nil { for m in marks { guard let db = height(m) else { continue }; let p = put(m.band, db, number(m)); if db > -s.range, inside(m.band), s.box.contains(p) { dot(&front, p.x, p.y, m.tint) } } }
         for p in pins { if let (at, _, c) = spot(p) {
-            front.rect(CGRect(x: at.x.rounded(), y: at.y, width: 1, height: max(0, s.box.maxY - at.y)), c * SIMD4(1, 1, 1, 0.35)); dot(&front, at.x, at.y, AnalyzerView.white, 5); dot(&front, at.x, at.y, c, 3.4)
+            if deep { front.line(at, put(p.band, -1000, p.number), c * SIMD4(1, 1, 1, 0.35)) } else { front.rect(CGRect(x: at.x.rounded(), y: at.y, width: 1, height: max(0, s.box.maxY - at.y)), c * SIMD4(1, 1, 1, 0.35)) }; dot(&front, at.x, at.y, AnalyzerView.white, 5); dot(&front, at.x, at.y, c, 3.4)
         } }
-        if let f = pointed, !s.box.isEmpty, s.x(f) >= s.box.minX, s.x(f) <= s.box.maxX { front.rect(CGRect(x: s.x(f).rounded(), y: s.box.minY, width: 1, height: s.box.height), SIMD4(1, 1, 1, 0.45)) }
+        if let f = pointed, !deep, !s.box.isEmpty, s.x(f) >= s.box.minX, s.x(f) <= s.box.maxX { front.rect(CGRect(x: s.x(f).rounded(), y: s.box.minY, width: 1, height: s.box.height), SIMD4(1, 1, 1, 0.45)) }
         if let i = grab?.gap ?? hover, boxes.gaps.indices.contains(i) { let g = boxes.gaps[i].at, up = g.height > g.width; front.rect(up ? g.insetBy(dx: 2, dy: 0) : g.insetBy(dx: 0, dy: 2), AnalyzerView.orange * SIMD4(1, 1, 1, grab == nil ? 0.55 : 1)) }
         stage(&front); bars(&front); let trace = round(&back); circle(&front, &back); let spreads = loudness(&front, &back)
         if stale { stale = false; plate = nil; plates = []; tags = []; painter.letters.write(pixels.width / max(1, bounds.width)) { numbers(); readout() } }
         for p in plates + (plate.map { [$0] } ?? []) { front.rect(p, SIMD4(0.1, 0.1, 0.1, 0.88)) }
         for t in tags { front.rect(t, AnalyzerView.orange) }
-        painter.draw(pass, size: bounds.size, pixels: pixels, scale: s, slope: look.slope, behind: back, curves: curves, front: front, spreads: spreads, trace: trace, show: show, wait: wait)
+        painter.draw(pass, size: bounds.size, pixels: pixels, scale: s, slope: look.slope, behind: back, curves: curves, space: scene, front: front, spreads: spreads, trace: trace, show: show, wait: wait)
     }
     /// A red line along the bottom, brighter the closer two tracks are to each other there.
     private func clash(_ out: inout AnalyzerRenderer.Shapes) {
@@ -791,6 +869,7 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
             let x = scale.x(FilterBank.hz(i)), t = Float(min(1, max(0, (i - mid[k]) / max(1, mid[k + 1] - mid[k])))), v = r[k].value * (1 - t) + r[k + 1].value * t
             return x >= b.minX && x <= b.maxX ? (x, min(1, v)) : nil
         }
+        if let first = scene?.layers.first?.number { out.strip(rows.compactMap { x, v in let p = put(Int(FilterBank.band(scale.hz(x)).rounded()), -1000, first), c = SIMD4<Float>(1, 0.30, 0.30, v); return large && !b.contains(p) ? nil : (SIMD2(Float(p.x), Float(p.y - 5)), SIMD2(Float(p.x), Float(p.y)), c, c) }); return }
         out.strip(rows.map { x, v in let c = SIMD4<Float>(1, 0.30, 0.30, v); return (SIMD2(Float(x), Float(b.maxY - 6)), SIMD2(Float(x), Float(b.maxY)), c, c) })
         out.strip(rows.map { x, v in (SIMD2(Float(x), Float(b.minY)), SIMD2(Float(x), Float(b.maxY - 6)), SIMD4(1, 0.30, 0.30, 0), SIMD4(1, 0.30, 0.30, v * 0.20)) })
     }
@@ -800,14 +879,18 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         let c = SIMD2(Float(x), Float(y))
         s.strip((0...12).map { i in let a = Float(i) / 12 * 2 * .pi; return (c, c + SIMD2(cos(a), sin(a)) * size, tint, tint) })
     }
+    /// The reference at every fourth filter, as loud as this music.
+    private func balance() -> [Double]? {
+        guard let r = reference, look.sides != .side, frame_.seconds > 1, let e = frame_.energy.first else { lift = nil; return nil }
+        let d = source.detailNow, step = 4, v = (0..<FilterBank.count / step).map { r.level(Double($0 * step), d) }, up = AnalyzerReference.lift(v, to: e, step: step)
+        lift = (lift ?? up) + (up - (lift ?? up)) * 0.1
+        return v.map { $0 + lift! }
+    }
     /// The reference as a soft band, moved to the level of this music: only the balance counts.
     private func compare(_ out: inout AnalyzerRenderer.Shapes) {
-        guard let r = reference, look.sides != .side, frame_.seconds > 1, let e = frame_.energy.first else { lift = nil; return }
-        let d = source.detailNow, n = 480, step = FilterBank.count / n
-        let v = (0..<n).map { r.level(Double($0 * step), d) }, up = AnalyzerReference.lift(v, to: e, step: step)
-        lift = (lift ?? up) + (up - (lift ?? up)) * 0.1
+        guard let v = balance() else { return }; let n = v.count, step = FilterBank.count / n
         let c = SIMD4<Float>(0.86, 0.88, 0.92, 0.30), o = SIMD4<Float>(0.86, 0.88, 0.92, 0), b = scale.box
-        let rows = (0..<n).compactMap { i -> (CGFloat, Double)? in let hz = FilterBank.hz(Double(i * step)), x = scale.x(hz); return x >= b.minX - 4 && x <= b.maxX + 4 ? (min(max(x, b.minX), b.maxX), v[i] + lift! + tilt(hz)) : nil }
+        let rows = (0..<n).compactMap { i -> (CGFloat, Double)? in let hz = FilterBank.hz(Double(i * step)), x = scale.x(hz); return x >= b.minX - 4 && x <= b.maxX + 4 ? (min(max(x, b.minX), b.maxX), v[i] + tilt(hz)) : nil }
         let line = { (d: Double) in rows.map { SIMD2(Float($0.0), Float(self.scale.y($0.1 + d))) } }, hi = line(4), m1 = line(1.5), m2 = line(-1.5), lo = line(-4)
         out.strip(rows.indices.map { (hi[$0], m1[$0], o, c) }); out.strip(rows.indices.map { (m1[$0], m2[$0], c, c) }); out.strip(rows.indices.map { (m2[$0], lo[$0], c, o) })
     }
@@ -837,6 +920,83 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         close()
     }
 
+    // MARK: in three dimensions
+
+    /// A difference has no planes: it is always shown flat.
+    private var deep: Bool { look.solid && !differs && !boxes.plot.isEmpty }
+    /// What was drawn last; nil in two dimensions.
+    private(set) var scene: Spectrum3D.Scene?
+    /// What the mouse points at: worked out when it moves, so that it does not jump while the music plays.
+    private var aimed: (band: Double, number: Int?)?
+    /// Being turned; clicked, so that the wheel counts; changed, and still to be remembered.
+    private var turning = false, gripped = false, moved = false
+    /// The way two fingers have set out on a trackpad: it holds until they are lifted, so that turning and spreading do not mix.
+    private var across: Bool?
+    private func number(_ m: (band: Int, layer: Int, tint: SIMD4<Float>)) -> Int { layers.indices.contains(m.layer) ? layers[m.layer].number : 0 }
+    private func inside(_ band: Int) -> Bool { Double(band) >= scale.lo && Double(band) <= scale.hi }
+    /// Where a level of a curve lies in the picture, flat or on its plane.
+    private func put(_ band: Int, _ db: Double, _ number: Int) -> CGPoint {
+        guard deep, let s = scene else { let hz = FilterBank.hz(Double(band)); return CGPoint(x: scale.x(hz), y: scale.y(db + tilt(hz))) }
+        return Spectrum3D.place(index: Double(band), db: db, layer: s.layers.firstIndex { $0.number == number } ?? 0, in: s)
+    }
+    /// Tracks in front, snapshots behind them, the master at the back: it is the largest.
+    private func space() -> Spectrum3D.Scene {
+        var l: [Spectrum3D.Layer] = []; let few = layers.count + stills.count + (master ? 1 : 0) < 3
+        func add(_ number: Int, _ name: String, _ f: (live: [[Float]], energy: [[Float]], hold: [[Float]]), _ tints: (Int) -> SIMD4<Float>?) {
+            // where there are many, average and highest level only of the one under the mouse
+            let all = picked == nil && (few || aimed?.number == number), held = picked == number
+            var c = (held ? grip : f.live).enumerated().map { i, live in
+                Spectrum3D.Curve(live: live, average: all && look.energy && f.energy.indices.contains(i) ? f.energy[i] : [], hold: all && look.hold && f.hold.indices.contains(i) ? f.hold[i] : [], color: tints(i))
+            }
+            if held { c += f.live.map { Spectrum3D.Curve(live: $0, color: AnalyzerView.pale(tints(0) ?? AnalyzerView.white)) } }
+            l.append(.init(number: number, name: name, curves: c, emphasis: picked == nil || held ? 1 : 0.4))
+        }
+        for (t, f) in zip(layers, frame_.layers) { add(t.number, t.name, f) { $0 == 0 ? t.tint : AnalyzerView.pale(t.tint) } }
+        for (t, f) in zip(stills, frame_.stills) {
+            l.append(.init(number: t.number, name: t.name, curves: f.energy.indices.map { i in .init(live: [], average: f.energy[i], hold: look.hold && f.hold.indices.contains(i) ? f.hold[i] : [], color: i == 0 ? t.tint : AnalyzerView.pale(t.tint)) }, emphasis: picked == nil ? 1 : 0.4))
+        }
+        if master {
+            let heard = frame_.seconds > 0
+            add(0, look.source == "mac" ? "This Mac" : "Master", (frame_.live, heard ? frame_.energy : [], heard ? frame_.hold : [])) { i in
+                layers.isEmpty ? i > 0 ? AnalyzerView.blue : look.rainbow && parts.count == 1 ? nil : AnalyzerView.orange : i > 0 ? AnalyzerView.blue : AnalyzerView.light
+            }
+            if let v = balance() {
+                let line = (0..<FilterBank.count).map { i -> Float in let k = i / 4, a = v[k], b = v[min(v.count - 1, k + 1)]; return Float(a + (b - a) * Double(i % 4) / 4) }
+                l[l.count - 1].curves.append(.init(live: [], average: line, color: SIMD4(0.86, 0.88, 0.92, 0.8)))
+            }
+        }
+        if l.isEmpty { l = [.init(number: .min, name: "", curves: [])] }              // the empty axes
+        return .init(size: bounds.size, box: scale.box, pixelsPerPoint: pixels, lo: scale.lo, hi: scale.hi, range: scale.range, slope: look.slope, layers: l, camera: look.camera, pointed: pointed.map(FilterBank.band))
+    }
+    private var pixels: CGFloat = 2
+    /// The frequency below a place on the floor of a plane, if the plane is there.
+    private func band(_ x: CGFloat, _ layer: Int, _ s: Spectrum3D.Scene) -> Double? {
+        let at = { (i: Double) in Spectrum3D.place(index: i, db: -1000, layer: layer, in: s).x }; var a = s.lo, b = s.hi
+        guard x >= at(a), x <= at(b) else { return nil }
+        for _ in 0..<14 { let m = (a + b) / 2; if at(m) < x { a = m } else { b = m } }
+        return (a + b) / 2
+    }
+    /// The curve at a place: a line close by, else the foremost area.
+    private func find(_ p: CGPoint) -> (band: Int, number: Int)? {
+        guard deep, let s = scene, s.box.contains(p) else { return nil }
+        if let h = Spectrum3D.hit(p, in: s) { return (h.index, h.number) }
+        for (k, l) in s.layers.enumerated() {
+            guard let live = l.curves.first?.live, live.count == FilterBank.count, let b = band(p.x, k, s) else { continue }
+            let i = Int(b), top = Spectrum3D.place(index: b, db: Double(live[i]), layer: k, in: s).y, foot = Spectrum3D.place(index: b, db: -1000, layer: k, in: s).y
+            if p.y >= top, p.y < foot { return (i, l.number) }
+        }
+        return nil
+    }
+    private func aim(_ p: CGPoint) -> (band: Double, number: Int?)? { find(p).map { (Double($0.band), $0.number) } ?? scene.flatMap { band(p.x, 0, $0) }.map { ($0, nil) } }
+    private var large: Bool { deep && look.camera.size > 1 }
+    /// Beside the curves dragging turns the picture; on them it moves the enlarged picture, or the range, as long as there is more than is shown.
+    private func turns(_ p: CGPoint) -> Bool { deep && scale.box.contains(p) && !((closer || large) && find(p) != nil) }
+    /// The front goes with the mouse; down shows more from above.
+    private func turn(_ x: CGFloat, _ y: CGFloat) { look.camera = look.camera.turned(by: CGSize(width: -x, height: y)); moved = true; cursor = nil; aimed = nil; NSCursor.closedHand.set() }
+    private func keep() { if moved { moved = false; resized?(look) } }
+    /// Closer around the frequency under the mouse.
+    private func anchor(_ p: CGPoint) -> CGFloat { deep ? aim(p).map { scale.x(FilterBank.hz($0.band)) } ?? scale.box.midX : p.x }
+
     // MARK: one curve in the hand
 
     /// The colour of the master: beside tracks, which have colours of their own, it is a light line.
@@ -851,14 +1011,15 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
     private var tops: [(at: CGPoint, hz: Double)] {
         guard held != nil, let l = grip.first, l.count == FilterBank.count else { return [] }
         return AnalyzerView.peaks(l, 5, Float(look.range)).compactMap { b in
-            let hz = FilterBank.hz(Double(b)), at = CGPoint(x: scale.x(hz), y: scale.y(Double(l[b]) + tilt(hz)))
-            return at.x >= scale.box.minX && at.x <= scale.box.maxX ? (at, hz) : nil
+            let at = put(b, Double(l[b]), picked ?? 0)
+            return inside(b) && (!large || scale.box.contains(at)) ? (at, FilterBank.hz(Double(b))) : nil
         }
     }
     private var tags: [CGRect] = []
     /// The curve a place belongs to: the one whose edge is the closest above it.
     func under(_ p: CGPoint) -> Int? {
         guard scale.box.contains(p), !differs else { return nil }
+        if deep { return find(p).flatMap { $0.number < 0 ? nil : $0.number } }                      // a snapshot cannot be held
         let hz = scale.hz(p.x), i = min(FilterBank.count - 1, max(0, Int(FilterBank.band(hz).rounded())))
         let all = (master ? [(0, picked == 0 ? grip : frame_.live)] : []) + zip(layers, frame_.layers).map { ($0.number, $0.number == picked ? grip : $1.live) }
         return all.compactMap { n, l -> (Int, CGFloat)? in
@@ -879,23 +1040,25 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         if number < 0 { return stills.firstIndex { $0.number == number }.flatMap { frame_.stills.indices.contains($0) ? one(frame_.stills[$0].energy, stills[$0].tint) : nil } }
         return layers.firstIndex { $0.number == number }.flatMap { frame_.layers.indices.contains($0) ? one(look.energy ? frame_.layers[$0].energy : frame_.layers[$0].live, layers[$0].tint) : nil }
     }
-    private func height(_ v: Float, _ band: Int) -> CGFloat { differs ? height(diff: Double(v)) : scale.y(Double(v) + tilt(FilterBank.hz(Double(band)))) }
+    private func place(_ v: Float, _ band: Int, _ number: Int) -> CGPoint { differs ? CGPoint(x: scale.x(FilterBank.hz(Double(band))), y: height(diff: Double(v))) : put(band, Double(v), number) }
     /// Where a mark is on the picture, how much it says there, and its colour; nil while its curve is not to be seen.
     func spot(_ p: Pin) -> (at: CGPoint, db: Double, tint: SIMD4<Float>)? {
         guard !scale.box.isEmpty, let c = curve(p.number, p.part), c.db.indices.contains(p.band), !c.db[p.band].isNaN, differs || Double(c.db[p.band]) > -scale.range else { return nil }
-        let x = scale.x(FilterBank.hz(Double(p.band))); guard x >= scale.box.minX, x <= scale.box.maxX else { return nil }
-        return (CGPoint(x: x, y: height(c.db[p.band], p.band)), Double(c.db[p.band]), differs ? frame_.ends[c.db[p.band] >= 0 ? 0 : 1].tint : c.tint)
+        let at = place(c.db[p.band], p.band, p.number)
+        guard inside(p.band), !large || scale.box.contains(at) else { return nil }
+        return (at, Double(c.db[p.band]), differs ? frame_.ends[c.db[p.band] >= 0 ? 0 : 1].tint : c.tint)
     }
     /// A click: marks the closest peak or dip of the closest curve; on a mark it takes that one away.
     func pin(_ p: CGPoint) {
         guard scale.box.contains(p) else { return }
         if let i = pins.firstIndex(where: { spot($0).map { hypot($0.at.x - p.x, $0.at.y - p.y) < 11 } ?? false }) { pins.remove(at: i); return }
-        let mid = Int((scale.lo + Double((p.x - scale.box.minX) / scale.box.width) * (scale.hi - scale.lo)).rounded()), reach = max(8, Int(14 / Double(scale.box.width) * (scale.hi - scale.lo)))
+        let on = find(p); if deep, on == nil { return }                    // beside the curves one turns the picture
+        let mid = on?.band ?? Int((scale.lo + Double((p.x - scale.box.minX) / scale.box.width) * (scale.hi - scale.lo)).rounded()), reach = max(8, Int(14 / Double(scale.box.width) * (scale.hi - scale.lo)))
         let all = differs ? [(diff.first?.number ?? 0, 0)] : ([0] + layers.map(\.number) + stills.map(\.number)).flatMap { [($0, 0), ($0, 1)] }
         var best: (pin: Pin, far: CGFloat)?, plain: (pin: Pin, far: CGFloat)?
-        for (n, k) in all {
+        for (n, k) in all where on == nil || on!.number == n {
             guard let c = curve(n, k)?.db, c.count == FilterBank.count else { continue }
-            func far(_ i: Int) -> CGFloat { hypot(scale.x(FilterBank.hz(Double(i))) - p.x, height(c[i], i) - p.y) }
+            func far(_ i: Int) -> CGFloat { let q = place(c[i], i, n); return hypot(q.x - p.x, q.y - p.y) }
             for i in max(6, mid - reach)...max(6, min(c.count - 7, mid + reach)) where !c[i - 6].isNaN && !c[i].isNaN && !c[i + 6].isNaN && (differs || Double(c[i]) > -scale.range) {
                 let near = c[i - 6...i + 6], top = near.max()! == c[i] && c[i] > c[i - 6] && c[i] > c[i + 6], low = near.min()! == c[i] && c[i] < c[i - 6] && c[i] < c[i + 6]
                 let f = far(i)
@@ -1080,15 +1243,15 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
     }
 
     /// The frequency the mouse points at, in the curves or in the stereo picture.
-    private var pointed: Double? {
+    var pointed: Double? {
         guard let c = cursor else { return nil }
-        if scale.box.contains(c) { return scale.hz(c.x) }
+        if scale.box.contains(c) { return deep ? aimed.map { FilterBank.hz($0.band) } : scale.hz(c.x) }
         return floor.flatMap { $0.0.contains(c) ? $0.2(c.y) : nil }
     }
 
     // MARK: letters
 
-    private static let small = NSFont.systemFont(ofSize: 10), mono = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+    private static let small = NSFont.systemFont(ofSize: 10), mono = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold), fixed = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
     private static func write(_ s: String, _ p: CGPoint, _ f: NSFont = small, _ c: NSColor = NSColor(white: 0.62, alpha: 1), align: CGFloat = 0) {
         let a = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: c]), z = a.size()
         a.draw(at: CGPoint(x: p.x - z.width * align, y: p.y))
@@ -1097,13 +1260,13 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
     private func letters() {
         let s = scale, W = AnalyzerView.self
         var last = -100.0
-        for (f, name) in AnalyzerScale.lines where !s.box.isEmpty {
+        for (f, name) in AnalyzerScale.lines where !s.box.isEmpty && !deep {
             let x = Double(s.x(f)), wide = s.hi - s.lo < 900                     // closer up every line has its name
             guard let n = name ?? (wide ? (f < 1000 ? "\(Int(f))" : "\(Int(f / 1000))k") : nil), x >= s.box.minX - 1, x <= s.box.maxX + 1, x - last > 24 else { continue }
             W.write(n, CGPoint(x: x, y: s.box.maxY + 4), align: 0.5); last = x
         }
         if !s.box.isEmpty, differs { for v in stride(from: -diffSpan, through: diffSpan, by: diffStep) { W.write((v > 0 ? "+" : "") + W.number(v, 0), CGPoint(x: s.box.minX - 6, y: min(s.box.maxY - 11, height(diff: v) - 6)), align: 1) } }
-        else if !s.box.isEmpty { for v in stride(from: 0.0, through: -s.range, by: -20) { W.write(W.number(v, 0), CGPoint(x: s.box.minX - 6, y: min(s.box.maxY - 11, s.y(v) - 6)), align: 1) } }
+        else if !s.box.isEmpty, !deep { for v in stride(from: 0.0, through: -s.range, by: -20) { W.write(W.number(v, 0), CGPoint(x: s.box.minX - 6, y: min(s.box.maxY - 11, s.y(v) - 6)), align: 1) } }
         if let r = boxes.stereo {
             let (b, place, _) = floor!
             W.write("L", CGPoint(x: b.minX, y: r.minY + 6)); W.write("Stereo", CGPoint(x: b.midX, y: r.minY + 6), align: 0.5); W.write("R", CGPoint(x: b.maxX, y: r.minY + 6), align: 1)
@@ -1180,8 +1343,13 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
         var taken: [CGRect] = []
         let bold = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
         home = nil
-        if closer, !s.box.isEmpty {
-            let t = "Whole range", w = painter.letters.width(t, bold), r = CGRect(x: s.box.maxX - w - 20, y: s.box.maxY - 26, width: w + 14, height: 20)
+        if let scene { for l in Spectrum3D.labels(scene) {
+            var c = SIMD4<Float>(0.72, 0.72, 0.72, l.opacity)
+            if case .layer(let n) = l.kind { let t = scene.layers.first { $0.number == n }?.curves.first?.color ?? AnalyzerView.light; c = SIMD4(t.x, t.y, t.z, max(0.6, l.opacity)) }
+            let w = CGFloat(l.text.count) * 6; taken.append(CGRect(x: l.at.x - w * l.align, y: l.at.y - 6, width: w, height: 12)); ink(l.text, CGPoint(x: l.at.x, y: l.at.y - 6), W.fixed, c, align: l.align)
+        } }
+        if closer || large, !s.box.isEmpty {
+            let t = closer ? "Whole range" : "Whole picture", w = painter.letters.width(t, bold), r = CGRect(x: s.box.maxX - w - 14, y: lowest + 1, width: w + 14, height: 20)
             home = r; plates.append(r); taken.append(r); ink(t, CGPoint(x: r.minX + 7, y: r.minY + 3), bold, AnalyzerView.orange)
         }
         for p in pins { if let (at, db, c) = spot(p) {
@@ -1205,8 +1373,8 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
             ink(h.name + " · held", CGPoint(x: s.box.minX + 8, y: s.box.maxY - 20), bold, AnalyzerView.white)
         }
         if look.peaks, averages, !differs, picked == nil {
-            for m in marks { guard let db = height(m), db > -s.range else { continue }; let hz = FilterBank.hz(Double(m.band)), x = s.x(hz), y = s.y(db + tilt(hz)), n = hz < 1000 ? "\(Int(hz.rounded()))" : String(format: "%.1fk", hz / 1000), r = CGRect(x: x - 16, y: y - 18, width: 32, height: 13)
-                if s.box.contains(CGPoint(x: x, y: y)) && r.minY > s.box.minY && !taken.contains(where: { $0.intersects(r) }) { taken.append(r); ink(n, CGPoint(x: x, y: r.minY), .systemFont(ofSize: 9.5, weight: .semibold), SIMD4(0.95, 0.95, 0.95, 1), align: 0.5) } }
+            for m in marks { guard let db = height(m), db > -s.range else { continue }; let hz = FilterBank.hz(Double(m.band)), at = put(m.band, db, number(m)), x = at.x, y = at.y, n = hz < 1000 ? "\(Int(hz.rounded()))" : String(format: "%.1fk", hz / 1000), r = CGRect(x: x - 16, y: y - 18, width: 32, height: 13)
+                if inside(m.band) && s.box.contains(at) && r.minY > s.box.minY && !taken.contains(where: { $0.intersects(r) }) { taken.append(r); ink(n, CGPoint(x: x, y: r.minY), .systemFont(ofSize: 9.5, weight: .semibold), SIMD4(0.95, 0.95, 0.95, 1), align: 0.5) } }
         }
         guard let c = cursor, let hz = pointed, let live = frame_.live.first else { return }
         guard s.box.contains(c) else {
@@ -1237,12 +1405,15 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
 
     private func at(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
     override func mouseMoved(with e: NSEvent) {
-        let p = at(e), g = boxes.gaps.firstIndex { $0.at.insetBy(dx: $0.at.height > $0.at.width ? -3 : 0, dy: $0.at.height > $0.at.width ? 0 : -3).contains(p) }
+        let p = at(e); showKnobs(boxes.plot.contains(p))
+        if [strip, knobs].contains(where: { !$0.isHidden && $0.frame.contains(p) }) { cursor = nil; aimed = nil; hover = nil; NSCursor.arrow.set(); stale = true; stir(); return }
+        let g = boxes.gaps.firstIndex { $0.at.insetBy(dx: $0.at.height > $0.at.width ? -3 : 0, dy: $0.at.height > $0.at.width ? 0 : -3).contains(p) }
         if g != hover { hover = g; stir() }
-        if let g { (boxes.gaps[g].at.height > boxes.gaps[g].at.width ? NSCursor.resizeLeftRight : .resizeUpDown).set() } else { (look.pick && under(p) != nil ? NSCursor.pointingHand : .arrow).set() }
+        aimed = deep && scale.box.contains(p) ? aim(p) : nil; if !scale.box.contains(p) { gripped = false }
+        if let g { (boxes.gaps[g].at.height > boxes.gaps[g].at.width ? NSCursor.resizeLeftRight : .resizeUpDown).set() } else { (look.pick && under(p) != nil ? NSCursor.pointingHand : turns(p) ? .openHand : .arrow).set() }
         cursor = g == nil && (scale.box.contains(p) || floor?.0.contains(p) == true) ? p : nil; stale = true; stir()
     }
-    override func mouseExited(with e: NSEvent) { cursor = nil; hover = nil; NSCursor.arrow.set(); stale = true; stir() }
+    override func mouseExited(with e: NSEvent) { if NSEvent.pressedMouseButtons == 0 { showKnobs(false) }; keep(); gripped = false; cursor = nil; hover = nil; NSCursor.arrow.set(); stale = true; stir() }
     override func mouseDown(with e: NSEvent) {
         mouseMoved(with: e)
         if let g = hover {
@@ -1250,10 +1421,11 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
             // what is seen now is what is moved, also where a small window has made something narrower
             var l = look; for one in AnalyzerPanes(bounds.width, bounds.height, look).list { l[keyPath: AnalyzerPanes.key(one.pane)] = Double(one.wide) }
             grab = (g, boxes.gaps[g].left == nil && boxes.gaps[g].right == nil ? at(e).y : at(e).x, l); stir()
+        } else if home?.contains(at(e)) == true { press = nil; whole(); keep()
         } else if scale.box.contains(at(e)) {
-            if home?.contains(at(e)) == true { press = nil; whole(); return }
+            gripped = deep; turning = turns(at(e))
             // the first of two clicks has set a mark that nobody wanted
-            if e.clickCount == 2 { if let u = unpinned { pins = u }; if let u = unpicked { picked = u }; unpinned = nil; unpicked = nil; press = nil; whole() } else if e.clickCount == 1 { press = at(e) }
+            if e.clickCount == 2 { if let u = unpinned { pins = u }; if let u = unpicked { picked = u }; unpinned = nil; unpicked = nil; press = nil; whole(); if deep { look.camera = .standard; moved = true; arrangeKnobs() } } else if e.clickCount == 1 { press = at(e) }
         }
     }
     /// A border as it is at the start.
@@ -1281,20 +1453,41 @@ final class AnalyzerView: MTKView, MTKViewDelegate {
             return
         }
         if let p = press, hypot(at(e).x - p.x, at(e).y - p.y) < 3 { return }
-        press = nil; guard scale.box.contains(at(e)) else { return }; scale.move(-e.deltaX); cursor = nil; text.needsDisplay = true; stale = true; stir()
+        press = nil
+        if turning { turn(e.deltaX, e.deltaY); return }
+        guard scale.box.contains(at(e)) else { return }
+        if large { let c = look.camera, b = scale.box; look.camera = c.moved(to: CGPoint(x: c.x + e.deltaX / b.width, y: c.y + e.deltaY / b.height)); moved = true; aimed = nil } else { scale.move(-e.deltaX) }
+        cursor = nil; text.needsDisplay = true; stale = true; stir()
     }
     override func mouseUp(with e: NSEvent) {
         if let p = press { press = nil; unpinned = nil; unpicked = nil; if look.pick { unpicked = .some(picked); pick(p) } else { unpinned = pins; pin(p) } }
+        turning = false; keep()
         guard grab != nil else { return }; grab = nil; resized?(look); mouseMoved(with: e) }
     override func scrollWheel(with e: NSEvent) {
         let p = at(e); guard scale.box.contains(p) else { return }
         let k: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 8
+        if e.phase.contains(.began) || (e.phase.isEmpty && e.momentumPhase.isEmpty) { across = nil }
+        if across == nil, e.scrollingDeltaX != 0 || e.scrollingDeltaY != 0 { across = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) }
         // two fingers on the way to somewhere else must not change the range: closer only with ⌘, or with a pinch
-        if e.modifierFlags.contains(.command) { scale.zoom(exp(Double(e.scrollingDeltaY * k) * 0.012), at: p.x) }
-        else if closer, abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) { scale.move(-e.scrollingDeltaX * k) } else { return }
+        if e.modifierFlags.contains(.command) { scale.zoom(exp(Double(e.scrollingDeltaY * k) * 0.012), at: anchor(p)) }
+        else if closer, deep ? across == true : abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) { scale.move(-e.scrollingDeltaX * k) }
+        // the picture in 3D: only once it has been clicked, until the mouse leaves it, and without the run-out of a trackpad
+        else if deep, gripped, e.momentumPhase.isEmpty {
+            if across == true { look.camera = look.camera.turned(by: CGSize(width: -e.scrollingDeltaX * k, height: 0)) }
+            else { look.camera.depth = min(1.5, max(0, look.camera.depth + Double(e.scrollingDeltaY * k) * 0.005)) }
+            moved = true
+        } else { return }
+        if shown { arrangeKnobs() }
         text.needsDisplay = true; stale = true; stir()
     }
-    override func magnify(with e: NSEvent) { let p = at(e); scale.zoom(1 + Double(e.magnification), at: p.x); text.needsDisplay = true; stale = true; stir() }
+    override func magnify(with e: NSEvent) {
+        let p = at(e), b = scale.box; guard boxes.plot.contains(p) else { return }
+        // in 3D the picture itself comes closer; flat it fills its room already, and the range becomes narrower
+        if deep { look.camera = look.camera.sized(look.camera.size * (1 + Double(e.magnification)), at: CGPoint(x: (p.x - b.midX) / b.width, y: (p.y - b.midY) / b.height)); moved = true; aimed = nil }
+        else { scale.zoom(1 + Double(e.magnification), at: p.x) }
+        if shown { arrangeKnobs() }
+        text.needsDisplay = true; stale = true; stir()
+    }
 
     /// So many pictures as on the screen, letters included, but without one: to measure what they cost.
     func rehearse(_ n: Int, each: () -> Void) {

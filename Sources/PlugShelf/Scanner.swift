@@ -36,6 +36,7 @@ struct Library: Codable {
     var liveDB: Bool
     var machine: String
     var roots: [String]
+    var apps: [Standalone]?      // nil: scanned by a version that did not look for them
 }
 
 final class Scanner {
@@ -114,16 +115,23 @@ final class Scanner {
             self.set { $0.done += 1 }
         }
         if cancelled { return nil }
-        saveSizeCache(sizeCache.all)
-
         set { $0.phase = "Sorting" }
         var all = results.flatMap { $0 }
         Scanner.resolveFamilies(&all)
         all.sort { ($0.display.lowercased(), $0.format) < ($1.display.lowercased(), $1.format) }
 
+        set { $0.phase = "Looking for standalone apps" }
+        let names = Dictionary(grouping: all, by: { Classify.key($0.display.isEmpty ? $0.name : $0.display) }).mapValues { Array(Set($0.map(\.vendor))).sorted() }
+        let apps = Standalone.apps().compactMap { u -> Standalone? in
+            let name = u.deletingPathExtension().lastPathComponent, id = NSDictionary(contentsOf: u.appendingPathComponent("Contents/Info.plist"))?["CFBundleIdentifier"] as? String ?? ""
+            guard let v = Standalone.maker(of: name, id: id, in: names) else { return nil }
+            return Standalone(name: name, path: u.path, vendor: v, bytes: facts(u, cache: sizeCache).bytes, bundleId: id, holds: Standalone.holdsUnit(u))
+        }.sorted { $0.name.lowercased() < $1.name.lowercased() }
+        saveSizeCache(sizeCache.all)
+
         return Library(scannedAt: Date().timeIntervalSince1970 * 1000, plugins: all,
                        proTools: Scanner.proToolsInstalled(), liveDB: live != nil,
-                       machine: Scanner.machine, roots: roots)
+                       machine: Scanner.machine, roots: roots, apps: apps)
     }
 
     private func findBundles(_ root: URL) -> [URL] {

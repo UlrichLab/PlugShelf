@@ -120,7 +120,7 @@ final class AnalyzerTests: XCTestCase {
         func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
         box.translatesAutoresizingMaskIntoConstraints = true
         // 446 with the wide edge of the own window is as much room as 420 in the tab
-        for x in [446.0, 480, 599, 601, 679, 681, 839, 841, 1100] {
+        for x in [446.0, 480, 599, 601, 689, 691, 749, 751, 879, 881, 1019, 1021, 1100] {
             box.frame = NSRect(x: 0, y: 0, width: x, height: 400); w.windowDidResize(Notification(name: NSWindow.didResizeNotification)); box.layoutSubtreeIfNeeded()
             let chips = all(box).compactMap { $0 as? AnalyzerWindow.Chip }.filter { $0.superview is NSStackView && !$0.isHidden && !$0.title.isEmpty }
             XCTAssertTrue(chips.contains { $0.title == "Pick" }, "\(x)")

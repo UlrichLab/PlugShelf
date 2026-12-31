@@ -27,7 +27,7 @@ const _rebuildLibrary = rebuild;
 rebuild = function () { _rebuildLibrary(); roleCache = null; };
 
 function chainFam(f) {
-  return { name: f.name, vendor: f.vendor, category: f.category, kind: f.kind, names: [...new Set(f.items.map(p => p.name))] };
+  return { name: f.name, vendor: f.vendor, category: f.category, kind: f.kind, names: [...new Set(f.items.map(p => p.name))], jobs: f.jobs };
 }
 
 /* Plugins left out of chains: { family: { by, at } }. "check" – it could not be opened (crash, licence, hangs): tried again after
@@ -95,7 +95,7 @@ function slotWeight(key, slot) {
   if (S.user.favs.includes(key)) w *= 2.5;
   if (slot.favor && new RegExp(slot.favor, 'i').test(f.vendor + ' ' + f.name)) w *= 4;
   if ((slot.role === 'eq' || slot.role === 'dyneq') && isTopEq(f)) w *= 3;
-  if (S.user.usage[key]) w *= 1.3;
+  w *= 1 + Math.min(2, Math.log2(1 + useCount(key)) / 3);      // often used: up to three times as likely
   return w;
 }
 
@@ -145,9 +145,32 @@ function isSubstitute(slot, f) {
   return !!(slot.device && f && !new RegExp(slot.device, 'i').test(famText(f)));
 }
 
+const DICE_FROM = [['', 'All', 'Any plugin that fits, the ones you use often a little more likely'], ['favs', 'Favourites', 'Your favourites, wherever one of them fits'],
+  ['used', 'Most used', 'What you use most of each kind'], ['rare', 'Rarely used', 'What you own but hardly ever use']];
+/** The kind of plugins the user wants (settings().dice), best first. Where none of them fits, the list stays empty and the usual choice applies. */
+function diceSort(keys) {
+  const how = settings().dice, n = useCount;
+  if (how === 'favs') return keys.filter(k => S.user.favs.includes(k));
+  if (how === 'used') return keys.filter(n).sort((a, b) => n(b) - n(a)).slice(0, 5);
+  if (how !== 'rare') return [];
+  const least = Math.min(...keys.map(n));
+  return keys.filter(k => n(k) === least);
+}
+function diceFrom(slot, exclude) {
+  // a plugin with a preset, a mid/side equalizer or a Live device is part of what the chain is
+  if (!settings().dice || slot.live || slot.core || (slot.macros || []).some(m => /^(Mid|Side) /.test(m))) return null;
+  // an older version that is a favourite or in use is meant; of the others only the newest
+  const may = l => (settings().dice === 'rare' ? newestOnly : x => x)(l.filter(k => S.famBy.has(k) && !exclude.has(k) && (!slot.only || new RegExp(slot.only, 'i').test(famText(S.famBy.get(k))))));
+  for (const l of [deviceMatches(slot), roleIndex()[slot.role] || []]) { const hit = diceSort(may(l)); if (hit.length) return hit[Math.floor(Math.random() * hit.length)]; }
+  return null;
+}
+const diceSwitch = () => `<div class="seg dicefrom" role="group" aria-label="Plugins the dice take">${DICE_FROM.map(([k, l, tip]) => `<button data-dicefrom="${k}" class="${(settings().dice || '') === k ? 'on' : ''}" aria-pressed="${(settings().dice || '') === k}" title="${tip}">${l}</button>`).join('')}</div>`;
+
 /** A random plugin for a slot, weighted towards plugins made for the job; avoids `exclude`.
     A slot that names hardware takes an emulation of it whenever there is one. */
 let pickForSlot = function (slot, exclude) {
+  const from = diceFrom(slot, exclude);
+  if (from) return from;
   // a stock chain: the Live device it was made for, or (rolled again) another one of its kind
   if (slot.live) {
     const meant = stockKey(slot.live), fit = stockFor(slot.role);
@@ -504,6 +527,7 @@ function renderChains(animate = false) {
       <button class="btn" id="undoChain" ${C.history.length ? '' : 'disabled'} title="Previous chain">↶ Back</button>
       ${newChainButton(list)}
       <button class="btn dicebtn" id="rollPlugins" title="Same modules, each gets another plugin of its kind">${DICE}Roll plugins</button>
+      ${diceSwitch()}
       <button class="btn" id="addSlot" title="Add a module at the end">+ Module</button>
       <button class="btn" id="addPath" ${pathsOf(ch).length < PATH_MAX && ch.slots.some(s => s.role !== 'inst') ? '' : 'disabled'} title="${pathsOf(ch).length ? 'One more path next to the others' : 'Runs the effects next to the untouched signal, each with its own level'}">+ Path</button>
       <span class="bsep"></span>${list ? stageButtons() : ''}
@@ -891,8 +915,7 @@ function outDlg() {
 function openPicker(i, ch = C.chain, done = null) {
   const s = ch.slots[i];
   const idx = roleIndex();
-  const byName = (a, b) => a.name.localeCompare(b.name, 'de');
-  const fits = (idx[s.role] || []).map(k => S.famBy.get(k)).filter(Boolean).sort(byName);
+  const fits = (idx[s.role] || []).map(k => S.famBy.get(k)).filter(Boolean).sort(mostUsed);
   // The same kind of device first: emulations of the named hardware, plugins of the slot's style
   // (another preamp for a preamp, another opto compressor for an opto) and models of the same original.
   // a saved chain keeps the style it was made with; take the template's current one when it still exists
@@ -907,9 +930,9 @@ function openPicker(i, ch = C.chain, done = null) {
   // EQ slots: the newest Pro-Q and the Weiss EQs always at the top
   // Live's own devices of this kind: first in a stock chain, last in the others
   const liveF = stockFor(s.role).map(k => S.famBy.get(k));
-  const topF = s.role === 'eq' || s.role === 'dyneq' ? S.fams.filter(f => isTopEq(f) && f.loadable && showable(f) && f.items.some(p => p.format === 'VST3' && usable(p))).sort(byName) : [];
+  const topF = s.role === 'eq' || s.role === 'dyneq' ? S.fams.filter(f => isTopEq(f) && f.loadable && showable(f) && f.items.some(p => p.format === 'VST3' && usable(p))).sort(mostUsed) : [];
   const top = new Set(topF.map(f => f.key));
-  const sameF = (s.device && !s.live ? [] : [...same]).filter(k => !top.has(k)).map(k => S.famBy.get(k)).filter(Boolean).sort(byName);
+  const sameF = (s.device && !s.live ? [] : [...same]).filter(k => !top.has(k)).map(k => S.famBy.get(k)).filter(Boolean).sort(mostUsed);
   // what the chain names first, then the closest kinds as second and third choice
   const hw = s.device && !s.live ? newestOnly(deviceMatches(s)).filter(k => !top.has(k)) : [], ranked = new Set([...hw, ...top]);
   const closest = s.device && !s.live ? [...deviceMatches(s), ...(standInTiers(s)[0] || [])] : [];
@@ -939,12 +962,12 @@ function openPicker(i, ch = C.chain, done = null) {
     }
     if (all) {
       const src = S.fams.filter(f => f.loadable && showable(f) && (s.role === 'inst' ? f.kind === 'inst' : f.kind !== 'inst') && (f.items.some(p => p.format === 'VST3' && usable(p)) || STOCK_RACK.has(f.key)));
-      return src.filter(hit).slice(0, 300).map(row).join('') || '<div class="hint">Nothing found.</div>';
+      return src.filter(hit).sort(mostUsed).slice(0, 300).map(f => row(f, jobLabel(f.jobs?.[0]))).join('') || '<div class="hint">Nothing found.</div>';
     }
     const t = topF.filter(hit), a = sameF.filter(hit), b = rest.filter(hit);
     const lv = liveF.filter(hit), live = lv.length ? `<div class="pkh">Live’s own devices · ${lv.length}</div>${lv.map(row).join('')}` : '';
     const head = (s.live ? live : '') + (t.length ? `<div class="pkh">Your top EQs · ${t.length}</div>${t.map(row).join('')}` : '')
-      + choices.map(([n, l]) => { const h = l.map(k => S.famBy.get(k)).filter(hit); return h.length ? `<div class="pkh">${esc(n)} · ${h.length}</div>${h.map(row).join('')}` : ''; }).join(''), tail = s.live ? '' : live;
+      + choices.map(([n, l]) => { const h = l.map(k => S.famBy.get(k)).filter(hit).sort(mostUsed); return h.length ? `<div class="pkh">${esc(n)} · ${h.length}</div>${h.map(row).join('')}` : ''; }).join(''), tail = s.live ? '' : live;
     if (!sameF.length) return head + (b.length && head ? `<div class="pkh">More: ${esc(roleName)} · ${b.length}</div>` : '') + b.map(row).join('') + tail || '<div class="hint">Nothing found.</div>';
     return head + (a.length ? `<div class="pkh">Same kind · ${a.length}</div>${a.map(row).join('')}` : '')
       + (b.length ? `<div class="pkh">More: ${esc(roleName)} · ${b.length}</div>${b.map(row).join('')}` : '') + tail
@@ -1049,6 +1072,7 @@ function bindChains() {
     if (!t) return;
     if (t.dataset.level) return chooseLevel(t.dataset.level, t.dataset.id);
     if (t.id === 'rollPlugins') return rollPlugins();
+    if (t.dataset.dicefrom != null) { settings().dice = t.dataset.dicefrom; saveUser(); return rollPlugins(); }
     if (t.id === 'rollChain') return rollChain();
     if (t.id === 'undoChain') return undoChain();
     if (t.id === 'showOut') return outDlg();

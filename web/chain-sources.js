@@ -72,14 +72,15 @@ function chainProof(t) {
 }
 
 /** Hardware people look for; matched on the names of a chain's modules. */
-const CHAIN_DEVICES = [
-  ['Urei 1176', /1176/i], ['Teletronix LA-2A / LA-3A', /la-?[23]a/i], ['Tube-Tech CL 1B', /cl ?1b/i], ['Distressor', /distressor/i], ['dbx 160', /dbx 16\d/i], ['Alesis 3630', /3630/i],
-  ['Fairchild 660 / 670', /fairchild/i], ['Manley Vari-Mu', /vari(able)?-?mu/i], ['Neve 33609 / 2254', /33609|2254/i], ['SSL bus compressor', /ssl.*(bus|comp|buss)/i], ['API 2500', /api 2500/i], ['Shadow Hills', /shadow hills/i],
-  ['Neve 1073 / 1084 preamp', /1073|1084|neve (preamp|console)/i], ['UA 610', /\b610\b/i], ['Avalon VT-737', /avalon|vt-737/i], ['SSL channel', /ssl (4000|channel|eq)/i], ['API EQ / console', /api (550|560|console|vision|pre)/i],
-  ['Pultec', /pultec|eqp/i], ['Manley Massive Passive', /massive passive/i], ['Maag EQ4', /maag/i], ['Weiss', /weiss/i], ['Sontec', /sontec/i],
-  ['Studer / Ampex tape', /studer|ampex|atr-?102/i], ['Culture Vulture', /culture vulture/i], ['SansAmp', /sansamp/i], ['Roland Space Echo', /re-201|space echo|galaxy/i], ['Eventide Harmonizer', /h3000|h910|h8000|harmonizer/i],
-  ['Lexicon', /lexicon/i], ['EMT plate', /\bemt\b/i], ['AMS RMX16', /rmx ?16/i], ['FabFilter', /fabfilter|pro-[qlc]\b/i], ['iZotope Ozone', /ozone/i], ['soothe', /soothe/i],
-];
+/** [name, pattern, kind] */
+const CHAIN_DEVICES = Object.entries({
+  'Compressors': [['Urei 1176', /1176/i], ['Teletronix LA-2A / LA-3A', /la-?[23]a/i], ['Tube-Tech CL 1B', /cl ?1b/i], ['Distressor', /distressor/i], ['dbx 160', /dbx 16\d/i], ['Alesis 3630', /3630/i], ['Fairchild 660 / 670', /fairchild/i], ['Manley Vari-Mu', /vari(able)?-?mu/i], ['Neve 33609 / 2254', /33609|2254/i], ['SSL bus compressor', /ssl.*(bus|comp|buss)/i], ['API 2500', /api 2500/i], ['Shadow Hills', /shadow hills/i]],
+  'Preamps & channels': [['Neve 1073 / 1084 preamp', /1073|1084|neve (preamp|console)/i], ['UA 610', /\b610\b/i], ['Avalon VT-737', /avalon|vt-737/i], ['SSL channel', /ssl (4000|channel|eq)/i], ['API EQ / console', /api (550|560|console|vision|pre)/i]],
+  'EQs': [['Pultec', /pultec|eqp/i], ['Manley Massive Passive', /massive passive/i], ['Maag EQ4', /maag/i], ['Weiss', /weiss/i], ['Sontec', /sontec/i]],
+  'Tape & drive': [['Studer / Ampex tape', /studer|ampex|atr-?102/i], ['Culture Vulture', /culture vulture/i], ['SansAmp', /sansamp/i]],
+  'Reverb, delay & pitch': [['Roland Space Echo', /re-201|space echo|galaxy/i], ['Eventide Harmonizer', /h3000|h910|h8000|harmonizer/i], ['Lexicon', /lexicon/i], ['EMT plate', /\bemt\b/i], ['AMS RMX16', /rmx ?16/i]],
+  'Software': [['FabFilter', /fabfilter|pro-[qlc]\b/i], ['iZotope Ozone', /ozone/i], ['soothe', /soothe/i]],
+}).flatMap(([kind, l]) => l.map(d => [...d, kind]));
 
 /** A name for favourites that survives an update of the Console presets. */
 const chainKey = t => (t.uaGroup ? `ua:${t.uaGroup}/${t.name}` : t.id);

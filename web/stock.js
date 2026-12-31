@@ -61,10 +61,10 @@ function addStockFams() {
     const [main, ...also] = stockCats(d.name, d.kind);
     const f = {
       key, items: [], name: d.name, vendor: 'Ableton', kind: d.kind, stock: true,
-      category: o.category || main, also: o.also || (o.category ? [] : also),
+      category: o.category || main, also: o.also || (o.category ? [] : also), jobs: d.kind === 'fx' ? pluginJobs([d.name], 'Ableton', 'fx', null, o.jobs).jobs : [],
       formats: ['Live'], bytes: 0, mtime: 0, loadable: true,
     };
-    f.hay = [f.name, 'ableton live stock', cat(f.category).label, f.category, ...f.also.map(x => cat(x).label), KIND_NAME[f.kind], S.user.notes?.[key] || ''].join(' ').toLowerCase();
+    f.hay = [f.name, 'ableton live stock', ...f.jobs.map(jobLabel), cat(f.category).label, f.category, ...f.also.map(x => cat(x).label), KIND_NAME[f.kind], S.user.notes?.[key] || ''].join(' ').toLowerCase();
     S.fams.push(f);
     S.famBy.set(key, f);
   }
@@ -73,9 +73,9 @@ function addStockFams() {
   for (const d of S.max) {
     const key = 'm4l:' + d.name.toLowerCase(), o = ov[key] || {};
     if (live.has(d.name.toLowerCase()) && d.pack) continue;
-    const f = { key, items: [], name: d.name, vendor: d.vendor, kind: o.kind || d.kind, stock: true, max: true, path: d.path, category: o.category || stockCats('', d.kind)[0], also: o.also || [],
+    const f = { key, items: [], name: d.name, vendor: d.vendor, kind: o.kind || d.kind, stock: true, max: true, path: d.path, category: o.category || stockCats('', d.kind)[0], also: o.also || [], jobs: (d.kind === 'fx' ? o.jobs || jobsFromName(d.name) : null) || [],
       formats: ['Max'], bytes: 0, mtime: d.mtime, loadable: true };
-    f.hay = [f.name, f.vendor, 'max for live m4l', cat(f.category).label, f.category, ...f.also.map(x => cat(x).label), KIND_NAME[f.kind], S.user.notes?.[key] || ''].join(' ').toLowerCase();
+    f.hay = [f.name, f.vendor, 'max for live m4l', ...f.jobs.map(jobLabel), cat(f.category).label, f.category, ...f.also.map(x => cat(x).label), KIND_NAME[f.kind], S.user.notes?.[key] || ''].join(' ').toLowerCase();
     S.fams.push(f);
     S.famBy.set(key, f);
   }

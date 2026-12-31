@@ -18,8 +18,9 @@ Python, Node.js, npm, and Homebrew are not used by the build.
 ditto --noextattr build/PlugShelf.app /Applications/PlugShelf.app
 ```
 
-`build.sh` produces a universal Apple Silicon and Intel application at `build/PlugShelf.app`. It uses an Apple
-Development or Developer ID certificate when one is available and otherwise applies an ad-hoc signature.
+`build.sh` produces a universal Apple Silicon and Intel application at `build/PlugShelf.app`. It is signed
+with the project’s certificate “PlugShelf” if the keychain has it, else with an Apple Development or Developer ID
+certificate, else ad hoc.
 
 To run only the local server and open the page in a normal browser during development:
 
@@ -54,8 +55,8 @@ Ableton Live versions and third-party plugins.
 3. Commit and push.
 4. Run `./scripts/release.sh --dry-run`, read the notes it prints, then run `./scripts/release.sh`.
 
-`release.sh` takes the release notes from `CHANGELOG.md` and stops if the version has no section there. It builds with an
-ad-hoc signature, verifies the ZIP and publishes it. Installed copies only see a published release with a `-mac.zip`
+`release.sh` takes the release notes from `CHANGELOG.md` and stops if the version has no section there. It signs with
+the project’s certificate “PlugShelf” (`PROJECT_ID` in `build.sh`), verifies the ZIP and publishes it. Installed copies only see a published release with a `-mac.zip`
 file; a push alone does not notify anyone.
 
 ## Runtime dependency model
@@ -103,7 +104,11 @@ file; a push alone does not notify anyone.
 
 ## Signing and distribution
 
-An ad-hoc-signed build runs after the user approves it in macOS Privacy & Security, but a public release should
+Releases carry a self-signed certificate that names only “PlugShelf”. macOS ties permissions such as Accessibility to it, so
+they survive an update; with an ad-hoc signature every version is a new app to macOS. The private key lies only in the
+maintainer’s keychain and never belongs in the repository.
+
+Such a build runs after the user approves it in macOS Privacy & Security, but a public release should
 ideally be signed with a **Developer ID Application** certificate and notarized by Apple. Notarization removes the
 manual first-launch workaround and gives users a normal Gatekeeper experience.
 

@@ -73,14 +73,15 @@ const cat = c => CATS[c] || CATS.Other;
 const svg = (body, cls = '') => `<svg viewBox="0 0 24 24" class="${cls}">${body}</svg>`;
 const FMT_LABEL = { VST3: 'VST3', VST: 'VST2', AU: 'AU', CLAP: 'CLAP', AAX: 'AAX', DSP: 'DSP', ENGINE: 'UADx' };
 const KIND_NAME = { inst: 'Instrument', fx: 'Effect', midi: 'MIDI effect' };
-const SORTS = [['name', 'Name'], ['vendor', 'Maker'], ['cat', 'Category'], ['used', 'Most loaded'], ['recent', 'Recently loaded'], ['new', 'Newly installed'], ['size', 'Size']];
+const SORTS = [['name', 'Name'], ['vendor', 'Maker'], ['cat', 'Category'], ['used', 'Most used'], ['recent', 'Recently loaded'], ['new', 'Newly installed'], ['size', 'Size']];
 
 /* ---------- state ---------- */
 const S = {
   lib: null, user: null, info: null,
   fams: [], famBy: new Map(), list: [],
   view: 'lib',
-  f: { q: '', kind: 'all', cat: null, maker: null, formats: new Set(), coll: null, sort: 'name' },
+  f: { q: '', kind: 'all', cat: null, maker: null, formats: new Set(), coll: null, sort: 'used', job: null },
+  know: { used: {}, knobs: {} },     // Live's use counts and what knobs tell (Knowledge.swift)
   makerQ: '', makersAll: false,
   sel: 0,
   kbd: false,             // show the selected card only once the keyboard is used
@@ -111,11 +112,11 @@ const ago = t => {
   return d === 1 ? 'yesterday' : `${d} days ago`;
 };
 const settings = () => S.user.settings;
-const prefer = () => { const p = settings().prefer || ['VST3', 'AU', 'VST', 'CLAP']; return [...p, ...['VST3', 'AU', 'VST', 'CLAP'].filter(x => !p.includes(x))]; };
+const prefer = () => [...new Set([...settings().prefer || [], 'VST3', 'AU', 'VST'])].filter(x => x !== 'CLAP');
 const fmtRank = f => { const i = prefer().indexOf(f); return i < 0 ? 9 : i; };
 const native = p => !p.archs?.length || p.archs.includes('arm64') || S.lib?.machine !== 'arm64';
-/** A plugin file PlugShelf may use: intact, not AAX, runs natively on this Mac, and Live did not reject it. */
-const usable = p => p.status === 'ok' && p.format !== 'AAX' && native(p) && !p.liveFailed;
+/** A plugin file PlugShelf may use: intact, not AAX or CLAP (Live loads neither), runs natively on this Mac, and Live did not reject it. */
+const usable = p => p.status === 'ok' && !['AAX', 'CLAP'].includes(p.format) && native(p) && !p.liveFailed;
 
 /* ---------- own categories ---------- */
 const CUSTOM_HUES = [12, 48, 95, 160, 200, 250, 290, 330];
@@ -161,20 +162,37 @@ function rebuild() {
       key, items,
       name: o.name || b.display || b.name,
       vendor: b.vendor || 'Unknown',
-      kind: o.kind || b.kind,
-      category: o.category || fixCategory(o.name || b.display || b.name, b.category)[0],
-      also: o.also || (o.category ? [] : fixCategory(o.name || b.display || b.name, b.category).slice(1)),
-      formats: [...new Set(items.map(p => p.format))].sort((x, y) => fmtRank(x) - fmtRank(y)),
+      ...sortPlugin(o.name || b.display || b.name, items, b, o, S.know.knobs[key]),
+      formats: [...new Set(items.map(p => p.format))].filter((x, i, l) => x !== 'CLAP' || l.length === 1).sort((x, y) => fmtRank(x) - fmtRank(y)),
       bytes: [...paths.values()].reduce((s, x) => s + x, 0),
       mtime: Math.max(...items.map(p => p.mtime || 0)),
     };
     f.loadable = items.some(usable);
-    f.hay = [f.name, f.vendor, cat(f.category).label, f.category, ...f.also.map(x => cat(x).label), KIND_NAME[f.kind], ...f.formats.map(x => FMT_LABEL[x]), ...new Set(items.map(p => p.name)), S.user.notes?.[key] || ''].join(' ').toLowerCase();
+    f.hay = [f.name, f.vendor, ...f.jobs.map(jobLabel), cat(f.category).label, f.category, ...f.also.map(x => cat(x).label), KIND_NAME[f.kind], ...f.formats.map(x => FMT_LABEL[x]), ...new Set(items.map(p => p.name)), S.user.notes?.[key] || ''].join(' ').toLowerCase();
     S.fams.push(f);
     S.famBy.set(key, f);
   }
   if (typeof addStockFams === 'function') addStockFams();
   $('#tLib').textContent = S.fams.filter(f => showable(f) && !f.stock).length;
+}
+
+/** What is known about use on this Mac: Live's own count or the loads from here, whichever is higher. */
+const useCount = k => Math.max(S.know.used[k] || 0, S.user.usage[k] || 0);
+const mostUsed = (a, b) => useCount(b.key) - useCount(a.key) || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
+async function loadKnowledge(read) {
+  let r;
+  try { r = read ? await api.post('/api/knobs', { family: read }) : await api.get('/api/knowledge'); } catch { return; }
+  if (!r?.used || !S.user) return;
+  S.know = r;
+  rebuild();
+  if (S.view === 'lib') renderLib();
+}
+/** An effect nobody knows and whose name says nothing: its knobs may tell. Tried once per start, when the plugin is looked at. */
+const askedKnobs = new Set();
+function askKnobs(f) {
+  if (f.stock || f.kind !== 'fx' || f.jobs.length || askedKnobs.has(f.key) || !f.items.some(p => p.format === 'VST3' && usable(p))) return;
+  askedKnobs.add(f.key);
+  loadKnowledge(f.key).then(() => { if (S.drawer?.key === f.key && S.famBy.get(f.key)?.jobs.length) renderDrawer(); });
 }
 
 const showable = f => settings().showAAX || f.formats.some(x => x !== 'AAX');
@@ -184,7 +202,7 @@ const hostable = f => f.items.some(p => p.status === 'ok' && (p.format === 'VST3
 
 /** The plugin to load for a family: preferred format first, native before Intel-only, Stereo before Mono. */
 function pickItem(f, format, name) {
-  const order = format ? [format] : prefer();
+  const order = format && format !== 'CLAP' ? [format] : prefer();      // racks saved earlier may still say CLAP
   const variant = p => (/stereo/i.test(p.name) ? 0 : /mono/i.test(p.name) ? 2 : 1) * 1000 + p.name.length;
   // Only versions that run on this Mac and that Live accepts; VST3 first unless Setup says otherwise.
   for (const fmt of order) {
@@ -214,8 +232,10 @@ function passes(f, skip = '') {
     const c = u.collections.find(x => x.id === F.coll.slice(2));
     if (!c || !c.items.includes(f.key)) return false;
   }
+  if (F.coll?.startsWith('l:') && !lcOf(F.coll)?.keys.has(f.key)) return false;
   if (F.kind !== 'all' && f.kind !== F.kind) return false;
   if (skip !== 'cat' && F.cat && f.category !== F.cat && !f.also?.includes(F.cat)) return false;
+  if (skip !== 'cat' && skip !== 'job' && F.job && F.cat && !f.jobs?.includes(F.job)) return false;
   if (skip !== 'maker' && F.maker && f.vendor !== F.maker) return false;
   if (F.formats.size && !f.formats.some(x => F.formats.has(x))) return false;
   if (F.q && score(f) <= 0) return false;
@@ -237,7 +257,7 @@ function score(f, text = S.f.q) {
     else if (f.vendor.toLowerCase().startsWith(t)) s += 12;
     else s += 4;
   }
-  return s + (S.user.usage[f.key] || 0) * 0.01;
+  return s + Math.min(useCount(f.key), 100) * 0.1;
 }
 
 function sorted(list) {
@@ -248,12 +268,12 @@ function sorted(list) {
     name,
     vendor: (a, b) => a.vendor.localeCompare(b.vendor, 'en', { sensitivity: 'base' }) || name(a, b),
     cat: (a, b) => cat(a.category).label.localeCompare(cat(b.category).label, 'en') || name(a, b),
-    used: (a, b) => (u.usage[b.key] || 0) - (u.usage[a.key] || 0) || name(a, b),
+    used: mostUsed,
     recent: (a, b) => (u.lastUsed[b.key] || 0) - (u.lastUsed[a.key] || 0) || name(a, b),
     new: (a, b) => b.mtime - a.mtime || name(a, b),
     size: (a, b) => b.bytes - a.bytes || name(a, b),
   }[by] || name;
-  if (S.f.coll?.startsWith('c:') && by === 'name') {
+  if (S.f.coll?.startsWith('c:') && (by === 'name' || !settings().sort)) {
     // a collection keeps the order its plugins were added in
     const c = u.collections.find(x => x.id === S.f.coll.slice(2));
     if (c) return list.sort((a, b) => c.items.indexOf(a.key) - c.items.indexOf(b.key));
@@ -291,7 +311,7 @@ function cardHTML(f, i, extra = '') {
   <div class="face">
     <div class="fv">${esc(f.vendor)}</div>
     <div class="fn">${esc(f.name)}</div>
-    <div class="ff"><span class="fc">${svg(c.i)}${esc(c.label)}</span><span class="fmts">${fm.map(x => `<b>${FMT_LABEL[x]}</b>`).join('')}</span></div>
+    <div class="ff"><span class="fc">${svg(c.i)}${esc(jobLabel(f.jobs?.[0]) || c.label)}</span><span class="fmts">${fm.map(x => `<b>${FMT_LABEL[x]}</b>`).join('')}</span></div>
     ${svg(c.i, 'wm')}
     <i class="led ${f.kind}" title="${KIND_NAME[f.kind]}"></i>
     ${favSvg}
@@ -339,19 +359,21 @@ function renderLib() {
   else if (F.coll === 'max') title = 'Max for Live';
   else if (F.coll === 'hidden') title = 'Hidden';
   else if (F.coll?.startsWith('c:')) title = S.user.collections.find(x => x.id === F.coll.slice(2))?.name || 'Collection';
-  const sub = [F.cat && cat(F.cat).label, F.maker].filter(Boolean);
+  else if (lcOf(F.coll)) title = lcOf(F.coll).name;
+  const sub = [F.cat && (F.job ? jobLabel(F.job) : cat(F.cat).label), F.maker].filter(Boolean);
   if (sub.length) title += ' · ' + sub.join(' · ');
   if (F.q) title = `Search “${F.q}”`;
   $('#title').textContent = title;
-  $('#count').textContent = `${list.length} ${list.length === 1 ? 'plugin' : 'plugins'}`;
+  const more = liveCollItems(), total = list.length + more.length;
+  $('#count').textContent = lcOf(F.coll) ? `${total} ${total === 1 ? 'item' : 'items'}` : `${list.length} ${list.length === 1 ? 'plugin' : 'plugins'}`;
 
-  const fmts = ['VST3', 'AU', 'VST', 'CLAP', ...(settings().showAAX ? ['AAX'] : [])];
+  const fmts = ['VST3', 'AU', 'VST', ...(settings().showAAX ? ['AAX'] : [])];
   $('#fmts').innerHTML = fmts.map(x => `<button class="chip${F.formats.has(x) ? ' on' : ''}" data-f="${x}">${FMT_LABEL[x]}</button>`).join('');
   $('#sort').innerHTML = SORTS.map(([k, l]) => `<option value="${k}"${k === F.sort ? ' selected' : ''}>${l}</option>`).join('');
-  $('#zoom').value = settings().zoom || 190;
+  zoomSync();
 
   // most-loaded shelf on the plain "all" view
-  const top = Object.entries(S.user.usage).sort((a, b) => b[1] - a[1]).map(([k]) => S.famBy.get(k)).filter(f => f && showable(f) && !S.user.hidden.includes(f.key)).slice(0, 10);
+  const top = F.sort === 'used' ? [] : S.fams.filter(f => useCount(f.key) && showable(f) && !S.user.hidden.includes(f.key)).sort(mostUsed).slice(0, 10);
   const plain = !F.q && !F.coll && !F.cat && !F.maker && !F.formats.size && F.kind === 'all';
   $('#shelfWrap').hidden = !(plain && top.length >= 3);
   if (!$('#shelfWrap').hidden) $('#shelf').innerHTML = top.map(f => cardHTML(f, -1)).join('');
@@ -361,8 +383,8 @@ function renderLib() {
     const head = grouped && (i === 0 || list[i - 1].category !== f.category)
       ? `<div class="grp" style="--h:${cat(f.category).hue}"><i class="dot"></i>${esc(cat(f.category).label)}<span>${list.filter(x => x.category === f.category).length}</span></div>` : '';
     return head + cardHTML(f, i);
-  }).join('');
-  if (!list.length) {
+  }).join('') + liveCollCards(more) + (F.q ? '' : liveCollRest());
+  if (!total) {
     if (F.q) showEmpty(`<h3>Nothing found for “${esc(F.q)}”</h3><p>Try another spelling, or clear the filters in the sidebar.</p>`);
     else if (F.coll === 'favs') showEmpty('<h3>No favourites yet</h3><p>Hover a tile and click ☆ – or drag it onto “Favourites”.</p>');
     else if (F.coll?.startsWith('c:')) showEmpty('<h3>This collection is empty</h3><p>Drag tiles onto the collection’s name in the sidebar.</p>');
@@ -416,6 +438,7 @@ function renderSide() {
   for (const c of u.collections) {
     h += `<button class="item${F.coll === 'c:' + c.id ? ' on' : ''}" data-coll="c:${c.id}" data-drop="c:${c.id}" data-cmenu="${c.id}">${svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>')}<span class="t">${esc(c.name)}</span><span class="n">${c.items.filter(k => S.famBy.has(k)).length}</span></button>`;
   }
+  h += liveCollSide();
   h += `<h4><span>Racks</span><button class="link" id="newRack" title="New rack">+</button></h4>`;
   if (!u.racks.length) h += '<div class="hint">A chain of plugins that goes onto the track in this order with one click.</div>';
   for (const r of u.racks) {
@@ -436,8 +459,9 @@ function renderSide() {
   for (const f of S.fams) if (passes(f, 'cat')) for (const c of [f.category, ...(f.also || [])]) cc[c] = (cc[c] || 0) + 1;
   h += '<h4><span>Categories</span><button class="link" id="newCat" title="Add your own category">+</button></h4>';
   for (const k of Object.keys(CATS)) {
-    if (!cc[k] && F.cat !== k && !CATS[k].own) continue;
-    h += `<button class="item${F.cat === k ? ' on' : ''}" data-cat="${k}"${CATS[k].own ? ` data-owncat="${k}"` : ''} style="--h:${CATS[k].hue}"><i class="dot"></i><span class="t">${CATS[k].label}</span><span class="n">${cc[k] || 0}</span></button>`;
+    if (!cc[k] && F.cat !== k && !CATS[k].own && !S.dragKey) continue;
+    h += `<button class="item${F.cat === k ? ' on' : ''}" data-cat="${k}" data-drop="k:${k}"${CATS[k].own ? ` data-owncat="${k}"` : ''} style="--h:${CATS[k].hue}"><i class="dot"></i><span class="t">${CATS[k].label}</span><span class="n">${cc[k] || 0}</span></button>`;
+    if (F.cat === k) h += jobSide();
   }
 
   // makers
@@ -457,6 +481,56 @@ function renderSide() {
   side.innerHTML = h;
   side.scrollTop = scroll;
   if (hadFocus) { const m = $('#makerQ'); m.focus(); m.setSelectionRange(m.value.length, m.value.length); }
+}
+
+/** A tile was dropped on a category. Your choice goes before everything PlugShelf knows, in the library and in the chains. */
+function dropOnCat(key, k, x, y) {
+  const f = S.famBy.get(key), jobs = Object.keys(JOBS).filter(j => JOBS[j][1] === k && !JOBS[j][3]);
+  if (!f) return;
+  const o = (S.user.overrides[key] ||= {}), other = f.kind === 'fx' && !f.jobs.some(j => JOBS[j][1] === k), meta = ['Mastering', 'Creative', 'Utility'].includes(k), ask = other && jobs.length > 1 && !(meta && f.jobs.length);
+  o.category = k; delete o.also;
+  // a limiter in Mastering stays a limiter; a "limiter" that belongs to the reverbs was not one
+  if (other && jobs.length && !meta) o.jobs = ask ? [] : jobs;
+  saveUser(); rebuild(); renderLib(); renderDrawer();
+  toast(`${f.name} → ${CATS[k].label}`, 'ok');
+  if (ask) menu(x, y, [{ label: 'What does it do?', disabled: true }, '-', ...jobs.map(j => ({ label: jobLabel(j), fn: () => setJob(key, j) }))]);
+}
+function setJob(key, j) {
+  const o = (S.user.overrides[key] ||= {});
+  o.jobs = [j]; o.category = JOBS[j][1]; delete o.also;
+  saveUser(); rebuild(); renderLib(); renderDrawer();
+  toast(`${S.famBy.get(key)?.name} → ${jobLabel(j)}`, 'ok');
+}
+
+/** Dragging a tile onto a track in Live: the app adds the plugin as a file to the drag. Looked up when the button goes down, so it is there when the drag begins. */
+const dragFiles = new Map();
+const canDragOut = () => !!window.webkit?.messageHandlers?.win && !!window.__plugshelfApp;
+async function findDragFile(key) {
+  const f = S.famBy.get(key);
+  dragFiles.delete(key);
+  if (!canDragOut() || !f) return;
+  if (f.path) return void dragFiles.set(key, f.path);
+  if (!f.items.length) return;
+  const r = await api.get('/api/drag?family=' + encodeURIComponent(key)).catch(() => null);
+  if (r?.can) dragFiles.set(key, r.path || '');
+}
+function dragToLive(key) {
+  if (canDragOut()) webkit.messageHandlers.win.postMessage('file:' + (dragFiles.get(key) || ''));
+}
+/** Let go outside of PlugShelf, but there was no file yet: get it now, so that the next time works. */
+async function dragMissed(key) {
+  const f = S.famBy.get(key);
+  toast(`Preparing ${f.name} for dragging into Live …`, '');
+  const r = await api.post('/api/drag', { family: key }).catch(() => null);
+  toast(r?.path ? `${f.name} is ready. Drag it again.` : `${f.name} could not be opened for this. A click loads it onto the selected track.`, r?.path ? 'ok' : 'err');
+}
+
+/** Under the open category: what its plugins really do (compressor, limiter, gate …). */
+function jobSide() {
+  const n = {};
+  for (const f of S.fams) if (passes(f, 'job')) for (const j of f.jobs || []) if (JOBS[j][1] === S.f.cat || S.f.job === j) n[j] = (n[j] || 0) + 1;
+  const l = Object.entries(n).sort((a, b) => b[1] - a[1]);
+  return l.length < 2 && !S.f.job ? '' : l.map(([j, x]) => `<button class="item sub${S.f.job === j ? ' on' : ''}" data-job="${j}" data-drop="j:${j}"><span class="t">${jobLabel(j)}</span><span class="n">${x}</span></button>`).join('');
 }
 
 /* ---------- drawer: details / rack ---------- */
@@ -503,7 +577,8 @@ function famOriginal(f) {
 
 function renderInfo(d, f) {
   if (!f) { S.drawer = null; d.hidden = true; return; }
-  const u = S.user, c = cat(f.category), fav = u.favs.includes(f.key);
+  const u = S.user, c = cat(f.category), fav = u.favs.includes(f.key), used = useCount(f.key);
+  askKnobs(f);
   const rows = f.items.slice().sort((a, b) => fmtRank(a.format) - fmtRank(b.format) || a.name.localeCompare(b.name)).map(p => {
     const tags = [archLabel(p), p.status !== 'ok' ? `<span class="tag err">${esc(p.issue || 'broken')}</span>` : '', p.liveFailed ? '<span class="tag warn">Live: failed</span>' : '', p.inLive === false ? '<span class="tag warn">not in Live</span>' : ''].join('');
     const canLoad = usable(p);
@@ -524,10 +599,12 @@ function renderInfo(d, f) {
       <dt>Category</dt><dd><details class="catpick"><summary>${esc(cat(f.category).label)}${f.also?.length ? ` <small>+${f.also.length}</small>` : ''}</summary>
         <div class="catlist">${Object.keys(CATS).map(k => `<label class="check"><input type="checkbox" data-catbox="${k}" ${k === f.category || f.also?.includes(k) ? 'checked' : ''}>${esc(CATS[k].label)}${k === f.category ? ' <small>main</small>' : ''}</label>`).join('')}</div></details></dd>
       ${f.also?.length ? `<dt>Also in</dt><dd>${f.also.map(x => esc(cat(x).label)).join(', ')}</dd>` : ''}
+ ${f.kind === 'fx' ? `<dt>Function</dt><dd><details class="catpick jobpick"><summary>${f.jobs.length ? f.jobs.map(jobLabel).map(esc).join(', ') : 'not known – choose'}${f.jobsBy === 'knobs' ? ' <small>read from its knobs</small>' : ''}</summary>
+        <div class="catlist">${Object.keys(JOBS).filter(j => !JOBS[j][3]).sort((a, b) => f.jobs.includes(b) - f.jobs.includes(a) || jobLabel(a).localeCompare(jobLabel(b))).map(j => `<label class="check"><input type="checkbox" data-jobbox="${j}" ${f.jobs.includes(j) ? 'checked' : ''}>${esc(jobLabel(j))}</label>`).join('')}</div></details></dd>` : ''}
       <dt>Type</dt><dd><select data-setkind>${kindOpts}</select></dd>
       <dt>Size</dt><dd>${fmtBytes(f.bytes)}</dd>
       <dt>Installed</dt><dd>${fmtDate(f.mtime)}</dd>
-      <dt>Loaded</dt><dd>${u.usage[f.key] ? `${u.usage[f.key]}× · last ${ago(u.lastUsed[f.key])}` : 'never'}</dd>
+      <dt>Used</dt><dd>${used ? `${used}×${u.lastUsed[f.key] ? ` · last from here ${ago(u.lastUsed[f.key])}` : ''}` : 'never'}</dd>
       <dt>Picture</dt><dd>${S.pics.thumbs[f.key] ? 'yes' : S.pics.failed[f.key] ? `failed – ${esc(S.pics.failed[f.key])}` : 'none yet'}
         ${hostable(f) ? `<button class="btn sm" data-capfam style="margin-left:6px">${S.pics.thumbs[f.key] ? 'Retake' : 'Take'}</button>` : ''}</dd>
     </dl>
@@ -593,7 +670,8 @@ function healthData() {
   const sum = a => a.reduce((s, x) => s + x.p.bytes, 0);
   const reclaim = new Map();
   for (const x of [...dup, ...aax, ...broken]) reclaim.set(x.p.path, x.p.bytes);
-  return { files, total, vst3, vst2, vst2only, au, auRedundant, allAax, dup, aax, intel, broken, brokenAax, liveFail, unusable, notInLive, bySize, sum, fname, reclaim: [...reclaim.values()].reduce((s, b) => s + b, 0) };
+  const apps = (S.lib?.apps || []).map(a => ({ p: { ...a, display: a.name, family: '' }, why: a.holds ? 'Includes the AU' : '' }));
+  return { files, total, apps, vst3, vst2, vst2only, au, auRedundant, allAax, dup, aax, intel, broken, brokenAax, liveFail, unusable, notInLive, bySize, sum, fname, reclaim: [...reclaim.values()].reduce((s, b) => s + b, 0) };
 }
 
 function renderHealth() {
@@ -609,6 +687,7 @@ function renderHealth() {
     vst2: { title: 'VST2', items: H.vst2, why: 'The older format. Some plugins and old projects still use it.' },
     au: { title: 'AU', items: H.au, why: 'Audio Units – used by Logic, GarageBand and Live.' },
     aax: { title: 'AAX', items: H.allAax, why: 'AAX plugins only run in Pro Tools.' },
+    apps: { title: 'Standalone', items: H.apps, why: 'Plugins that are on this Mac as a program of their own too. Live loads the plugin, not the app.', reason: 'Note' },
     newlive: { title: 'Not in Live yet', items: H.notInLive, why: 'Live has not scanned these files. In Live: Settings › Plug-Ins › Rescan.', format: true },
     intel: { title: 'Intel only', items: H.intel, why: 'No Apple Silicon code, so they need Rosetta. An update from the maker usually fixes this.', del: 'trashIntel', format: true },
     dup: { title: 'VST2 duplicates', items: H.dup, why: 'The VST3 is installed too. You only need the VST2 for old projects that use it.', del: 'trashVst2' },
@@ -623,7 +702,7 @@ function renderHealth() {
   const clean = id => { const l = lists[id], n = l.items.length; return `<button class="tile clean${on(id)}" data-hsel="${id}" ${n ? '' : 'disabled'}><small>${l.title}</small><b>${n}</b><span>${n ? fmtBytes(H.sum(l.items)) : 'Nothing to delete'}</span></button>`; };
   el.innerHTML = `<div class="hhead"><div class="hrows">
     <h5>Installed</h5>
-    <div class="tiles">${tile('all')}${tile('vst3')}${tile('vst2')}${tile('au')}${tile('aax')}${tile('newlive')}</div>
+    <div class="tiles">${tile('all')}${tile('vst3')}${tile('vst2')}${tile('au')}${tile('aax')}${tile('newlive')}${tile('apps')}</div>
     <h5>Clean up</h5>
     <div class="tiles">${uadTile(on('uad'))}${clean('intel')}${clean('dup')}${clean('audup')}${clean('aaxun')}${clean('unusable')}</div>
   </div></div>
@@ -637,7 +716,7 @@ const deleteButton = (id, n) => `<button class="btn danger" id="${id}">${TRASH}D
 function healthPanel(l, H) {
   const n = l.items.length;
   return `<section class="hpanel">${healthHead(l.title, `${n} · ${fmtBytes(H.sum(l.items))}`, l.why, l.del && n ? deleteButton(l.del, n) : '')}
-    ${n ? `<table><thead><tr><th>Plugin</th>${l.format ? '<th>Format</th>' : ''}<th>Maker</th>${l.reason ? '<th>Reason</th>' : ''}<th class="num">Size</th><th>Path</th><th></th></tr></thead><tbody>
+    ${n ? `<table><thead><tr><th>Plugin</th>${l.format ? '<th>Format</th>' : ''}<th>Maker</th>${l.reason ? `<th>${l.reason === true ? 'Reason' : l.reason}</th>` : ''}<th class="num">Size</th><th>Path</th><th></th></tr></thead><tbody>
       ${l.items.map(({ p, why }) => `<tr><td>${esc(H.fname(p))}</td>${l.format ? `<td><span class="fm">${FMT_LABEL[p.format]}</span></td>` : ''}<td>${esc(p.vendor)}</td>${l.reason ? `<td>${esc(why)}</td>` : ''}<td class="num">${fmtBytes(p.bytes)}</td><td class="p" title="${esc(p.path)}">${esc(p.path)}</td><td class="hacts"><button class="btn sm" data-reveal="${esc(p.path)}">Finder</button><button class="btn sm danger" data-hdel="${esc(p.path)}" title="Move this file to the Trash" aria-label="Delete ${esc(H.fname(p))} (${FMT_LABEL[p.format]})">${TRASH}</button></td></tr>`).join('')}
     </tbody></table>` : '<p class="hint">None on this Mac.</p>'}</section>`;
 }
@@ -658,6 +737,8 @@ function usedNote(items) {
 
 /** Moves one plugin file to the Trash. A file can hold several plugins, and they all go with it. */
 async function trashOne(path) {
+  const app = (S.lib?.apps || []).find(a => a.path === path);
+  if (app) return trashApp(app);
   const H = healthData(), all = (S.lib?.plugins || []).filter(p => p.path === path), p = all[0];
   if (!p) return;
   const fmt = FMT_LABEL[p.format], name = `${H.fname(p)} (${fmt})`, names = [...new Set(all.map(x => x.display || x.name))];
@@ -667,6 +748,31 @@ async function trashOne(path) {
     'Move to Trash');
   if (!ok || !await confirmDlg('Really move it to the Trash?', `Last check: ${name} will be moved to the Trash now.`, 'Yes, move it')) return;
   await runTrash([p], names.length > 1 ? 'plugin file' : name);
+}
+
+/** Moves a standalone app to the Trash. */
+async function trashApp(a) {
+  const ok = await confirmDlg(`Move the app ${a.name} to the Trash?`,
+    `${a.path} (${fmtBytes(a.bytes)}). ${a.holds ? 'The Audio Unit of this plugin lies inside the app and goes with it; the other formats stay.' : 'Only the standalone app goes, the plugin files stay.'} Some plugins need their app to unlock or update. You can put it back from the Trash. macOS may ask for your admin password.`,
+    'Move to Trash');
+  if (!ok || !await confirmDlg('Really move it to the Trash?', `Last check: the app ${a.name} will be moved to the Trash now.`, 'Yes, move it')) return;
+  await runTrash([a], `app (${a.name})`);
+}
+
+/** "Delete" in the menu of a tile: one of its files, or all of them. */
+function trashMenu(f) {
+  const files = [...new Map(f.items.filter(p => !p.path.startsWith('/System/')).map(p => [p.path, p])).values()];
+  if (!files.length) return [];
+  if (files.length === 1) return ['-', { label: 'Delete…', fn: () => trashOne(files[0].path) }];
+  return ['-', { label: 'Delete', sub: [{ label: `All formats (${files.length} files)…`, fn: () => trashAll(f, files) }, '-', ...files.map(p => ({ label: `${FMT_LABEL[p.format]}${files.filter(x => x.format === p.format).length > 1 ? ' · ' + p.name : ''}…`, fn: () => trashOne(p.path) }))] }];
+}
+/** Every file of one plugin. A file can hold several plugins, and they all go with it. */
+async function trashAll(f, files) {
+  const paths = new Set(files.map(p => p.path)), also = [...new Set(S.lib.plugins.filter(p => paths.has(p.path) && p.family !== f.key).map(p => p.display || p.name))];
+  const ok = await confirmDlg(`Move ${f.name} to the Trash?`,
+    `${files.map(p => FMT_LABEL[p.format]).join(', ')}: ${files.length} files (${fmtBytes(files.reduce((a, p) => a + p.bytes, 0))}).${also.length ? ` These files also hold other plugins, and they go too: ${also.slice(0, 12).join(', ')}${also.length > 12 ? ` and ${also.length - 12} more` : ''}.` : ''} Projects that use it will not find it any more.${usedNote(files)} You can put them back from the Trash. macOS may ask for your admin password.`, 'Move to Trash');
+  if (!ok || !await confirmDlg('Really move it to the Trash?', `Last check: ${f.name} will be moved to the Trash now, in every format.`, 'Yes, move it')) return;
+  await runTrash(files, `${f.name} files`);
 }
 
 /** Moves plugins Live could not use (and broken bundles) to the Trash – after a warning that lists them. */
@@ -1507,6 +1613,7 @@ function cardMenu(f, x, y) {
     { label: u.favs.includes(f.key) ? 'Remove from favourites' : 'Add to favourites', fn: () => toggleFav(f.key) },
     { label: 'Add to collection', sub: [...u.collections.map(c => ({ label: c.name, hint: c.items.includes(f.key) ? '✓' : '', fn: () => addToColl(c.id, f.key) })), ...(u.collections.length ? ['-'] : []), { label: 'New collection…', fn: () => newColl(f.key) }] },
     ...(inColl ? [{ label: `Remove from “${inColl.name}”`, fn: () => { inColl.items = inColl.items.filter(k => k !== f.key); saveUser(); renderLib(); } }] : []),
+    ...liveCollMenu(f),
     { label: 'Add to rack', sub: [...u.racks.map(r => ({ label: r.name, hint: `${r.items.length}`, fn: () => addToRack(r.id, f.key) })), ...(u.racks.length ? ['-'] : []), { label: 'New rack…', fn: () => newRack(f.key) }] },
     '-',
     { label: 'Details', fn: () => openInfo(f.key) },
@@ -1515,6 +1622,7 @@ function cardMenu(f, x, y) {
     ...(f.items.some(p => p.format === 'VST3') ? [isOut(f.key) ? { label: 'Use in chains again', fn: async () => { await useAgain([f.key]); toast(`${f.name} is used in chains again.`, 'ok'); } } : { label: 'Does not work here – leave out of chains', fn: () => notWorking(f) }] : []),
     ...(S.pics.thumbs[f.key] && !f.max ? [{ label: 'Remove picture', fn: () => deleteThumbs([f.key]) }] : []),
     { label: u.hidden.includes(f.key) ? 'Show again' : 'Hide', fn: () => toggleHidden(f.key) },
+    ...trashMenu(f),
   ]);
 }
 
@@ -1639,8 +1747,10 @@ async function loadState() {
   S.pics = { thumbs: st.pics?.thumbs || {}, failed: st.pics?.failed || {} };
   for (const k of ['favs', 'hidden', 'collections', 'racks']) if (!Array.isArray(S.user[k])) S.user[k] = [];
   for (const k of ['usage', 'lastUsed', 'notes', 'overrides', 'settings']) if (!S.user[k] || typeof S.user[k] !== 'object') S.user[k] = {};
-  document.documentElement.style.setProperty('--card', (settings().zoom || 190) + 'px');
+  zoomApply();
+  if (SORTS.some(([k]) => k === settings().sort)) S.f.sort = settings().sort;
   rebuild();
+  loadKnowledge().then(loadLiveColls);
   syncMyChains();
   if (S.view === 'lib') renderLib(); else show(S.view);
   renderDrawer();
@@ -1678,13 +1788,13 @@ function bind() {
     saveUser();
   };
 
-  $('#sort').onchange = e => { S.f.sort = e.target.value; renderLib(); };
+  $('#sort').onchange = e => { S.f.sort = settings().sort = e.target.value; saveUser(); renderLib(); };
   $('#dblLoad').onchange = e => { settings().dblLoad = e.target.checked; saveUser(); if (!e.target.checked) { S.bigKey = null; S.bigPos = null; } renderLib(); };
   $('#sideToggle').onclick = () => { if (chainListOn()) return toggleTree(); if (docked()) settings().dockSide = sideOff(); else settings().sideHidden = !settings().sideHidden; saveUser(); applySide(); };
   document.addEventListener('keydown', e => { if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); $('#sideToggle').click(); } });
   $('#picsToggle').onclick = () => { settings().pics = !picsOn(); saveUser(); $('#picsToggle').classList.toggle('on', picsOn()); renderLib(); renderDrawer(); };
   $('#capStop').onclick = () => api.post('/api/capture/cancel');
-  $('#zoom').oninput = e => setZoom(+e.target.value);
+  $('#zoom').oninput = e => docked() ? setColumns(-e.target.value) : setZoom(+e.target.value);
   $('#fmts').onclick = e => {
     const b = e.target.closest('[data-f]'); if (!b) return;
     const f = b.dataset.f;
@@ -1696,7 +1806,7 @@ function bind() {
   $('#main').addEventListener('wheel', e => {
     if (!e.ctrlKey) return;
     e.preventDefault();
-    setZoom((settings().zoom || 190) - Math.sign(e.deltaY) * 8);
+    if (docked()) setColumns(gridCols() + Math.sign(e.deltaY)); else setZoom(cardSize() - Math.sign(e.deltaY) * 8);
   }, { passive: false });
 
   // sidebar
@@ -1716,7 +1826,8 @@ function bind() {
     }
     if ('coll' in t.dataset && !t.dataset.coll) { S.f.cat = null; S.f.maker = null; S.f.formats.clear(); S.f.kind = 'all'; S.f.q = ''; $('#q').value = ''; }
     if ('coll' in t.dataset) { S.f.coll = t.dataset.coll || null; S.f.kcat = null; S.f.kven = null; S.f.kkind = null; S.sel = 0; if (/^k(ontakt|presets)$/.test(S.f.coll || '')) loadKontakt(); if (/^ur:/.test(S.f.coll || '')) loadUserRacks(); $('#main').scrollTop = 0; return renderLib(); }
-    if (t.dataset.cat) { S.f.cat = S.f.cat === t.dataset.cat ? null : t.dataset.cat; S.sel = 0; $('#main').scrollTop = 0; return renderLib(); }
+    if (t.dataset.job) { S.f.job = S.f.job === t.dataset.job ? null : t.dataset.job; S.sel = 0; $('#main').scrollTop = 0; return renderLib(); }
+    if (t.dataset.cat) { S.f.job = null; S.f.cat = S.f.cat === t.dataset.cat ? null : t.dataset.cat; S.sel = 0; $('#main').scrollTop = 0; return renderLib(); }
     if (t.dataset.maker) { S.f.maker = S.f.maker === t.dataset.maker ? null : t.dataset.maker; S.sel = 0; $('#main').scrollTop = 0; return renderLib(); }
   });
   side.addEventListener('input', e => { if (e.target.id === 'makerQ') { S.makerQ = e.target.value; renderSide(); } });
@@ -1754,7 +1865,7 @@ function bind() {
   // drag cards onto sidebar targets
   side.addEventListener('dragover', e => {
     const t = e.target.closest('[data-drop]');
-    if (!t || !e.dataTransfer.types.includes('text/x-family')) return;
+    if (!t || !S.dragKey) return;
     e.preventDefault();
     $$('.item.drop', side).forEach(x => x !== t && x.classList.remove('drop'));
     t.classList.add('drop');
@@ -1763,13 +1874,16 @@ function bind() {
   side.addEventListener('drop', e => {
     const t = e.target.closest('[data-drop]');
     $$('.item.drop', side).forEach(x => x.classList.remove('drop'));
-    const key = e.dataTransfer.getData('text/x-family');
+    const key = S.dragKey;
     if (!t || !key) return;
     e.preventDefault();
     const d = t.dataset.drop;
     if (d === 'favs') { if (!S.user.favs.includes(key)) toggleFav(key); toast(`${S.famBy.get(key)?.name} → Favourites`, 'ok'); }
     else if (d.startsWith('c:')) addToColl(d.slice(2), key);
     else if (d.startsWith('r:')) addToRack(d.slice(2), key);
+    else if (d.startsWith('l:')) setLiveColl(+d.slice(2), key, true);
+    else if (d.startsWith('k:')) dropOnCat(key, d.slice(2), e.clientX, e.clientY);
+    else if (d.startsWith('j:')) setJob(key, d.slice(2));
   });
 
   // cards
@@ -1810,11 +1924,25 @@ function bind() {
     });
     // a click on a tile's button with a slightly moving mouse is a click, not a drag
     let onButton = false;
-    root.addEventListener('mousedown', e => { onButton = !!e.target.closest('.acts'); });
+    root.addEventListener('mousedown', e => {
+      onButton = !!e.target.closest('.acts');
+      const k = e.target.closest('.card')?.dataset.k;
+      if (k && !e.button && !onButton) findDragFile(k);
+    });
+    root.addEventListener('dragend', e => {
+      const key = S.dragKey, out = e.clientX < 0 || e.clientY < 0 || e.clientX > innerWidth || e.clientY > innerHeight;
+      S.dragKey = null;
+      if (!key) return;
+      renderSide();
+      if (out && dragFiles.get(key) === '') dragMissed(key);
+    });
     root.addEventListener('dragstart', e => {
       const card = e.target.closest('.card'); if (!card) return;
-      if (onButton) return e.preventDefault();
-      e.dataTransfer.setData('text/x-family', card.dataset.k);
+      if (onButton || !card.dataset.k) return e.preventDefault();
+      // kept here, not in the drag itself: with a file for Live in it, the page may not read the rest
+      S.dragKey = card.dataset.k;
+      dragToLive(card.dataset.k);
+      setTimeout(() => { if (S.dragKey) renderSide(); });      // every category is a place to drop, the empty ones too
       e.dataTransfer.setData('text/plain', S.famBy.get(card.dataset.k)?.name || '');
       e.dataTransfer.effectAllowed = 'copy';
     });
@@ -1843,7 +1971,7 @@ function bind() {
   window.addEventListener('blur', closeAll);
   window.addEventListener('resize', closeAll);
 
-  new ResizeObserver(() => replaceBig()).observe($('#main'));
+  new ResizeObserver(() => { zoomSync(); replaceBig(); }).observe($('#main'));
 
   document.addEventListener('keydown', onKey);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollDaw(); });
@@ -1853,13 +1981,26 @@ function bind() {
 const sideOff = () => docked() ? !(settings().dockSide ?? innerWidth >= 460) : !!settings().sideHidden;
 function applySide() { const off = sideOff(); $('#v-lib').classList.toggle('noside', off); $('#sideToggle').classList.toggle('on', !off); $('#dockSide').classList.toggle('on', !off); }
 
-function setZoom(z) {
-  z = Math.max(140, Math.min(320, z));
-  settings().zoom = z;
-  document.documentElement.style.setProperty('--card', z + 'px');
-  $('#zoom').value = z;
-  replaceBig();
-  saveUser();
+/** The size of a tile: the window and the view over Live each remember their own. */
+const cardSize = () => (docked() && settings().dockZoom) || settings().zoom || 190;
+/** Over Live there is room for a few columns only: the slider counts them, so that every step shows. */
+function columnRange() {
+  const w = $('#grid').clientWidth + 9;          // 9: the gap between the tiles there
+  const most = Math.max(1, Math.floor(w / 81));  // no tile narrower than 72
+  return { w, most, least: Math.min(most, Math.max(1, Math.ceil(w / 349))) };
+}
+function zoomSync() {
+  const z = $('#zoom'), on = docked();
+  if (on && !$('#grid').clientWidth) return;     // another tab is open
+  const r = on && columnRange();
+  z.min = on ? -r.most : 140; z.max = on ? -r.least : 320; z.step = on ? 1 : 2;
+  z.value = on ? -gridCols() : cardSize();
+}
+function zoomApply() { document.documentElement.style.setProperty('--card', cardSize() + 'px'); zoomSync(); replaceBig(); }
+function setZoom(z) { settings().zoom = Math.max(140, Math.min(320, z)); zoomApply(); saveUser(); }
+function setColumns(n) {
+  const r = columnRange(); n = Math.max(r.least, Math.min(r.most, n));
+  settings().dockZoom = Math.floor(r.w / n) - 9; zoomApply(); saveUser();
 }
 
 async function deleteRack(rack) {
@@ -1907,6 +2048,15 @@ function bindDrawer() {
       const open = $('#drawer .catpick')?.open; renderDrawer(); if (open) $('#drawer .catpick').open = true;
       return;
     }
+    if (t.dataset.jobbox && f) {
+      // your own choice goes before everything PlugShelf knows; nothing ticked brings its own answer back
+      const now = f.jobs.filter(j => j !== t.dataset.jobbox), o = (S.user.overrides[f.key] ||= {});
+      o.jobs = t.checked ? [...now, t.dataset.jobbox] : now;
+      if (!o.jobs.length) delete o.jobs;
+      saveUser(); rebuild(); renderLib(); renderDrawer();
+      if ($('#drawer .jobpick')) $('#drawer .jobpick').open = true;
+      return;
+    }
     if (t.dataset.note != null) { rebuild(); renderLib(); }
     if (t.dataset.setcat != null && f) { (S.user.overrides[f.key] ||= {}).category = t.value; saveUser(); rebuild(); renderLib(); renderDrawer(); }
     if (t.dataset.setkind != null && f) { (S.user.overrides[f.key] ||= {}).kind = t.value; saveUser(); rebuild(); renderLib(); renderDrawer(); }
@@ -1939,7 +2089,7 @@ function bindDrawer() {
   d.addEventListener('dragend', () => { dragSlot = null; $$('.slot', d).forEach(s => s.classList.remove('dragging', 'over')); $('#slots')?.classList.remove('drop'); });
   d.addEventListener('dragover', e => {
     if (S.drawer?.type !== 'rack') return;
-    const fam = e.dataTransfer.types.includes('text/x-family'), slot = e.dataTransfer.types.includes('text/x-slot');
+    const fam = !!S.dragKey, slot = e.dataTransfer.types.includes('text/x-slot');
     if (!fam && !slot) return;
     e.preventDefault();
     $$('.slot', d).forEach(s => s.classList.remove('over'));

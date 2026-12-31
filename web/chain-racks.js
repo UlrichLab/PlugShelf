@@ -158,7 +158,7 @@ function renderRackCards(out, list, animate) {
   out.innerHTML = `<div class="chaininfo"><div class="ci-text"><small>My racks</small><h1>${esc(t.name)}</h1><p>${esc(t.desc)}</p>
       <p class="rackprog" id="rackProg" ${busy ? '' : 'hidden'}>${esc(C.buildText || 'Writing the rack…')}</p></div>
     <div class="btns"><button class="btn" id="undoChain" ${C.history.length ? '' : 'disabled'} title="Previous chain">↶ Back</button>${newChainButton(list)}
-      <button class="btn dicebtn" id="rollPlugins" ${any ? '' : 'disabled'} title="Same modules, each gets another plugin of its kind with the same settings">${DICE}Roll plugins</button>
+      <button class="btn dicebtn" id="rollPlugins" ${any ? '' : 'disabled'} title="Same modules, each gets another plugin of its kind with the same settings">${DICE}Roll plugins</button>${diceSwitch()}
       <span class="bsep"></span>${list ? stageButtons() : ''}
       <button class="btn" id="saveChain" ${busy} title="Saves a copy with what you have changed">Save as Ableton rack</button>
       <button class="btn pri" id="loadChain" ${busy} title="Loads the rack onto the selected track in Live">${svg('<path d="M12 4v12M6 10l6 6 6-6M4 20h16"/>')}Load in Live</button></div></div>
@@ -180,7 +180,7 @@ async function rackRoll(places) {
   const e = { ...rackSwaps(r.t.urack) }, used = new Set(r.ch.slots.map(s => s.family)), stay = [];
   try {
     for (const s of r.ch.slots.filter((s, i) => canSwap(r, s) && (!places || places.includes(i)))) {
-      const pool = [...new Set([...(roleIndex()[s.role] || []), ...stockFor(s.role)])].filter(k => !used.has(k) && canServe(k)).map(k => [Math.random(), k]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+      const all = [...new Set([...(roleIndex()[s.role] || []), ...stockFor(s.role)])].filter(k => !used.has(k) && canServe(k)).map(k => [Math.random(), k]).sort((a, b) => a[0] - b[0]).map(x => x[1]), first = new Set(diceSort(all)), pool = [...all.filter(k => first.has(k)), ...all.filter(k => !first.has(k))];
       let to = pool[0];
       if (eqAsked(s)) {
         const fits = k => { const x = eqFit(s, k); return x?.ok && x.of > 0 && x.placed === x.of; };
