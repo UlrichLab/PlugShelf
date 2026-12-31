@@ -290,6 +290,8 @@ function choiceFits(t) {
 
 function remember() {
   if (C.chain) { delete C.chain.browsed; C.history.push(JSON.stringify(C.chain)); }
+  // the list is about to show another chain: the own rack waits in the Builder
+  if (C.chain?.built && C.chain.slots.length && chainListOn()) settings().built = C.chain;
   if (C.history.length > 30) C.history.shift();
 }
 
@@ -459,21 +461,22 @@ refreshCards = function (keys) {
   }
 };
 
-const newChainButton = list => `<button class="btn dicebtn" id="rollChain" title="${list ? 'A random one of the chains in the list above, with random plugins' : `A new layout from “${esc(rollName())}”`}">${DICE}${list ? 'Random chain' : 'New chain'}</button>`;
+const INIT_BUTTON = '<button class="btn" id="initChain" title="Start with an empty rack">Init</button>';
+const newChainButton = list => `<button class="btn dicebtn" id="rollChain" title="${list ? 'A random one of the chains in the list above, with random plugins' : `A new layout from “${esc(rollName())}”`}">${DICE}Random chain</button>`;
 /** The star and the own lists, for the chain below the list. */
-const stageButtons = () => { const r = selectedChain(); return r ? `<button class="btn star${chainFavs().includes(r.key) ? ' on' : ''}" data-clfav title="Favourite (F)">${STAR}</button><button class="btn" data-cltolist title="Add this chain to one of your lists (L)">+ List</button>` : ''; };
+const stageButtons = () => { const r = selectedChain(); return r ? `<button class="btn star${chainFavs().includes(r.key) ? ' on' : ''}" data-clfav title="Favourite (F)">${STAR}</button><button class="btn" data-cltolist title="Add this chain to one of your lists (L)">+ List</button><button class="btn" data-tobuilder title="Open this chain in the Builder to add plugins">Builder</button>` : ''; };
 
 function renderChains(animate = false) {
   const el = $('#chains');
   if (!el) return;
   if (!S.lib) { el.innerHTML = '<div class="empty"><h3>No scan yet</h3></div>'; return; }
+  if (!C.chain && settings().chain) { C.chain = settings().chain; readChoice(); }
   // the list keeps its rows while the chain below it changes
   const list = chainListOn();
-  if (docked() || (list && (!$('#clStage') || CL.drawn !== chainIndex()))) return renderChainList();
+  if (list && (docked() || !$('#clStage') || CL.drawn !== chainIndex())) return renderChainList();
   if (!list) el.classList.remove('aslist');
   const out = list ? $('#clStage') : el;
-  if (!C.chain && settings().chain) { C.chain = settings().chain; readChoice(); }
-  if (!C.chain) { rollChain(); return; }
+  if (!C.chain) { list ? rollChain() : initChain(); return; }
   if (C.chain.urack) return renderRackCards(out, list, animate);
   const ch = C.chain;
   const idx = roleIndex();
@@ -490,6 +493,7 @@ function renderChains(animate = false) {
   });
   if (swapped) persistChain();
   normPaths(ch);
+  nameBuilt(ch);
   // macros per module are worked out again for the current plugins (planMacros, cached per layout)
   delete ch._auto; delete ch._levels;
   ch.slots.forEach(s => { delete s._macros; delete s._numbers; delete s._names; delete s._values; delete s._knobs; });
@@ -514,32 +518,32 @@ function renderChains(animate = false) {
   });
 
   out.innerHTML = `
-  ${list ? '' : findBox() + chainTiles()}
+  ${list || ch.built || docked() ? '' : findBox() + chainTiles()}
   <div class="chaininfo">
     <div class="ci-text">
-      <small>${[...new Set([ch.rubric, ...(ch.also || []).filter(x => x !== 'famous')].map(r => esc(rubricName(r))))].join(' · ')} · ${ch.slots.length} module${ch.slots.length === 1 ? '' : 's'}</small>
-      <h1>${esc(ch.name)}</h1>
+      <small>${ch.built ? 'Your own rack' : [...new Set([ch.rubric, ...(ch.also || []).filter(x => x !== 'famous')].map(r => esc(rubricName(r))))].join(' · ')} · ${ch.slots.length} module${ch.slots.length === 1 ? '' : 's'}</small>
+      <h1>${ch.built ? `<span data-rackname title="Double-click to rename">${esc(ch.name)}</span>` : esc(ch.name)}</h1>
       ${originalChain(ch) || `<p>${esc(ch.desc || '')}</p>${ch.src ? `<p class="src">Source: ${esc(ch.src)}</p>` : ''}`}
       <p class="rackprog" id="rackProg" ${C.building ? '' : 'hidden'}>${esc(C.buildText || 'Building the rack…')}</p>
       ${ch.missing?.length ? `<p class="src">Left out because no matching plugin is installed: ${esc(ch.missing.join(', '))}</p>` : ''}
     </div>
     <div class="btns">
       <button class="btn" id="undoChain" ${C.history.length ? '' : 'disabled'} title="Previous chain">↶ Back</button>
-      ${newChainButton(list)}
-      <button class="btn dicebtn" id="rollPlugins" title="Same modules, each gets another plugin of its kind">${DICE}Roll plugins</button>
+      ${list ? '' : INIT_BUTTON}${newChainButton(list)}
+      <button class="btn dicebtn" id="rollPlugins" ${ch.slots.length ? '' : 'disabled'} title="Same modules, each gets another plugin of its kind">${DICE}Roll plugins</button>
       ${diceSwitch()}
-      <button class="btn" id="addSlot" title="Add a module at the end">+ Module</button>
+      ${list ? '<button class="btn" id="addSlot" title="Add a module at the end">+ Module</button>' : ''}
       <button class="btn" id="addPath" ${pathsOf(ch).length < PATH_MAX && ch.slots.some(s => s.role !== 'inst') ? '' : 'disabled'} title="${pathsOf(ch).length ? 'One more path next to the others' : 'Runs the effects next to the untouched signal, each with its own level'}">+ Path</button>
       <span class="bsep"></span>${list ? stageButtons() : ''}
       <button class="btn" id="myBtn" title="Save this chain with your plugins and settings, share it as a file, or open one">${svg('<path d="M6 4h12v16l-6-4-6 4z"/>')}My Chains</button>
-      ${RACK_EXPORT ? `<button class="btn" id="saveChain" ${C.building ? 'disabled' : ''} title="Saves an Ableton Audio Effect Rack with mapped macros to your User Library">Save as Ableton rack</button>` : ''}
+      ${RACK_EXPORT ? `<button class="btn" id="saveChain" ${ch.slots.some(s => s.family) && !C.building ? '' : 'disabled'} title="Saves an Ableton Audio Effect Rack with mapped macros to your User Library">Save as Ableton rack</button>` : ''}
       <button class="btn pri" id="loadChain" ${ch.slots.some(s => s.family) && !C.building ? '' : 'disabled'} title="${RACK_EXPORT ? 'Builds the rack and loads it onto the selected track in Live' : 'Loads the plugins in this order onto the selected track in Live'}">${svg('<path d="M12 4v12M6 10l6 6 6-6M4 20h16"/>')}Load in Live</button>
     </div>
   </div>
-  ${flowHtml(ch, cards, animate)}
-  <div class="cfoot">${miniRack(ch)}${chainAlso(ch)}</div>
+  ${list ? flowHtml(ch, cards, animate) : `<div class="bench${pathsOf(ch).length ? '' : ' tight'}"><div>${flowHtml(ch, cards, animate)}</div>${PLUS_STRIP}</div>`}
+  ${ch.slots.length ? `<div class="cfoot">${miniRack(ch)}${ch.built ? '' : chainAlso(ch)}</div>` : ''}
   ${rackBad().size ? `<p class="hint chainhint">${rackBad().size} plugin${rackBad().size === 1 ? ' is' : 's are'} left out of chains because ${rackBad().size === 1 ? 'it does' : 'they do'} not work here. <button class="linkbtn" id="showOut">Show</button></p>` : ''}
-  ${list ? '' : `<p class="hint chainhint">Click a plugin to pick another one. The lock keeps a module when you roll. “Load in Live” builds an Ableton rack (VST3 plugins and Live’s own devices, key knobs on named macros at the starting values) and puts it on the selected track.</p>`}`;
+  ${list || ch.built || docked() ? '' : `<p class="hint chainhint">Click a plugin to pick another one. The lock keeps a module when you roll. “Load in Live” builds an Ableton rack (VST3 plugins and Live’s own devices, key knobs on named macros at the starting values) and puts it on the selected track.</p>`}`;
   flowColumns();
   chainPics();
   planMacros();
@@ -651,7 +655,7 @@ function macroKnob(value) {
 /** The rack's macro view as in Live: two rows, 8 or 16 knobs, numbered from the top left, at their starting positions. */
 function miniRack(ch) {
   const at = new Map();
-  ch.slots.forEach((s, i) => (s._numbers || []).forEach((n, k) => at.set(n, { i, label: s._names?.[k] || s._macros[k], value: s._values?.[k] ?? 0, plugin: S.famBy.get(s.family)?.name || s.label })));
+  ch.slots.forEach((s, i) => (s._numbers || []).forEach((n, k) => at.set(n, { i, k, label: s._names?.[k] || s._macros[k], value: s._values?.[k] ?? 0, plugin: S.famBy.get(s.family)?.name || s.label })));
   const ready = ch.slots.some(s => s._numbers), auto = ch._auto || 0, levels = new Map((ready && ch._levels || []).map(l => [l.n, l])), offers = new Map((ch._plan?.offers || []).map(o => [o.macro, o])), total = ch.urack ? Math.max(8, Math.ceil(Math.max(0, ...at.keys(), ...offers.keys()) / 8) * 8) : Math.max(auto, ...at.keys(), ...levels.keys()) > 8 ? 16 : 8, on = settings().autoGain !== false;
   const why = !ready ? '' : auto && !ch._autoReady ? 'Not in the racks yet: Live has to find it first. Restart Live once.' : auto ? (autoGainFor(ch) ? 'Keeps the rack as loud as what goes in. Switch it off with its macro.' : 'Starts switched off: a mastering chain is meant to get louder.') : ch.rubric === 'returns' ? 'Not used on return tracks: the send sets the level.' : ch.slots.every(s => ['inst', 'meter', 'tune', 'width'].includes(s.role)) ? 'Not needed here: nothing changes the level.' : 'No macro left: this chain uses all 16 for its own knobs.';
   const cell = n => {
@@ -661,7 +665,7 @@ function miniRack(ch) {
     if (l) return `<div class="lvl" title="Macro ${n}: level of the path “${esc(l.name)}”"><b><i>${n}</i>${esc(l.name)} Level</b>${macroKnob(l.value)}<small>Path</small></div>`;
     const o = !m && offers.get(n);
     if (o) return `<button class="offer${offerOn() ? ' in' : ''}" data-mod="${o.device}" style="--m:${moduleHue(o.device)}" title="${esc(`${ch.slots[o.device]?.label}: ${o.title} ${o.text.trim()}${o.was ? `, usually ${o.was.trim()}` : ''}`)}"><b><i>${n}</i>${esc(o.title)}</b>${macroKnob(ch._plan.macros?.[n - 1]?.value || 0)}<small>${esc(o.text.trim())}</small></button>`;
-    return m ? `<button data-mod="${m.i}" style="--m:${moduleHue(m.i)}" title="Macro ${n}: ${esc(m.label)} – ${esc(m.plugin)}"><b><i>${n}</i>${esc(m.label)}</b>${macroKnob(m.value)}<small><em>${m.i + 1}</em>${esc(m.plugin)}</small></button>`
+    return m ? `<button data-mod="${m.i}"${ch.urack ? '' : ` data-knob="${m.i}:${m.k}"`} style="--m:${moduleHue(m.i)}" title="Macro ${n}: ${esc(m.label)} – ${esc(m.plugin)}${ch.urack ? '' : '\nDouble-click to rename'}"><b><i>${n}</i>${esc(m.label)}</b>${macroKnob(m.value)}<small><em>${m.i + 1}</em>${esc(m.plugin)}</small></button>`
       : `<div><b>Macro ${n}</b>${macroKnob(0)}</div>`;
   };
   return `<div class="mrack"><h5>Macros in the rack<span>${ready ? `${at.size + levels.size + (auto ? 1 : 0)} of ${total} used` : 'working out…'}</span></h5>
@@ -672,6 +676,9 @@ function miniRack(ch) {
 /** Modules fill the width: in one row if they fit, else in rows of about the same length (8 modules: 4 + 4, not 6 + 2). */
 function flowColumns() {
   for (const el of $$('#chains .flow')) {
+    // in the Builder the cards keep a fixed width, so that the strip with the plus stands right after the last one
+    const bench = el.closest('.bench.tight');
+    if (bench) { const n = el.children.length, fit = Math.max(1, Math.floor((bench.clientWidth - 58 + 26) / (docked() ? 165 : 296))); el.style.gridTemplateColumns = `repeat(${Math.max(1, n > fit ? Math.ceil(n / Math.ceil(n / fit)) : n)}, minmax(0, 310px))`; continue; }
     const n = el.querySelectorAll('.cslot').length, small = !!el.closest('#clStage'), fit = Math.max(1, Math.floor((el.clientWidth + (small ? 12 : 26)) / (small ? 212 : 296)));
     el.style.gridTemplateColumns = `repeat(${n > fit ? Math.ceil(n / Math.ceil(n / fit)) : Math.max(n, Math.min(3, fit))}, minmax(0, 1fr))`;
   }
@@ -680,6 +687,7 @@ new ResizeObserver(flowColumns).observe($('#chains'));
 $('#chains').addEventListener('change', e => { if (e.target.id === 'autoGain') { settings().autoGain = e.target.checked; saveUser(); renderChains(); } });
 /** Everything about one module in its card: the original hardware, what to set, starting values and the rack's macros. */
 function slotInfo(s, ch) {
+  if (ownKnobs(s) || (ch.built && s.family)) return ownInfo(s);
   const f = s.family && S.famBy.get(s.family);
   const o = f && typeof famOriginal === 'function' ? famOriginal(f) : null;
   const row = (title, html, tip = '') => (html ? `<h6${tip ? ` title="${esc(tip)}"` : ''}>${title}</h6>${html}` : '');
@@ -767,7 +775,7 @@ function slotExtraTip(s, ch) {
 function rackSlots(ch) {
   const ordered = [...ch.slots.filter(s => s.family && s.role === 'inst').slice(0, 1), ...ch.slots.filter(s => s.family && s.role !== 'inst')];
   const paths = rackPaths(ch), inPath = new Set([...paths.map(p => p.id), '>']);
-  return { ordered, paths, slots: ordered.map(s => ({ family: s.family, role: s.role, label: s.label, ...(paths.length && inPath.has(s.path) ? { path: s.path } : {}), set: s.set || {}, macros: macroWishes(s, ch), ...(s.range ? { range: s.range } : {}), ...(s.exact ? { exact: true } : {}), ...(s.preset ? { preset: s.preset.path } : {}), ...(s.vals?.v && (!s.vals.family || s.vals.family === s.family) ? { vals: s.vals.v } : {}),
+  return { ordered, paths, slots: ordered.map(s => ({ family: s.family, role: s.role, label: s.label, ...(paths.length && inPath.has(s.path) ? { path: s.path } : {}), set: s.set || {}, macros: macroWishes(s, ch), ...(some(knobNames(s)) ? { names: knobNames(s) } : {}), ...(ownKnobs(s) ? { own: ownKnobs(s), set: {}, macros: [] } : {}), ...(s.range ? { range: s.range } : {}), ...(s.exact ? { exact: true } : {}), ...(s.preset ? { preset: s.preset.path } : {}), ...(s.vals?.v && (!s.vals.family || s.vals.family === s.family) ? { vals: s.vals.v } : {}),
     ...(isStockKey(s.family) ? { title: s.live ? s.label : S.famBy.get(s.family)?.name || s.label } : {}), ...(s.live && s.family === stockKey(s.live) ? { base: s.base || undefined, raw: s.raw || undefined } : {}) })) };
 }
 
@@ -793,7 +801,7 @@ async function planFor(ch, still = () => true) {
 function healed(ch, swaps) {
   if (!swaps.length) return;
   if (ch === C.chain) persistChain();
-  if (S.view === 'chains') { toast(healText(swaps.slice(0, 3)) + (swaps.length > 3 ? ` ${swaps.length - 3} more were replaced.` : ''), 'warn'); if (ch === C.chain && !docked()) renderChains(); }
+  if (S.view === 'chains') { toast(healText(swaps.slice(0, 3)) + (swaps.length > 3 ? ` ${swaps.length - 3} more were replaced.` : ''), 'warn'); if (ch === C.chain && !(docked() && chainListOn())) renderChains(); }
 }
 async function planOnce(ch, still) {
   const { ordered, slots, paths } = rackSlots(ch);
@@ -1098,7 +1106,7 @@ function bindChains() {
     if (C.chain.urack) return 'roll' in t.dataset ? rackRoll([i]) : 'pick' in t.dataset ? rackExchange(i) : undefined;
     if ('lock' in t.dataset) { s.locked = !s.locked; persistChain(); return renderChains(); }
     if ('roll' in t.dataset) return rollSlot(i);
-    if ('pick' in t.dataset) return openPicker(i);
+    if ('pick' in t.dataset) return ownKnobs(s) ? openBuild(s) : openPicker(i);
     if ('preset' in t.dataset) return openPresetPicker(i);
     if ('del' in t.dataset) { remember(); C.chain.slots.splice(i, 1); persistChain(); return renderChains(); }
     if ('left' in t.dataset || 'right' in t.dataset) {

@@ -21,6 +21,7 @@ static const uint8_t IID_FUnknown[16] = UID(0x00000000, 0x00000000, 0xC0000000, 
 static const uint8_t IID_IComponent[16] = UID(0xE831FF31, 0xF2D54301, 0x928EBBEE, 0x25697802);
 static const uint8_t IID_IEditController[16] = UID(0xDCD7BBE3, 0x7742448D, 0xA874AACC, 0x979C759E);
 static const uint8_t IID_IPlugFrame[16] = UID(0x367FAF01, 0xAFA94693, 0x8D4DA2A0, 0xED0882A3);
+static const uint8_t IID_IParameterFinder[16] = UID(0x0F618302, 0x215D4587, 0xA512073C, 0x77B9D383);
 static const uint8_t IID_IHostApplication[16] = UID(0x58E595CC, 0xDB2D4969, 0x8B6AAF8C, 0x36A664E5);
 static const uint8_t IID_IComponentHandler[16] = UID(0x93A0BEA3, 0x0BD045DB, 0x8E890B0C, 0xC1E46AC6);
 static const uint8_t IID_IConnectionPoint[16] = UID(0x70A4156F, 0x6E6E4026, 0x989148BF, 0xAA60D8D1);
@@ -275,6 +276,7 @@ typedef struct {
     void *factory, *component, *controller, *view;
     Stream *state;          // the component's state, as read at load time
     PClassInfo info;        // the class that was created
+    void *processor;        // set up and running, only with a view
 } V3;
 
 typedef tresult (*f_init)(void *, void *);
@@ -362,6 +364,7 @@ void *ph_vst3_load(const char *path, const char *className, int wantView, char *
 
     // Activate the plugin as a host does before showing its editor: main buses on, processing set up,
     // component active. Some plugins (e.g. UADx) only draw their editor sharply once they are active.
+    void *running = NULL;
     if (wantView) {
         typedef struct { int32_t processMode, symbolicSampleSize, maxSamplesPerBlock; double sampleRate; } ProcessSetup;
         typedef tresult (*f_bus)(void *, int32_t, int32_t, int32_t, uint8_t);
@@ -376,6 +379,7 @@ void *ph_vst3_load(const char *path, const char *className, int wantView, char *
         }
         ((tresult (*)(void *, uint8_t))VT(comp)[11])(comp, 1);                     // setActive(true)
         if (proc) ((tresult (*)(void *, uint8_t))VT(proc)[8])(proc, 1);            // setProcessing(true)
+        running = proc;
     }
 
     void *view = NULL;
@@ -391,7 +395,7 @@ void *ph_vst3_load(const char *path, const char *className, int wantView, char *
 
     V3 *h = calloc(1, sizeof(V3));
     h->bundle = bundle; h->factory = factory; h->component = comp; h->controller = ctrl; h->view = view;
-    h->state = st; h->info = pick;
+    h->state = st; h->info = pick; h->processor = running;
     return h;
 }
 
@@ -402,6 +406,106 @@ int ph_vst3_size(void *handle, int *w, int *hgt) {
     *w = r.right - r.left;
     *hgt = r.bottom - r.top;
     return *w > 0 && *hgt > 0;
+}
+
+int ph_vst3_param_at(void *handle, int x, int y, unsigned int *id) {
+    V3 *h = (V3 *)handle;
+    void *f = NULL;
+    if (((tresult (*)(void *, const uint8_t *, void **))VT(h->view)[0])(h->view, IID_IParameterFinder, &f) != kResultOk || !f) return 0;
+    uint32_t tag = 0xFFFFFFFF;
+    tresult r = ((tresult (*)(void *, int32_t, int32_t, uint32_t *))VT(f)[3])(f, x, y, &tag);
+    ((uint32_t (*)(void *))VT(f)[2])(f);      // release
+    *id = tag;
+    return r == kResultOk && tag != 0xFFFFFFFF;
+}
+
+/* ---------------------------------------------------------------- a moment of silence, with parameter changes */
+
+static const uint8_t IID_IParameterChanges[16] = UID(0xA4779663, 0x0BB64A56, 0xB44384A8, 0x466FEB9D);
+static const uint8_t IID_IParamValueQueue[16] = UID(0x01263A18, 0xED074F6F, 0x98C9D356, 0x4686F9BA);
+typedef struct { void **vt; uint32_t id; double value; int32_t points; } Queue;
+enum { MAXQ = 256 };
+typedef struct { void **vt; Queue q[MAXQ]; int32_t count; } Changes;
+
+static tresult q_qi(void *s, const uint8_t *iid, void **o) {
+    if (same(iid, IID_FUnknown) || same(iid, IID_IParamValueQueue)) { *o = s; return kResultOk; }
+    *o = NULL; return kNoInterface;
+}
+static uint32_t q_id(void *s) { return ((Queue *)s)->id; }
+static int32_t q_count(void *s) { return ((Queue *)s)->points; }
+static tresult q_point(void *s, int32_t i, int32_t *offset, double *value) {
+    Queue *q = (Queue *)s;
+    if (i < 0 || i >= q->points) return kResultFalse;
+    *offset = 0; *value = q->value;
+    return kResultOk;
+}
+static tresult q_add(void *s, int32_t offset, double value, int32_t *index) {
+    (void)offset;
+    Queue *q = (Queue *)s;
+    q->value = value; q->points = 1;         // the last one counts
+    if (index) *index = 0;
+    return kResultOk;
+}
+static void *q_vt[] = { q_qi, h_addref, h_release, q_id, q_count, q_point, q_add };
+
+static tresult pc_qi(void *s, const uint8_t *iid, void **o) {
+    if (same(iid, IID_FUnknown) || same(iid, IID_IParameterChanges)) { *o = s; return kResultOk; }
+    *o = NULL; return kNoInterface;
+}
+static int32_t pc_count(void *s) { return ((Changes *)s)->count; }
+static void *pc_data(void *s, int32_t i) { Changes *c = (Changes *)s; return i >= 0 && i < c->count ? &c->q[i] : NULL; }
+static void *pc_add(void *s, const uint32_t *id, int32_t *index) {
+    Changes *c = (Changes *)s;
+    for (int32_t i = 0; i < c->count; i++) if (c->q[i].id == *id) { if (index) *index = i; return &c->q[i]; }
+    if (c->count >= MAXQ) return NULL;
+    Queue *q = &c->q[c->count];
+    q->vt = q_vt; q->id = *id; q->value = 0; q->points = 0;
+    if (index) *index = c->count;
+    c->count++;
+    return q;
+}
+static void *pc_vt[] = { pc_qi, h_addref, h_release, pc_count, pc_data, pc_add };
+
+void ph_vst3_run(void *handle, const unsigned int *ids, const double *values, int count) {
+    V3 *h = (V3 *)handle;
+    if (!h->processor) return;
+    enum { BUSES = 16, CHANNELS = 32, FRAMES = 512 };
+    typedef struct { int32_t numChannels; uint64_t silence; float **channels; } Bus;
+    typedef struct { int32_t mode, sampleSize, numSamples, numInputs, numOutputs; Bus *inputs, *outputs; void *inChanges, *outChanges, *inEvents, *outEvents, *context; } ProcessData;
+    typedef struct { int32_t mediaType, direction, channelCount; uint16_t name[128]; int32_t busType; uint32_t flags; } BusInfo;
+    static float sound[2][BUSES][CHANNELS][FRAMES];
+    static float *lines[2][BUSES][CHANNELS];
+    static Bus buses[2][BUSES];
+    static Changes in, out;
+    int32_t n[2];
+    memset(sound, 0, sizeof sound);
+    for (int d = 0; d < 2; d++) {
+        n[d] = ((int32_t (*)(void *, int32_t, int32_t))VT(h->component)[7])(h->component, 0, d);
+        if (n[d] < 0 || n[d] > BUSES) return;
+        for (int b = 0; b < n[d]; b++) {
+            BusInfo bi;
+            memset(&bi, 0, sizeof bi);
+            ((tresult (*)(void *, int32_t, int32_t, int32_t, BusInfo *))VT(h->component)[8])(h->component, 0, d, b, &bi);
+            if (bi.channelCount < 0 || bi.channelCount > CHANNELS) return;
+            for (int c = 0; c < bi.channelCount; c++) lines[d][b][c] = sound[d][b][c];
+            buses[d][b].numChannels = bi.channelCount;
+            buses[d][b].silence = d == 0 ? ~0ULL >> (64 - (bi.channelCount ? bi.channelCount : 1)) : 0;
+            buses[d][b].channels = lines[d][b];
+        }
+    }
+    // ProcessContext: rate, 120 bpm in 4/4, stopped
+    static union { uint8_t b[256]; struct { uint32_t state; double rate; int64_t t[3]; double m[4], tempo; int32_t num, den; } c; } ctx;
+    ctx.c.state = (1u << 10) | (1u << 13); ctx.c.rate = 48000; ctx.c.tempo = 120; ctx.c.num = ctx.c.den = 4;
+    in.vt = out.vt = pc_vt;
+    int done = 0;
+    for (int block = 0; block < 2 || done < count; block++) {
+        in.count = out.count = 0;
+        for (; done < count && in.count < MAXQ; done++) { Queue *q = pc_add(&in, &ids[done], NULL); if (q) q_add(q, 0, values[done], NULL); }
+        ProcessData pd = { 0, 0, FRAMES, n[0], n[1], n[0] ? buses[0] : NULL, n[1] ? buses[1] : NULL, &in, &out, NULL, NULL, &ctx };
+        ((tresult (*)(void *, ProcessData *))VT(h->processor)[9])(h->processor, &pd);
+        // what the audio side reports goes to the controller, as in a host
+        for (int i = 0; i < out.count; i++) if (out.q[i].points) ph_vst3_param_set(h, out.q[i].id, out.q[i].value);
+    }
 }
 
 int ph_vst3_attach(void *handle, void *nsview, char *err, int errLen) {

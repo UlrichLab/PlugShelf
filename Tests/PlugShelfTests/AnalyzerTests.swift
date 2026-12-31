@@ -5,6 +5,12 @@ import XCTest
 @testable import PlugShelf
 
 final class AnalyzerTests: XCTestCase {
+    func testWindowStaysOnTheScreen() {
+        let s = NSRect(x: 0, y: 0, width: 1800, height: 1130)
+        XCTAssertEqual(AnalyzerWindow.inside(NSRect(x: 49, y: -54, width: 1687, height: 1055), s), NSRect(x: 49, y: 0, width: 1687, height: 1055))
+        XCTAssertEqual(AnalyzerWindow.inside(NSRect(x: 300, y: 200, width: 900, height: 400), s), NSRect(x: 300, y: 200, width: 900, height: 400))
+        XCTAssertEqual(AnalyzerWindow.inside(NSRect(x: 2500, y: 900, width: 2400, height: 1400), s), s)
+    }
     func testScale() {
         var s = AnalyzerScale(); s.box = CGRect(x: 30, y: 8, width: 900, height: 400)
         XCTAssertEqual(s.hz(s.x(440)), 440, accuracy: 0.01)

@@ -86,8 +86,14 @@ final class AnalyzerWindow: NSObject, NSWindowDelegate {
         guard let box = make() else { return }
         let p = panel ?? makePanel(); panel = p
         if p.contentView !== box { box.removeFromSuperview(); p.contentView = box; left?.constant = 32 }
+        if let s = (p.screen ?? NSScreen.main)?.visibleFrame { p.setFrame(AnalyzerWindow.inside(p.frame, s), display: false) }
         p.orderFrontRegardless(); store.set(true, forKey: "analyzerOpen")
         sync(); refresh(); fit(); view?.stir(); changed?(state)
+    }
+    /// Whole on the screen: what hung over its edge, the track list at the bottom first of all, was cut off.
+    static func inside(_ f: NSRect, _ s: NSRect) -> NSRect {
+        let w = min(f.width, s.width), h = min(f.height, s.height)
+        return NSRect(x: min(max(f.minX, s.minX), s.maxX - w), y: min(max(f.minY, s.minY), s.maxY - h), width: w, height: h)
     }
     /// Back into the tab. The window is only put away: closing it would stop the drawing of a view in it for good.
     func close() {

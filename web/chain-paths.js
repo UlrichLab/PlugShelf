@@ -97,7 +97,7 @@ function laneHead(ch, i) {
     const ch = C.chain, p = pathAt(e);
     if (b.id === 'addPath') { remember(); addPath(ch); persistChain(); return renderChains(); }
     if (!p) return;
-    if ('laneAdd' in b.dataset) { const r = b.getBoundingClientRect(); return addSlotMenu(r.left, r.bottom + 4, p.id); }
+    if ('laneAdd' in b.dataset) { const r = b.getBoundingClientRect(); return chainListOn() ? addSlotMenu(r.left, r.bottom + 4, p.id) : openBuild(null, false, p.id); }
     if ('laneDel' in b.dataset) { remember(); dropPath(ch, p.id); persistChain(); renderChains(); return toast(`“${p.name}” is removed.`, 'ok', { label: 'Undo', fn: undoChain }); }
     const name = (await ask('Name of this path', 'Its level macro in the rack is called the same.', p.name))?.trim().slice(0, 24);
     if (name && C.chain === ch) { remember(); p.name = name; persistChain(); renderChains(); }

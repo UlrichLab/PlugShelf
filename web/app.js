@@ -1056,6 +1056,18 @@ function autoGainBox() {
   return `<p class="hint" style="padding:12px 0 0"><b>Auto Gain</b> ${a.ready ? '<span class="tag ok">ready</span>' : a.installed ? '<span class="tag warn">restart Live once</span>' : '<span class="tag">not installed</span>'}<br>Keeps racks as loud as what goes in. A small plugin of PlugShelf’s own; it adds no delay.
     ${a.installed && a.current ? '' : `<button class="linkbtn" id="agInstall">${a.installed ? 'Update' : 'Install'}</button>`} ${a.installed ? '<button class="linkbtn" id="agRemove">Move to Trash</button>' : ''}</p>`;
 }
+/** Old: always. Missing: only once, so that whoever took it away does not find it there again. */
+const autoGainDue = (a, s) => s.autoGain !== false && (a.installed ? !a.current : !s.autoGainSet);
+/** At the start, so that an update alone is enough to have it. */
+async function autoGainSetUp() {
+  if (!window.__plugshelfApp) return;
+  const a = await api.get('/api/autogain').catch(() => null);
+  if (!a || !autoGainDue(a, settings())) return;
+  const r = await api.post('/api/autogain/install', {}).catch(() => ({}));
+  if (!r.ok) return;      // Setup shows it and offers the button
+  settings().autoGainSet = true; saveUser();
+  toast(r.msg, 'ok');
+}
 async function renderSetup() {
   if (!renderSetup.busy) { renderSetup.busy = true; api.get('/api/autogain').then(a => { const old = JSON.stringify(S.autoGain); S.autoGain = a; if (JSON.stringify(a) !== old && S.view === 'setup') renderSetup(); }).catch(() => {}).finally(() => { renderSetup.busy = false; }); }
   const el = $('#setup');
@@ -1260,9 +1272,71 @@ function picsBox() {
     ${S.rone ? '<p class="hint" style="padding:8px 0 0">RONE VST MANAGER pictures found – they can be imported.</p>' : ''}
     <label class="check" style="margin-top:12px"><input type="checkbox" id="picsOn" ${picsOn() ? 'checked' : ''}> Show pictures on the tiles</label>
     ${c.failed.length ? `<details class="fails"><summary>Failed (${c.failed.length})</summary><ul>${c.failed.map(f => `<li><b>${esc(f.name)}</b><span>${esc(S.pics.failed[f.key])}</span></li>`).join('')}</ul></details>` : ''}
+    <h3 style="margin:18px 0 4px">Get to know the plugins</h3>
+    <p>Opens each VST3 plugin once in the background and notes its parameters, what they say about its job, and where they are in its picture. The Builder and the sorting use it. It starts by itself after an installation or an update.</p>
+    <div id="studyBox"></div>
     <p class="hint" style="padding:10px 0 0">Activation window instead of the plugin? Right-click the tile → Retake or Remove picture.</p>
   </div>`;
 }
+
+/** How far the plugins are known; asked again while it runs and Setup is open. */
+let studyTimer;
+async function drawStudy(was = false) {
+  clearTimeout(studyTimer);
+  let r;
+  try { r = await api.get('/api/study'); } catch { return; }
+  const el = $('#studyBox');
+  if (was && !r.running) loadKnowledge();
+  if (!el || S.view !== 'setup') return;
+  const open = r.total - r.known, left = r.skipped.map(k => S.famBy.get(k)?.name).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  el.innerHTML = `<div class="btns"><button class="btn" id="studyGo" ${r.running || open ? '' : 'disabled'}>${r.running ? 'Stop' : open ? `Get to know ${open} plugins` : 'All known'}</button>${left.length && !r.running ? `<button class="btn" id="studyAgain">Try skipped again (${left.length})</button>` : ''}<span class="hint" style="padding:0">${r.known} of ${r.total}${r.running && r.waiting ? ' – waits until the screen is unlocked' : r.running && r.current ? ` – ${esc(r.current)}` : open ? ', about 15 seconds each. What you use most comes first.' : ''}</span></div>${r.asleep ? `<p class="hint" style="padding:0">${r.asleep} UAD plugins wait until your UAD hardware is connected. Without it, each would only show a message.</p>` : ''}${left.length ? `<details class="fails"><summary>Skipped, did not open (${left.length})</summary><ul>${left.map(n => `<li><b>${esc(n)}</b></li>`).join('')}</ul></details>` : ''}`;
+  $('#studyGo').onclick = async () => { settings().studyOff = r.running; saveUser(); await (r.running ? api.post('/api/study', { stop: true }).catch(() => {}) : studyAll()); drawStudy(r.running); };
+  if ($('#studyAgain')) $('#studyAgain').onclick = () => studyAsk(r.skipped);
+  if (r.running) studyTimer = setTimeout(drawStudy, 2000, true);
+}
+
+const studyAll = () => api.post('/api/study', { families: S.fams.filter(f => !f.stock).sort(mostUsed).map(f => f.key) }).catch(() => {});
+
+/** The skipped ones once more, with the user there to answer what they ask. */
+async function studyAsk(keys) {
+  const names = keys.map(k => S.famBy.get(k)?.name).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  const go = await confirmDlg(names.length === 1 ? 'One plugin was skipped' : `${names.length} plugins were skipped`, {
+    intro: 'They did not open in the background. Try them once more while you are here?', groups: [{ names }], notes: [
+      'They open one after another, and their windows and messages come to the front.',
+      'Answer a message, for example with OK. PlugShelf then goes on by itself.',
+      'What still does not open is left alone until it is updated.',
+      'Later is fine too: Setup → Get to know the plugins.',
+    ] }, 'Try again now');
+  if (!go) return;
+  const r = await api.post('/api/study', { again: true }).catch(() => null);
+  if (!r?.ok) return toast(r?.msg || 'PlugShelf is not responding', 'err');
+  if (S.view === 'setup') drawStudy();
+}
+
+/** After an installation or an update the plugins are looked at by themselves, and at the end the skipped ones are reported once. */
+let studyWas = false, studyBegun = false;
+async function watchStudy() {
+  const r = document.hidden ? null : await api.get('/api/study').catch(() => null);
+  if (r) {
+    if (studyWas && !r.running) loadKnowledge();
+    studyWas = r.running;
+    const key = [...r.skipped].sort().join(' '), free = $('#modal').hidden && !docked();
+    if (!r.running && !S.capture?.running && S.fams.length && !settings().studyOff) {
+      if (r.total > r.known && !studyBegun) {
+        studyBegun = true;
+        await studyAll();
+        toast(`Getting to know ${r.total - r.known} plugins in the background. Setup shows how far it is and can stop it.`);
+      } else if (key && settings().studyTold !== key && free) {
+        settings().studyTold = key; saveUser();
+        studyAsk(r.skipped);
+      }
+    }
+  }
+  setTimeout(watchStudy, 15000);
+}
+
+const _setupStudy = renderSetup;
+renderSetup = async function () { await _setupStudy(); drawStudy(); };
 
 async function capture(keys) {
   if (!keys.length) return;
@@ -1971,7 +2045,7 @@ function bind() {
   window.addEventListener('blur', closeAll);
   window.addEventListener('resize', closeAll);
 
-  new ResizeObserver(() => { zoomSync(); replaceBig(); }).observe($('#main'));
+  new ResizeObserver(() => { if (!S.user) return; zoomSync(); replaceBig(); }).observe($('#main'));
 
   document.addEventListener('keydown', onKey);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollDaw(); });
@@ -2148,6 +2222,7 @@ function bindPages() {
     if (t.id === 'agInstall' || t.id === 'agRemove') {
       const r = await api.post(t.id === 'agInstall' ? '/api/autogain/install' : '/api/autogain/remove', {}).catch(() => ({ ok: false, msg: 'PlugShelf is not responding' }));
       toast(r.msg, r.ok ? 'ok' : 'err');
+      if (r.ok) { settings().autoGainSet = true; saveUser(); }
       return renderSetup();
     }
     if (t.id === 'testLive') {
@@ -2259,7 +2334,7 @@ function onKey(e) {
   watchCapture();
   applyStrip();
   startDock();
-  newsAfterUpdate();
+  newsAfterUpdate().finally(() => { autoGainSetUp(); setTimeout(watchStudy, 5000); });
   await refreshScript();
   checkUpdate();
   renderBanner();

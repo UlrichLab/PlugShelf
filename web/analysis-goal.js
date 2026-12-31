@@ -171,4 +171,4 @@ async function rackBuild(load) {
   toast(load ? 'Building the rack for Live…' : 'Building the rack…', 'ok'); songList();
   await p; const wait = setInterval(() => { if (!C.building) { clearInterval(wait); if (S.view === 'analysis' && $('#sgFind')) songList(); } }, 500);
 }
-function rackOpen() { remember(); C.chain = JSON.parse(JSON.stringify(songRack())); C.chain.missing = []; choiceFits(C.chain); persistChain(); show('chains'); setChainView('chain'); }
+function rackOpen() { remember(); C.chain = JSON.parse(JSON.stringify(songRack())); C.chain.missing = []; choiceFits(C.chain); persistChain(); show('chains'); setChainView('chain', true); }

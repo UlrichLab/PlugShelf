@@ -157,7 +157,7 @@ function renderRackCards(out, list, animate) {
   });
   out.innerHTML = `<div class="chaininfo"><div class="ci-text"><small>My racks</small><h1>${esc(t.name)}</h1><p>${esc(t.desc)}</p>
       <p class="rackprog" id="rackProg" ${busy ? '' : 'hidden'}>${esc(C.buildText || 'Writing the rack…')}</p></div>
-    <div class="btns"><button class="btn" id="undoChain" ${C.history.length ? '' : 'disabled'} title="Previous chain">↶ Back</button>${newChainButton(list)}
+    <div class="btns"><button class="btn" id="undoChain" ${C.history.length ? '' : 'disabled'} title="Previous chain">↶ Back</button>${list ? '' : INIT_BUTTON}${newChainButton(list)}
       <button class="btn dicebtn" id="rollPlugins" ${any ? '' : 'disabled'} title="Same modules, each gets another plugin of its kind with the same settings">${DICE}Roll plugins</button>${diceSwitch()}
       <span class="bsep"></span>${list ? stageButtons() : ''}
       <button class="btn" id="saveChain" ${busy} title="Saves a copy with what you have changed">Save as Ableton rack</button>
@@ -202,7 +202,7 @@ $('#chains').addEventListener('click', e => {
   const d = e.target.closest('button')?.dataset || {}, r = chainListOn() && selectedChain();
   if ('tosong' in d) { settings().analysisView = 'song'; return show('analysis'); }
   if ('rkback' in d && !docked()) { const own = shownRack(); if (own) { remember(); rackEdit(own, +d.rkback, null); } return; }
-  if (!r?.t.urack) return;
+  if (!r || !r.t.urack) return;
   // the settings decide which plugins are offered, so they are read first
   if ('rkswap' in d) planRack(r).then(() => { const now = selectedChain(); if (now?.key === r.key && chainListOn()) openPicker(+d.rkswap, now.ch, k => rackEdit(now, +d.rkswap, k)); });
   if ('rkback' in d) rackEdit(r, +d.rkback, null);

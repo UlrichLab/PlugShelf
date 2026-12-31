@@ -24,6 +24,10 @@ if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "--uad-check" 
         exit(0)
     } catch { print("stopped: \((error as? UADCheck.Problem)?.text ?? "\(error)")"); exit(1) }
 }
+// The same window, but it also finds out where each parameter's knob is (see KnobMap.swift).
+if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "--knobs" {
+    CaptureMode.run(Array(CommandLine.arguments.dropFirst(2)), parameters: true)
+}
 // A helper process that reads one VST3 plugin's parameters and default state (see Params.swift).
 if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "--params" {
     ParamsMode.run(Array(CommandLine.arguments.dropFirst(2)))

@@ -1,4 +1,5 @@
 import Foundation
+import IOKit
 import Security
 
 /// Finds Universal Audio plugins that are installed only as demos. Every UAD software update installs the whole
@@ -46,6 +47,20 @@ final class UADCheck {
     struct Problem: Error, Equatable { var text: String; init(_ t: String) { text = t } }
 
     // MARK: decisions (no file access – see Tests/PlugShelfTests)
+
+    /// An Apollo or UAD-2 on this Mac: the PCI maker's number that UA's own driver waits for.
+    static var hardware: Bool { pci(maker: "1a00") }
+    static func pci(maker: String) -> Bool {
+        let match = IOServiceMatching("IOPCIDevice") as NSMutableDictionary
+        match["IOPCIMatch"] = "0x0000\(maker)&0x0000ffff"
+        let found = IOServiceGetMatchingService(kIOMainPortDefault, match)
+        defer { if found != 0 { IOObjectRelease(found) } }
+        return found != 0
+    }
+    /// Runs on the hardware, and there is none: every start would bring up "UAD plug-ins are disabled". The native ones are called UADx.
+    static func asleep(_ p: Plugin, hardware: @autoclosure () -> Bool = UADCheck.hardware) -> Bool {
+        p.vendor == "Universal Audio" && p.name.hasPrefix("UAD ") && !hardware()
+    }
 
     static let noHardware = Problem("Please connect your Apollo audio interface or UAD-2 device and switch it on, then check again. PlugShelf reads your UAD licences from it.")
 

@@ -23,6 +23,11 @@ void *ph_vst3_load(const char *bundlePath, const char *className, int wantView, 
 void ph_install_crash_guard(void);
 int ph_vst3_size(void *handle, int *width, int *height);
 int ph_vst3_attach(void *handle, void *nsview, char *err, int errLen);
+// Hands these values to the audio side, as a host does with automation, and lets it run over a moment of silence.
+// Many editors only follow a value that comes this way.
+void ph_vst3_run(void *handle, const unsigned int *ids, const double *values, int count);
+// Asks the open editor which parameter is at this point (IParameterFinder); 0 when it does not say.
+int ph_vst3_param_at(void *handle, int x, int y, unsigned int *id);
 
 // Parameters and state, for building Ableton racks with macros.
 int ph_vst3_param_count(void *handle);

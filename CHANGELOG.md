@@ -3,6 +3,29 @@
 Every version with its changes, newest first. The app shows the same text: after an update, and before one under
 **What’s new**.
 
+## 0.19.0 – 2026-12-31
+
+### Chains
+- **Builder:** the tab **Chain** is now the place to build a rack yourself. **Init** empties it, and the narrow strip with the plus adds a plugin, one after another. Your plugins stand there by category, and **Analog style** shows only models of known hardware.
+- **Choose the macros yourself:** after a plugin is chosen, all its parameters are listed in groups such as bands, dynamics or level. The ones you click become macros of the rack, in that order, up to 16. **Choose macros** on a card changes them later.
+- **Choose them in the picture:** above the list stands the plugin’s picture, and its knobs can be clicked. Point at a knob and the list shows what it is called, point at a name and the picture shows where it is. PlugShelf finds the places by turning the parameters once in the background. The outline follows the knob itself, and the number of its macro stands on it. Several at one place, such as the point of an EQ band or the parts of a drum machine that share their knobs, open a small menu. Where no knob is found, the picture stands there and you choose in the list.
+- **Main controls first:** the largest knobs in the plugin’s picture stand at the top of the list, all other parameters below in their groups.
+- **Rename by double-click:** the macros and the rack itself. The names stand in the rack in Live too. An empty name brings the first one back.
+- A band that is switched off in an equalizer is switched on when you choose one of its parameters, so that the macro is heard.
+- **Random chain** is still there and fills the Builder by chance. **Builder** below the list takes the shown chain over, and a rack you are building waits there while you look through the list.
+- **List and Builder over Live’s browser:** the same two tabs stand there too, and the Builder with its pictures, knobs and macros fits into the narrow view. **Open in the Builder** in the menu of a chain takes it over without opening the window.
+- Fixed: with a rack of your own waiting in the Builder, opening another chain there brought up your rack instead.
+
+### Setup
+- **Auto Gain comes with the update:** PlugShelf now sets up its small Auto Gain plugin when it starts, not only with the first rack. Restart Live once, then every new rack has it. If you have moved it to the Trash in Setup, it stays away until you load a rack with Auto Gain.
+- **Get to know the plugins:** opens every VST3 plugin once in the background and notes its parameters, what they say about its job, and where they are in its picture. It starts by itself after an installation or an update, can be stopped, and goes on where it was. Plugins that surely work come first, and while Live is running it takes only one at a time. All of it stays on your Mac.
+- **Skipped plugins:** one that does not open is skipped and noted. At the end PlugShelf names them and offers to try them once more while you are there to answer their messages. What still does not open is left alone until it is updated.
+- **UAD plugins without their hardware** are not opened in the background: each of them would bring up the message that UAD plug-ins are disabled. They wait until an Apollo or UAD-2 is connected, and Setup says how many. The native UADx plugins are not affected.
+- Fixed: pictures taken behind a locked screen came out empty and were marked as failed. PlugShelf now waits until it is unlocked.
+
+### Analysis
+- Fixed: the Live Analyzer’s own window could hang over the edge of the screen, so that the track list at its bottom was cut off. It now opens whole on the screen.
+
 ## 0.18.0 – 2026-12-31
 
 ### Library

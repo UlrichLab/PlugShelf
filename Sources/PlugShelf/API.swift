@@ -9,6 +9,7 @@ final class API {
     let user = UserStore()
     let scanner = Scanner()
     let thumbs = Thumbs()
+    let study = Study()
     let racks = RackBuilder()
     let uad = UADCheck()
     let remote = RemoteAccess()
@@ -451,6 +452,23 @@ final class API {
             var out = thumbs.index()
             out["capture"] = captureProgress()
             return .json(out)
+        case ("GET", "/api/study"):
+            lock.lock(); let lib = library; lock.unlock()
+            // without their hardware UAD plugins are not opened: they wait, and are not counted
+            let every = Study.plugins(lib), asleep = every.filter { !Study.known($0) && !thumbs.failed($0.family) && UADCheck.asleep($0) }.map(\.family), out = Set(asleep)
+            let all = every.filter { !out.contains($0.family) }, s = study.progress, skipped = all.filter { Study.skipped($0) || thumbs.failed($0.family) }.map(\.family)
+            return .json(["total": all.count, "known": all.filter { Study.known($0) || thumbs.failed($0.family) }.count, "skipped": skipped, "asleep": asleep.count, "running": s.running, "current": s.current, "waiting": !CaptureMode.screenReady])
+        case ("POST", "/api/study"):
+            if r.json()["stop"] as? Bool == true { study.stop(); return .json(["ok": true]) }
+            lock.lock(); let lib = library; lock.unlock()
+            if r.json()["again"] as? Bool == true {
+                let all = Study.plugins(lib).filter { (Study.skipped($0) || thumbs.failed($0.family)) && !UADCheck.asleep($0) }, noPicture = all.map(\.family).filter(thumbs.failed)
+                if noPicture.isEmpty { studyNow(all.map(\.family), again: true); return .json(["ok": true]) }
+                return startCapture(noPicture, study: all.map(\.family), again: true)
+            }
+            // in the order the page gives: what is used most comes first
+            studyNow(r.json()["families"] as? [String] ?? [])
+            return .json(["ok": true])
         case ("POST", "/api/capture"):
             return startCapture(r.json()["families"] as? [String] ?? [])
         case ("GET", "/api/capture"):
@@ -480,10 +498,17 @@ final class API {
                 for (k, v) in (s["range"] as? [String: [Any]]) ?? [:] {
                     if v.count > 1, let a = (v[0] as? NSNumber)?.doubleValue, let c = (v[1] as? NSNumber)?.doubleValue { range[k] = (a, c, v.count > 2 ? (v[2] as? String ?? "") : "") }
                 }
+                let names = ((s["names"] as? [String: String]) ?? [:]).mapValues { String($0.prefix(40)) }.filter { !$0.value.isEmpty }
+                // picked by hand in the Builder: nothing but these
+                let own = (s["own"] as? [[String: Any]])?.prefix(16).compactMap { k in (k["name"] as? String).map { (id: (k["id"] as? NSNumber)?.uint32Value ?? 0, name: $0) } }
+                if let own {
+                    return RackBuilder.Slot(family: f, role: role, label: s["label"] as? String ?? "", macros: f.hasPrefix("live:") ? own.map(\.name) : [], preset: s["preset"] as? String,
+                                            title: s["title"] as? String ?? "", path: s["path"] as? String ?? "", exact: true, names: names, own: own)
+                }
                 return RackBuilder.Slot(family: f, role: role, label: s["label"] as? String ?? "", set: set,
                                         macros: (s["macros"] as? [String]) ?? [], preset: s["preset"] as? String,
                                         base: s["base"] as? String, raw: ((s["raw"] as? [String: NSNumber]) ?? [:]).mapValues(\.doubleValue), title: s["title"] as? String ?? "",
-                                        range: range, path: s["path"] as? String ?? "", vals: ((s["vals"] as? [String: NSNumber]) ?? [:]).mapValues(\.doubleValue), exact: s["exact"] as? Bool ?? false)
+                                        range: range, path: s["path"] as? String ?? "", vals: ((s["vals"] as? [String: NSNumber]) ?? [:]).mapValues(\.doubleValue), exact: s["exact"] as? Bool ?? false, names: names)
             }
             guard !slots.isEmpty else { return .error(400, "Empty chain") }
             let paths = ((b["paths"] as? [[String: Any]]) ?? []).prefix(8).compactMap { p -> RackWriter.Path? in
@@ -496,6 +521,16 @@ final class API {
                                  slots: slots, returns: b["returns"] as? Bool ?? false, library: lib, load: b["load"] as? Bool ?? false,
                                  core: b["core"] as? String, autoGain: b["autoGain"] as? Bool, paths: paths)
             return .json(ok ? ["ok": true] as [String: Any] : ["ok": false, "msg": "A rack is already being built"])
+        case ("POST", "/api/params"):
+            // for the Builder: everything of a plugin that can go on a macro. Opens it once in a helper process
+            lock.lock(); let lib = library; lock.unlock()
+            let l = racks.knobs(r.json()["family"] as? String ?? "", library: lib)
+            return .json(["ok": l != nil, "params": l ?? []] as [String: Any])
+        case ("POST", "/api/knobmap"):
+            // where these parameters are in the plugin's picture; opens it once, behind all windows
+            lock.lock(); let lib = library; lock.unlock()
+            guard let p = RackBuilder.plugin(r.json()["family"] as? String ?? "", in: lib) else { return .json(["ok": false]) }
+            return .json(KnobMap.find(p) ?? ["ok": false, "asleep": UADCheck.asleep(p)])
         case ("POST", "/api/rack/retry"):
             // the licence is back or the plugin was reinstalled: forget that it could not be opened
             let fams = Set(r.json()["families"] as? [String] ?? [])
@@ -563,8 +598,15 @@ final class API {
         return ["running": p.running, "done": p.done, "total": p.total, "ok": p.ok, "failed": p.failed, "current": p.current]
     }
 
+    /// Gets to know these plugins, without those whose picture failed: they would not open now either.
+    private func studyNow(_ families: [String], again: Bool = false) {
+        lock.lock(); let lib = library; lock.unlock()
+        let l = families.filter { !thumbs.failed($0) }.compactMap { RackBuilder.plugin($0, in: lib) }
+        study.start(Study.surestFirst(l, pictured: thumbs.has), racks: racks, again: again, gentle: Self.isOpen("com.ableton.live")) { [thumbs] in thumbs.progress.running }
+    }
+
     /// Queues pictures for the given families, each with the format it can best be opened in.
-    private func startCapture(_ families: [String]) -> HTTPResponse {
+    private func startCapture(_ families: [String], study then: [String]? = nil, again: Bool = false) -> HTTPResponse {
         if thumbs.progress.running { return .json(["ok": false, "msg": "Pictures are already being taken"]) }
         lock.lock()
         var byFamily: [String: [Plugin]] = [:]
@@ -572,10 +614,11 @@ final class API {
         lock.unlock()
         var jobs: [Thumbs.Job] = [], skipped: [String] = []
         for f in families {
-            guard let items = byFamily[f], let p = Thumbs.hostable(items) else { skipped.append(f); continue }
+            guard let items = byFamily[f], let p = Thumbs.hostable(items), !UADCheck.asleep(p) else { skipped.append(f); continue }
             jobs.append(Thumbs.Job(family: f, plugin: p, label: p.display))
         }
-        thumbs.start(jobs)
+        // new pictures are the moment to get to know the plugins as well
+        thumbs.start(jobs) { [self] in studyNow(then ?? families, again: again) }
         return .json(["ok": true, "queued": jobs.count, "skipped": skipped])
     }
 

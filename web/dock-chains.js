@@ -99,7 +99,7 @@ $('#chains').addEventListener('click', e => {
     const b = t.getBoundingClientRect();
     menu(b.left, b.bottom + 4, [
       { label: 'Add to list', sub: listItems(r) },
-      ...(r.t.urack ? [] : [{ label: 'Edit in the window', fn: () => openChainRow(r) }]),
+      ...(r.t.urack ? [] : [{ label: 'Open in the Builder', fn: () => openChainRow(r) }]),
       { label: 'Save as Ableton rack…', disabled: C.building || !canLoad(r), fn: async () => { const name = await ask('Save as Ableton rack', 'Goes to your User Library – with the key knobs on named macros.', r.t.name); if (name) loadChainRow(r, name, false); } },
     ]);
   }
@@ -107,7 +107,7 @@ $('#chains').addEventListener('click', e => {
 
 /** Opens a chain where it stands in the list, for links from other pages. */
 function dockOpenChain(r) {
-  show('chains');
+  settings().chainAlone = false; show('chains');
   const at = () => CL.rows.findIndex(x => x.key === r.key);
   if (at() < 0) { Object.assign(CL, { src: '', q: '', genre: '', origin: '', device: '', full: false, set: false }); $('#q').value = ''; renderChainList(); }
   const i = at();

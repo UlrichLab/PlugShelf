@@ -50,7 +50,7 @@ final class Knowledge {
         let thr = n("thresh"), ratio = n(#"\bratio\b"#), freq = n(#"freq|\bhz\b"#), gain = n("gain|boost"), q = n(#"\bq\b|quality|band ?width"#)
         let back = has("feedback|regen|repeats"), mix = has("mix|wet|dry"), decay = has(#"decay|(rev(erb)?|room) ?(time|size)|\brt60"#)
         if has("retune") { return ["tune"] }
-        if has("sibil|de-?ess"), freq < 6, ratio < 2, t.count < 60 { return ["deess"] }
+        if has("sibil|de-?ess"), freq < 6, ratio < 2, t.count < 60, !has(#"limit|enhanc|\beq\b"#) { return ["deess"] }
         if has("grain ?(size|density|rate)"), t.count < 200 { return ["grain"] }
         if thr >= 3, ratio >= 3, q < 3 { return ["multiband"] }
         if thr > 0, ratio > 0, has("attack"), !decay, !back, freq < 4, !has(#"\bpan\b|\brange\b|spread|ceiling|\beq\b"#) { return ["comp"] }

@@ -18,7 +18,8 @@ enum CaptureMode {
     static var vst2: UnsafeMutableRawPointer?
     static var auController: NSViewController?
 
-    static func run(_ args: [String]) -> Never {
+    /// `parameters`: with these the picture is not only taken, the knobs are looked for in it (see KnobMap).
+    static func run(_ args: [String], parameters: Bool = false) -> Never {
         guard args.count >= 5 else { fail("Usage: --capture <format> <path> <name> <uid> <out.png>") }
         let (format, path, name, uid, out) = (args[0], args[1], args[2], args[3], URL(fileURLWithPath: args[4]))
         // Plugins print all sorts of things; keep our own answer easy to find.
@@ -53,6 +54,7 @@ enum CaptureMode {
                 fail(String(cString: err))
             }
             if ph_vst3_size(h, &w, &hh) != 0 { resize(Int(w), Int(hh)) }
+            if parameters { KnobMap.run(h, to: out) }
         case "VST":
             guard let h = ph_vst2_load(path, &err, Int32(err.count)) else { fail(String(cString: err)) }
             vst2 = h
@@ -166,16 +168,23 @@ enum CaptureMode {
         fail("The window stayed empty")
     }
 
+    /// Behind a locked or sleeping screen many editors draw nothing: no time for pictures, and no fault of the plugin.
+    static var screenReady: Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
+        return session["CGSSessionScreenIsLocked"] as? Bool != true && CGDisplayIsAsleep(CGMainDisplayID()) == 0
+    }
+
     private typealias WindowImageFn = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
 
     /// A picture of our own window. CGWindowListCreateImage is looked up at run time because
     /// newer SDKs hide it; capturing a window of one's own process needs no screen-recording permission.
-    static func grab() -> CGImage? {
+    /// `small`: one pixel per point, four times as fast on a Retina screen – for comparing.
+    static func grab(small: Bool = false) -> CGImage? {
         let id = UInt32(panel.windowNumber)
         if let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") {
             let fn = unsafeBitCast(sym, to: WindowImageFn.self)
             // kCGWindowListOptionIncludingWindow, kCGWindowImageBoundsIgnoreFraming | kCGWindowImageBestResolution
-            if let img = fn(.null, 1 << 3, id, (1 << 0) | (1 << 3))?.takeRetainedValue(), img.width > 4 { return img }
+            if let img = fn(.null, 1 << 3, id, (1 << 0) | (small ? 1 << 4 : 1 << 3))?.takeRetainedValue(), img.width > 4 { return img }
         }
         // Fallback for views that draw with Core Graphics.
         let b = container.bounds

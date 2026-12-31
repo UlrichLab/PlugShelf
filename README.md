@@ -101,6 +101,10 @@ configure Python themselves.
 - **What a plugin does** – every effect shows its function: limiter, gate, compressor, dynamic EQ, grain delay … whatever its
   name is. More than 500 plugins are known; for others PlugShelf reads the plugin's own knobs. You can correct it in the
   details, or drag the tile onto the right category. Library, search and chains all go by it.
+- **Knows your plugins** – *Get to know the plugins* in Setup opens each VST3 plugin once in the background and notes its
+  parameters, what they say about its job and where they are in its picture. It starts by itself after an installation or an update.
+  Plugins that do not open are skipped, and at the end you can try them once more together.
+  UAD plugins that need an Apollo or UAD-2 wait until it is connected.
 - **Most used first** – the library, the choice of plugins in a chain and the dice put first what you use most. PlugShelf
   takes over Live's own count and adds its own loads. The count survives updates and stays on your Mac.
 - **Live's Collections** – the seven colours of Live's browser with their names and contents. Drag a tile onto one, or use the
@@ -148,7 +152,12 @@ configure Python themselves.
   Max for Live devices stay as they are.
 - **List and chain on one page** – all chains sorted by what they are made for (lead vocal, kick, mix bus …), and below the
   rows the chosen one with its pictures, settings and macros. *Random chain* picks from what the list shows, the dice on a
-  tile roll one plugin. The tab *Chain* beside it shows one chain alone and larger. Your own racks look and work the same way.
+  tile roll one plugin. Your own racks look and work the same way.
+- **Builder** – the tab beside the list, for a rack of your own. *Init* starts empty. The strip with the plus opens your
+  plugins by category, with a switch for models of analog hardware. Then all parameters of the chosen plugin are listed in
+  groups, the plugin's largest knobs first, and the ones you click become macros of the rack, up to 16. For most plugins
+  they can be clicked in the plugin's picture as well. A double-click renames a macro or the rack. *Random chain* still fills it by chance, and *Builder*
+  below the list takes the shown chain over to go on with. It works over Live's browser too.
 - **By name or by purpose** – one switch turns the chain list around: what a chain does to the sound comes first, sorted by its main use: clean
   up, level, punch, glue, tone, warmth, dirt, space, width, pitch, loudness, sound design.
 - **Find and collect** – filter the list by hardware, origin, genre, *fully covered by your plugins* or *with starting
@@ -164,7 +173,7 @@ configure Python themselves.
 - **Stock Plugins** – 60 chains made only of Live's own devices. They need no extra plugin; nothing from Live is
   included in PlugShelf, the devices come from the Live on your Mac.
 - **UAD Chains** – including the channel-strip presets of your own UA Console, if it is installed.
-- **Try things out** – *New chain* rolls another template, *Roll plugins* swaps the plugins for others of the same
+- **Try things out** – *Random chain* rolls another template, *Roll plugins* swaps the plugins for others of the same
   kind. A switch lets the dice
   take only favourites, the most used or the rarely used plugins. Lock what should stay, pick a plugin by hand, add modules, or go back.
 - **Maker presets** – for a number of plugins (Arturia, Soundtoys, Eventide, Kontakt libraries, `.vstpreset` files)
@@ -179,7 +188,8 @@ configure Python themselves.
 - **Paths side by side** – parallel compression and parallel buses as real parallel chains in the rack, each path with
   its level on a macro.
 - **Auto Gain** – keeps the rack as loud as what goes in, in real time while you turn knobs, without latency and with its
-  own macro to switch it on and off. PlugShelf brings a small VST3 plugin for this; it can be removed in Setup.
+  own macro to switch it on and off. PlugShelf brings a small VST3 plugin for this and
+  sets it up at its start; restart Live once afterwards. It can be removed in Setup.
 - **Left and right together** – where a plugin has separate knobs for both sides, one macro moves both.
 
 Racks hold VST3 plugins and Live's own devices. A few plugins have hardly any knobs, so they get fewer macros.

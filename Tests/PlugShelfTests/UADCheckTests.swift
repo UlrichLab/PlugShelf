@@ -17,6 +17,17 @@ final class UADCheckTests: XCTestCase {
     }
     func verdict(_ f: UADCheck.File, _ p: [P], _ a: [String: String] = [:]) -> UADCheck.Verdict { UADCheck.decide([f], products: p, authorisations: a)[0].verdict }
 
+    func testOnlyHardwarePluginsWaitForIt() {
+        func p(_ name: String, _ vendor: String = "Universal Audio") -> Plugin {
+            Plugin(id: "t", name: name, display: name, vendor: vendor, version: "", format: "VST3", path: "/x/T.vst3", kind: "fx", category: "Other", subcats: [], uid: "",
+                   bytes: 0, mtime: 1, archs: [], status: "ok", issue: "", shell: false, liveName: name, bundleId: "", source: "live")
+        }
+        XCTAssertTrue(UADCheck.asleep(p("UAD Unit"), hardware: false))
+        XCTAssertFalse(UADCheck.asleep(p("UAD Unit"), hardware: true))
+        XCTAssertFalse(UADCheck.asleep(p("UADx Unit"), hardware: false))
+        XCTAssertFalse(UADCheck.asleep(p("UAD Unit", "Somebody"), hardware: false))
+    }
+
     func testDSPLicenceDecides() {
         let p = [dsp("UAD Alpha", "AAAA", licence: "UAD Alpha Collection")]
         let f = file("UAD Alpha.vst3", "AAAA")

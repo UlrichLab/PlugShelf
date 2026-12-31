@@ -35,7 +35,7 @@ function wantedFamily(s) {
 const _pickForSlot = pickForSlot, _fixedPick = fixedPick, _slotFrom = slotFrom, _pickPreset = pickPreset;
 pickForSlot = function (s, exclude) { return (!s.family && wantedFamily(s)) || _pickForSlot(s, exclude); };
 fixedPick = function (s, used, seed) { return wantedFamily(s) || _fixedPick(s, used, seed); };
-slotFrom = s => ({ ..._slotFrom(s), ...(s.want ? { want: s.want } : {}), ...(s.vals ? { vals: s.vals } : {}) });
+slotFrom = s => ({ ..._slotFrom(s), ...(s.want ? { want: s.want } : {}), ...(s.vals ? { vals: s.vals } : {}), ...(s.own ? { own: s.own } : {}), ...(s.names ? { names: s.names } : {}) });
 /** The preset the chain was saved with – never a random one instead. */
 pickPreset = async function (s, choose) {
   const w = s.want;
@@ -62,6 +62,8 @@ function keepSlot(s) {
   // another Live device than the chain named: it is the one from now on
   if (s.live && s.family !== stockKey(s.live) && f && isStockKey(f.key)) { o.live = f.name; delete o.base; delete o.raw; delete o.want; }
   if (s.vals && s.vals.family === s.family) o.vals = s.vals;
+  if (ownKnobs(s)) o.own = s.own;
+  if (some(knobNames(s))) o.names = s.names;
   return JSON.parse(JSON.stringify(o));
 }
 function myDialog(title, m, yes) {
@@ -165,6 +167,8 @@ const fileSlot = s => {
   const o = JSON.parse(JSON.stringify(s));
   if (o.want) delete o.want.family;
   if (o.vals) o.vals = { v: o.vals.v };
+  if (o.own) o.own = { list: o.own.list };
+  if (o.names) o.names = { v: o.names.v };
   for (const k of ['prefer', 'only', 'pcat', 'favor', 'core']) delete o[k];      // search patterns stay here; the other side takes its own
   if (o.device) delete o.device;
   return o;
@@ -213,14 +217,18 @@ function readChainFile(text) {
       r.range = some(table(s.range, 24, v => (Array.isArray(v) && num(v[0]) && num(v[1]) ? [v[0], v[1], str(v[2], 6)] : null)));
       const vals = table(s.vals?.v, 16, v => (num(v) && v >= 0 && v <= 127 ? v : null));
       if (some(vals)) r.vals = { v: vals };
+      const own = Array.isArray(s.own?.list) ? s.own.list.filter(k => k && Number.isInteger(k.id) && k.id >= 0 && k.id < 2 ** 32 && str(k.name, 120)).slice(0, MACRO_MAX).map(k => ({ id: k.id, name: str(k.name, 120) })) : null;
+      if (own) r.own = { list: own };
+      const names = table(s.names?.v, 32, v => str(v, 40) || null);
+      if (some(names)) r.names = { v: names };
       const mac = Array.isArray(s.macros) ? s.macros.filter(x => typeof x === 'string' && key(x)).slice(0, 16) : [];
       if (mac.length) r.macros = mac;
       if (s.exact === true) r.exact = true;
       if (s.pre === true) r.pre = true;
       if (paths.length > 1 && (s.path === '>' || paths.some(p => p.id === s.path))) r.path = s.path;
       // what the slot looks for, from the built-in chain it was made of; else the plugin's own name leads to the closest kind
-      const own = base?.slots.find(x => x.role === r.role && x.label === r.label);
-      if (own) for (const k of SLOT_WORDS) if (own[k]) r[k] = own[k].source || String(own[k]);
+      const kin = base?.slots.find(x => x.role === r.role && x.label === r.label);
+      if (kin) for (const k of SLOT_WORDS) if (kin[k]) r[k] = kin[k].source || String(kin[k]);
       if (want && !r.live && !r.device) r.device = want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       return JSON.parse(JSON.stringify(r));
     });
@@ -243,7 +251,7 @@ async function importChains(text, from = '') {
   const m = fresh[0] || known[0];
   if (S.view !== 'chains') show('chains');
   openMine(m);
-  setChainView('chain');
+  setChainView('chain', true);
   const ch = C.chain;
   await fillPresets(ch.slots.map((s, i) => (wantsPreset(s) ? i : -1)).filter(i => i >= 0));
   const swapped = ch.slots.filter(s => s.want && s.family && s.family !== wantedFamily(s)), gone = ch.slots.filter(s => !s.family);

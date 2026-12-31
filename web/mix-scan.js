@@ -255,7 +255,7 @@ function msBind(){
       else if(ms==='chain'||ms==='save'){
         const ch=msChain(msAssess().find(t=>t.id===id));
         if(ms==='save')await buildRack(ch.name,false,ch);
-        else{remember(); C.chain=ch; choiceFits(ch);persistChain();show('chains');setChainView('chain')}
+        else{remember(); C.chain=ch; choiceFits(ch);persistChain();show('chains');setChainView('chain', true)}
       }
       msDraw();
     }catch(err){fail(err)}

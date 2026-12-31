@@ -10,7 +10,7 @@ const ORIGINS = [
 ];
 
 // the list with the chosen chain below it, unless the user wants the chain alone (chainAlone: a new name, so everyone sees the new page once)
-const chainListOn = () => S.view === 'chains' && (!settings().chainAlone || docked());
+const chainListOn = () => S.view === 'chains' && !settings().chainAlone;
 const chainFavs = () => settings().chainFavs || [];
 const chainRecent = () => settings().chainRecent || [];
 /** The user's own lists: { id, name, group: a source id or '' for the top, chains: [key] } */
@@ -20,8 +20,8 @@ const listOf = src => src.startsWith('*l:') ? chainLists().find(l => l.id === sr
 function chainViewBar() {
   const list = chainListOn(), tab = (v, on, icon, name, sub, tip) => `<button role="tab" data-clview="${v}" aria-selected="${on}" class="${on ? 'on' : ''}" title="${esc(tip)}">${svg(icon)}<b>${name}</b><small>${esc(sub)}</small></button>`;
   const side = settings().treeHidden ? 'Show the sidebar' : 'Hide the sidebar';
-  $('#cvBar').innerHTML = (list ? `<button class="cvside${settings().treeHidden ? '' : ' sel'}" data-clside aria-pressed="${!settings().treeHidden}" aria-label="${side}" title="${side} (Cmd+Shift+S)">${svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>')}</button>` : '') + tab('list', list, '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>', 'List', `${chainIndex().length} chains`, 'Shows all chains to search, filter and collect in your own lists, with the chosen one below.')
-    + tab('chain', !list, '<rect x="3" y="6" width="5" height="12" rx="1"/><rect x="10" y="6" width="5" height="12" rx="1"/><rect x="17" y="6" width="4" height="12" rx="1"/>', 'Chain', C.chain?.name || 'One chain with dice', 'Shows the chosen chain alone and larger.');
+  $('#cvBar').innerHTML = (list && !docked() ? `<button class="cvside${settings().treeHidden ? '' : ' sel'}" data-clside aria-pressed="${!settings().treeHidden}" aria-label="${side}" title="${side} (Cmd+Shift+S)">${svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>')}</button>` : '') + tab('list', list, '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>', 'List', `${chainIndex().length} chains`, 'Shows all chains to search, filter and collect in your own lists, with the chosen one below.')
+    + tab('chain', !list, '<rect x="3" y="6" width="5" height="12" rx="1"/><rect x="10" y="6" width="5" height="12" rx="1"/><rect x="17" y="6" width="4" height="12" rx="1"/>', 'Builder', (list && settings().built || C.chain)?.name || 'Your own rack', 'Build a rack yourself: plugins one after another, with the macros you choose.');
 }
 
 /* ---------- the same plugins every time ---------- */
@@ -399,7 +399,7 @@ async function openChainRow(r) {
   if (docked() || C.chain?.template !== r.t.id) { await fixedPresets(r); r.ready = true; takeRow(r); }
   if (!r.t.urack) choiceFits(r.t);
   persistChain();
-  setChainView('chain');
+  setChainView('chain', true);
 }
 /** The chain below the list, with everything that was changed in it. */
 function loadShown() {
@@ -408,10 +408,15 @@ function loadShown() {
   if (r) noteRecent(r);
   return buildRack(C.chain.name, true);
 }
-function setChainView(v) {
-  // one chain with its dice needs the window
-  if (docked()) { if (v === 'list') return; settings().chainAlone = true; return dockSend({ window: true }); }
+/** `take`: the shown chain goes into the Builder, else the own rack that waits there comes back. */
+function setChainView(v, take = false) {
   settings().chainAlone = v === 'chain';
+  if (v === 'chain' && settings().built) {
+    if (take) C.history.push(JSON.stringify(settings().built)); else C.chain = settings().built;
+    delete settings().built;
+    persistChain();
+  }
+  if (take) delete C.chain.browsed;
   saveUser();
   $('#chains').innerHTML = '';
   $('#chains').scrollTop = 0;

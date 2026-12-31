@@ -71,6 +71,10 @@ final class Thumbs {
 
     var progress: Progress { lock.lock(); defer { lock.unlock() }; return _progress }
 
+    func has(_ family: String) -> Bool { lock.lock(); defer { lock.unlock() }; return shots[family]?["ok"] as? Bool == true }
+    /// No picture could be taken of it.
+    func failed(_ family: String) -> Bool { lock.lock(); defer { lock.unlock() }; return shots[family].map { $0["ok"] as? Bool != true } ?? false }
+
     /// {"thumbs": {family: url}, "failed": {family: reason}}
     func index() -> [String: Any] {
         lock.lock(); defer { lock.unlock() }
@@ -125,7 +129,8 @@ final class Thumbs {
         }
     }
 
-    func start(_ jobs: [Job]) {
+    /// `then`: what follows when all are taken (not after a stop).
+    func start(_ jobs: [Job], then: @escaping () -> Void = {}) {
         lock.lock()
         if _progress.running || jobs.isEmpty { lock.unlock(); return }
         _progress = Progress(running: true, done: 0, total: jobs.count)
@@ -133,8 +138,11 @@ final class Thumbs {
         lock.unlock()
         DispatchQueue.global(qos: .utility).async { [self] in
             for job in jobs {
+                func stopped() -> Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+                while !CaptureMode.screenReady, !stopped() { Thread.sleep(forTimeInterval: 2) }
                 lock.lock(); let stop = cancelled; _progress.current = job.label; lock.unlock()
                 if stop { break }
+                if UADCheck.asleep(job.plugin) { continue }
                 let (ok, msg) = capture(job)
                 record(job.family, ok
                     ? ["ok": true, "v": Date().timeIntervalSince1970 * 1000, "src": "capture", "format": job.plugin.format]
@@ -144,7 +152,8 @@ final class Thumbs {
                 if ok { _progress.ok += 1 } else { _progress.failed += 1 }
                 lock.unlock()
             }
-            lock.lock(); _progress.running = false; _progress.current = ""; current = nil; lock.unlock()
+            lock.lock(); _progress.running = false; _progress.current = ""; current = nil; let whole = !cancelled; lock.unlock()
+            if whole { then() }
         }
     }
 

@@ -251,7 +251,7 @@ button.tile:hover { border-color: var(--line2); }
 .keys kbd { font: 600 11px var(--mono); color: var(--tx); border: 1px solid var(--line2); border-radius: 5px; padding: 1px 6px; justify-self: start; }
 
 /* ---- overlays ---- */
-.menu { position: fixed; z-index: 50; min-width: 210px; background: #292929; border: 1px solid #404040; border-radius: 10px; padding: 5px; box-shadow: 0 14px 40px rgba(0,0,0,.55); }
+.menu { position: fixed; z-index: 70; max-height: calc(100vh - 16px); overflow-y: auto; min-width: 210px; background: #292929; border: 1px solid #404040; border-radius: 10px; padding: 5px; box-shadow: 0 14px 40px rgba(0,0,0,.55); }
 .menu button { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; border-radius: 6px; padding: 6px 10px; text-align: left; font-size: 12.5px; color: var(--tx); position: relative; white-space: nowrap; }
 .menu button:hover, .menu button.open { background: var(--accent); color: #1a0f04; }
 .menu button .sub { margin-left: auto; padding-left: 16px; opacity: .7; }
@@ -1068,7 +1068,6 @@ textarea, .field { background: var(--deep); }
 .docked .drawer { position: absolute; inset: 0 0 0 auto; width: min(340px, 100%); z-index: 40; box-shadow: -14px 0 30px rgba(0,0,0,.5); }
 .docked .dbody .card { --card: 100%; }
 .docked .toasts { bottom: 10px; width: calc(100vw - 20px); }
-.docked .cvbar { display: none; }
 .docked #chains.aslist { display: flex; flex-direction: column; }
 .docked .clbar { display: block; padding: 7px 10px; } .docked .clbar select { width: 100%; min-width: 0; max-width: none; font-size: 12px; padding: 5px 7px; }
 .dcline { display: flex; gap: 6px; } .dcline select { flex: 1; } .dcline .cchip { flex: none; font-size: 12px; padding: 4px 12px; border-radius: 7px; }
@@ -1287,3 +1286,63 @@ body:not(.docked) .clmain > .clrows { flex: none; height: clamp(96px, var(--rows
 /* groups without parts share a line */
 #pickPane > div:has(p:empty) { display: inline-grid; grid-template-columns: 150px; margin-right: 8px; } #pickPane > div:has(p:empty) p { display: none; }
 @media (max-width: 459px) { #pickPane > div { display: flex; flex-wrap: wrap; gap: 3px; } #pickPane > div p { display: contents; } #pickPane > div:has(p:empty) { display: inline-flex; margin-right: 3px; } }
+
+/* Builder: a rack from scratch */
+.bench { display: flex; gap: 18px; } .bench > div { min-width: 0; flex: 1; } .bench.tight > div:not(:has(.cslot)) { display: none; }
+.bench.tight > div:has(.cslot:last-child) { flex: 0 1 auto; }
+.addslot { flex: none; width: 40px; min-height: 380px; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.addslot i { position: sticky; top: 20px; bottom: 20px; display: block; width: 26px; height: 26px; margin: auto; border-radius: 50%; font-size: 0;
+  background: linear-gradient(#111 0 0) center / 12px 2px no-repeat, linear-gradient(#111 0 0) center / 2px 12px no-repeat, var(--accent); }
+.addslot:is(:hover, :focus-visible) { background: var(--panel3); border-color: var(--accent); }
+.chaininfo [data-rackname]:hover { text-decoration: underline dotted var(--dim); text-underline-offset: 5px; }
+.nameit { font: inherit; color: var(--tx); background: var(--panel3); border: 1px solid var(--accent); border-radius: 5px; padding: 0 5px; min-width: 60px; max-width: 100%; field-sizing: content; }
+.cs-set.mac b { font: inherit; }
+.cs-info > .btn { margin-top: 10px; }
+.dlg.build { width: min(1080px, calc(100vw - 40px)); height: min(900px, calc(100vh - 48px)); display: flex; flex-direction: column; gap: 12px; }
+.build header { display: flex; align-items: flex-start; gap: 20px; } .build header > div { flex: 1; min-width: 0; } .build header p { margin: 0; min-height: 1.5em; } .build header h3 { font-size: 18px; margin: 0 0 2px; } .build header .field { width: 240px; }
+.build .btns { display: flex; align-items: center; gap: 8px; margin: 0; } .build .grow { flex: 1; } .build .check small { color: var(--dim); margin-left: 6px; }
+.bdbody { flex: 1; min-height: 0; display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 16px; }
+.bdcats { overflow-y: auto; display: flex; flex-direction: column; gap: 1px; } .bdcats button { display: flex; align-items: center; gap: 9px; padding: 7px 9px; background: none; border: 0; border-radius: 7px; color: var(--tx2); font-size: 13px; text-align: left; }
+.bdcats i { width: 8px; height: 8px; border-radius: 3px; background: hsl(var(--h) 70% 58%); } .bdcats small { margin-left: auto; color: var(--dim); } .bdcats button:hover { background: var(--panel2); } .bdcats button.on { background: var(--panel3); color: var(--tx); }
+.bdlist, .bdknobs { overflow-y: auto; min-height: 0; padding-right: 6px; } .bdknobs { flex: 1; }
+.bdlist h5 { margin: 16px 0 8px; font-size: 13px; } .bdlist h5:first-child { margin-top: 0; } .bdlist h5 span, .bdknobs summary span { margin-left: 8px; font-weight: 400; color: var(--dim); }
+.bdgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px 10px; } .bdgrid button { min-width: 0; padding: 0; background: none; border: 0; color: var(--tx); text-align: left; }
+.bdgrid .cs-face { margin-bottom: 5px; } .bdgrid .cs-face.plate .fn { font-size: 13px; } .bdgrid :is(b, small) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .bdgrid b { font-size: 12.5px; } .bdgrid small { font-size: 11px; color: var(--dim); }
+.bdgrid button:is(:hover, :focus-visible, .on) .cs-face { border-color: var(--accent); }
+.bdpicked { display: flex; flex-wrap: wrap; gap: 6px; min-height: 30px; max-height: 96px; overflow-y: auto; align-items: center; } .bdpicked small { color: var(--tx2); font-size: 12.5px; }
+.bdpicked > span { display: flex; gap: 7px; align-items: center; padding: 3px 4px 3px 9px; border-radius: 7px; background: var(--panel3); border: 1px solid var(--accent); font-size: 12.5px; } .bdpicked i { font: 800 14px var(--mono); color: var(--accent); } .bdpicked b { font-weight: 600; } .bdpicked button { background: none; border: 0; padding: 0 6px; color: var(--dim); font-size: 15px; line-height: 1.3; } .bdpicked button:hover { color: var(--tx); }
+/* the plugin's picture: every knob that was found is a button on it */
+.bdpic { height: clamp(150px, 36vh, 330px); flex: none; display: grid; place-items: center; } .bdpic.wait { grid-template-rows: minmax(0, 1fr) auto; gap: 6px; } .bdpic.wait img { max-height: 100%; opacity: .75; } .bdpic p { margin: 0; color: var(--dim); font-size: 12.5px; }
+.bdpic > div { position: relative; height: 100%; max-width: 100%; display: grid; place-items: center; } .bdpic > div { width: fit-content; } .bdpic img { max-width: 100%; max-height: clamp(150px, 36vh, 330px); display: block; border-radius: 8px; }
+.bdpic button { position: absolute; padding: 0; background: none; border: 1.5px solid transparent; border-radius: 6px; cursor: pointer; } .bdpic div:hover button { border-color: rgba(255,255,255,.35); }
+.bdpic button.round { border-radius: 50%; } .bdpic button.on { border: 2.5px solid var(--accent); box-shadow: 0 0 0 1.5px rgba(0,0,0,.75); }
+.bdpic button span { position: absolute; z-index: 3; left: 50%; bottom: calc(100% - 9px); transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; width: max-content; max-width: 84px; } .bdpic button.u span { bottom: auto; top: calc(100% - 9px); }
+.bdpic button i { min-width: 22px; padding: 0 5px; border-radius: 11px; background: var(--accent); color: #111; box-shadow: 0 0 0 2px #111; font: 800 14px/21px var(--mono); text-align: center; }
+.bdpic button.hot { border-color: #fff; background: rgba(255,255,255,.14); box-shadow: 0 0 0 2px rgba(0,0,0,.6); z-index: 2; }
+.bdpic button.hot::after { content: attr(data-n); position: absolute; left: 50%; bottom: calc(100% + 5px); transform: translateX(-50%); padding: 2px 8px; border-radius: 6px; background: #111; color: #fff; font: 600 12px/1.5 var(--sans, inherit); white-space: nowrap; pointer-events: none; }
+.bdpic button.l::after { left: auto; right: 0; transform: none; } .bdpic button.r::after { left: 0; transform: none; } .bdpic button.u::after { bottom: auto; top: calc(100% + 5px); }
+.bdknobs details button.hot { border-color: var(--tx2); background: var(--panel3); }
+.bdknobs summary { padding: 8px 2px; font-weight: 650; font-size: 13px; cursor: pointer; } .bdknobs details > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; padding: 2px 0 12px; }
+.bdknobs details button { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; padding: 7px 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; color: var(--tx); text-align: left; }
+.bdknobs details button b { font-size: 12.5px; font-weight: 550; overflow-wrap: anywhere; } .bdknobs details button small { color: var(--dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.bdknobs details button:hover { border-color: var(--line2); } .bdknobs details button[aria-pressed="true"] { border-color: var(--accent); background: var(--panel3); }
+
+/* List and Builder over Live's browser */
+.docked .cvbar { gap: 2px; padding: 5px 8px 0; border: 0; background: none; } .docked .cvbar button { flex: 1; max-width: none; justify-content: center; height: 23px; margin: 0; padding: 0 9px; border: 0; background: var(--key); color: var(--keytx); }
+.docked .cvbar button:hover { background: #262626; } .docked .cvbar button.on { background: #404040; color: #f0f0f0; } .docked .cvbar b { font-size: 12px; font-weight: 500; } .docked .cvbar small { display: none; } .docked .cvbar svg { width: 13px; height: 13px; }
+.docked #chains:not(.aslist) { padding: 8px 8px 20px; }
+.docked .chaininfo { gap: 6px; margin-bottom: 8px; } .docked .ci-text { flex: 1 1 100%; min-width: 0; } .docked .ci-text > small { display: none; } .docked .ci-text h1 { margin: 0; font-size: 14px; letter-spacing: 0; } .docked .ci-text p { font-size: 12px; }
+.docked .chaininfo .btns { flex: 1; gap: 3px; } .docked .chaininfo .btns .btn { height: 23px; padding: 0 9px; font-size: 12px; } .docked .chaininfo .btns svg { width: 14px; height: 14px; } .docked .chaininfo #loadChain { margin-left: auto; }
+/* every card has its own dice, and which plugins they take is chosen in the window */
+.docked .chaininfo :is(.bsep, #rollPlugins, .seg) { display: none; }
+.docked .flow { gap: 8px 16px; } .docked .bench { gap: 8px; padding-left: 6px; } .docked .cslot { padding: 6px; gap: 5px; border-radius: 0; } .docked .cslot + .cslot::before { left: -14px; top: 60px; font-size: 12px; }
+.docked .cs-face { border-radius: 2px; } .docked .cs-name b { font-size: 12px; } .docked .cs-info { font-size: 11.5px; } .docked .cs-info h6 { margin-top: 2px; } .docked .cs-set.mac span { padding: 1px 5px; font-size: 11.5px; } .docked .cs-info > .btn { height: 23px; margin-top: 6px; padding: 0 9px; font-size: 12px; }
+.docked .cs-acts { gap: 2px; } .docked .cs-acts button { width: 23px; height: 23px; border-radius: 0; background: var(--key); border-color: var(--key); }
+.docked .addslot { width: 30px; min-height: 190px; border-radius: 0; } .docked .addslot i { width: 22px; height: 22px; }
+.docked .cfoot { margin-top: 8px; } .docked #chains:not(.aslist) .mrack { padding: 7px; border-radius: 0; }
+.docked .modal:has(.build) { padding: 0; } .docked .dlg.build { width: 100vw; max-width: none; height: 100vh; max-height: none; padding: 9px 10px; gap: 8px; border: 0; border-radius: 0; }
+.docked .build header { gap: 8px; } .docked .build header h3 { font-size: 14px; } .docked .build header p { font-size: 11.5px; } .docked .build header .field { width: 38%; height: 23px; padding: 0 8px; font-size: 12px; } .docked .build .btns { flex-wrap: wrap; } .docked .build .btns .btn { height: 25px; padding: 0 11px; font-size: 12px; } .docked .build .check small { display: none; }
+.docked .bdbody { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 8px; } .docked .bdcats { flex-flow: row wrap; gap: 2px; overflow: visible; } .docked .bdcats button { gap: 5px; height: 21px; padding: 0 7px; border-radius: 0; background: var(--key); font-size: 11.5px; } .docked .bdcats i { width: 6px; height: 6px; } .docked .bdcats small { font-size: 10px; } .docked .bdcats button.on { background: #404040; }
+.docked .bdlist h5 { margin: 10px 0 5px; font-size: 12px; } .docked .bdgrid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px 6px; } .docked .bdgrid b { font-size: 11.5px; } .docked .bdgrid .cs-face.plate .fn { font-size: 11px; }
+.docked .bdpicked { gap: 3px; min-height: 24px; max-height: 80px; } .docked .bdpicked > span, .docked .bdknobs details button { border-radius: 0; } .docked .bdpicked > span { padding: 1px 2px 1px 7px; font-size: 12px; } .docked .bdpicked small { font-size: 11.5px; }
+.docked .bdknobs summary { padding: 4px 2px; font-size: 12px; } .docked .bdknobs details > div { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 3px; padding-bottom: 6px; } .docked .bdknobs details button { padding: 4px 7px; } .docked .bdknobs details button b { font-size: 11.5px; }
